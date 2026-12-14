@@ -4,8 +4,10 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import stat
+import tempfile
 import sys
 
 
@@ -38,7 +40,7 @@ def inspect(root, name, directory=False):
             return None
         relative = path.relative_to(root).as_posix()
         if stat.S_ISLNK(info.st_mode) or (
-            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
         ):
             raise Refusal(relative, "symlinks and reparse points are not supported")
         if directory or index < len(parts):
@@ -111,17 +113,37 @@ def ownership(root, outputs):
             for key in value.values()
         ))
 
-    if (not isinstance(receipt, dict) or receipt.keys() != {"files", "dirs"}
+    if (not isinstance(receipt, dict) or not {"files", "dirs"} <= receipt.keys() <= {"files", "dirs", "stage", "removing"}
             or not valid_map(receipt["files"], outputs.keys(), 3)
             or receipt["files"].keys() != outputs.keys()
             or not valid_map(receipt["dirs"], set(DIRS), 2)):
         raise Refusal(STATE, reason)
+    if "stage" in receipt:
+        stage = receipt["stage"]
+        if (not isinstance(stage, list) or len(stage) != 3 or not isinstance(stage[0], str)
+                or Path(stage[0]).parts != (".agents", Path(stage[0]).name)
+                or not Path(stage[0]).name.startswith(".toolchain-")
+                or any(type(n) is not int for n in stage[1:])
+                or identity(root, stage[0], True) not in (None, stage[1:])):
+            raise Refusal(STATE, reason)
+    if "removing" in receipt and receipt["removing"] is not True:
+        raise Refusal(STATE, reason)
     return receipt
+
+
+def save(root, receipt):
+    with tempfile.NamedTemporaryFile(dir=root / ".agents", prefix=".toolchain-", delete=False) as stream:
+        stream.write(json_bytes(receipt))
+        stream.flush()
+        os.fsync(stream.fileno())
+    Path(stream.name).replace(root / STATE)
 
 
 def write_new(path, data):
     with path.open("xb") as stream:
         stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def digest(data):
@@ -139,20 +161,33 @@ def manage(root, mode):
         if inspect(root, name) is not None:
             raise Refusal(name, "alternate OpenCode configuration exists")
     receipt = ownership(root, outputs)
-    # Preflight every target before creating or deleting anything.
-    for name, data in outputs.items():
+    stage = root / receipt["stage"][0] if receipt and "stage" in receipt else None
+    removing = receipt is not None and receipt.get("removing", False)
+    # Preflight every target, including unpublished staged objects.
+    for index, (name, data) in enumerate(outputs.items()):
         info = inspect(root, name)
         if receipt is None:
             if info is not None:
                 raise Refusal(name, "not owned by bootstrap")
-        elif (info is None or info.st_size != len(data)
-              or identity(root, name) != receipt["files"][name]
-              or (root / name).read_bytes() != data):
-            raise Refusal(name, "managed configuration drift")
+        else:
+            source = name if info is not None or stage is None else (stage / str(index)).relative_to(root).as_posix()
+            info = inspect(root, source)
+            if info is None and removing:
+                continue
+            if (info is None or info.st_size != len(data)
+                    or identity(root, source) != receipt["files"][name]
+                    or (root / source).read_bytes() != data):
+                raise Refusal(name, "managed configuration drift")
     if receipt is not None:
         for name, key in receipt["dirs"].items():
-            if identity(root, name, directory=True) != key:
+            source = name if inspect(root, name, True) is not None or stage is None else (stage / name).relative_to(root).as_posix()
+            actual = identity(root, source, True)
+            if actual != key and not (actual is None and removing):
                 raise Refusal(name, "managed directory drift")
+    if receipt and (stage or removing) and mode in ("preview", "check"):
+        raise Refusal(STATE, "incomplete operation; run apply or rollback")
+    if removing and mode == "apply":
+        raise Refusal(STATE, "incomplete rollback; run rollback")
 
     lines = [f"MANIFEST {MANIFEST} sha256:{digest(raw)}"]
     if receipt is None and mode == "rollback":
@@ -165,30 +200,55 @@ def manage(root, mode):
         lines.extend(f"CREATE {name}/" for name in new_dirs)
         lines.append(f"CREATE {STATE}")
         if mode == "apply":
-            dirs = {}
+            stage = Path(tempfile.mkdtemp(dir=root / ".agents", prefix=".toolchain-"))
             for name in new_dirs:
-                (root / name).mkdir()
-                dirs[name] = identity(root, name, directory=True)
-            files = {}
-            for name, data in outputs.items():
-                write_new(root / name, data)
-                files[name] = identity(root, name)
-            write_new(root / STATE, json_bytes({"files": files, "dirs": dirs}))
-    elif mode == "rollback":
+                (stage / name).mkdir()
+            for index, data in enumerate(outputs.values()):
+                write_new(stage / str(index), data)
+            relative = stage.relative_to(root).as_posix()
+            receipt = {"files": {name: identity(root, f"{relative}/{index}") for index, name in enumerate(outputs)},
+                       "dirs": {name: identity(root, f"{relative}/{name}", True) for name in new_dirs},
+                       "stage": [relative, *identity(root, relative, True)]}
+            save(root, receipt)
+    else:
+        lines.extend(f"OK {name} sha256:{digest(data)}" for name, data in outputs.items())
+    if stage and mode == "apply":
+        for name in receipt["dirs"]:
+            if inspect(root, name, True) is None and (stage / name).exists():
+                (stage / name).rename(root / name)
+        for index, name in enumerate(outputs):
+            if inspect(root, name) is None and (stage / str(index)).exists():
+                (stage / str(index)).rename(root / name)
+        if inspect(root, receipt["stage"][0], True) is not None:
+            stage.rmdir()
+        del receipt["stage"]
+        save(root, receipt)
+    if receipt is not None and mode == "rollback":
+        lines = lines[:1]
+        receipt["removing"] = True
+        save(root, receipt)
         for name in outputs:
-            (root / name).unlink()
+            if inspect(root, name) is not None:
+                (root / name).unlink()
             lines.append(f"REMOVE {name}")
         for name in receipt["dirs"]:
             path = root / name
+            if inspect(root, name, True) is None:
+                continue
             if any(path.iterdir()):
                 lines.append(f"KEEP {name}/")
             else:
                 path.rmdir()
                 lines.append(f"REMOVE {name}/")
+        if stage and inspect(root, receipt["stage"][0], True) is not None:
+            for index in range(len(outputs)):
+                (stage / str(index)).unlink(missing_ok=True)
+            for name in receipt["dirs"]:
+                if (stage / name).is_dir():
+                    (stage / name).rmdir()
+            stage.rmdir()
         (root / STATE).unlink()
         lines.append(f"REMOVE {STATE}")
-    else:
-        lines.extend(f"OK {name} sha256:{digest(data)}" for name, data in outputs.items())
     print("\n".join(lines))
     return int(mode == "check" and receipt is None)
 

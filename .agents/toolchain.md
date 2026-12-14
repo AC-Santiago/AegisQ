@@ -35,10 +35,17 @@ or under `.opencode/`, symlinks/reparse points, and drift block the operation.
 Keep the ignored `.agents/.toolchain-state.json` with this checkout; it records
 which files and directories were actually created. Rollback preserves pre-existing
 directories and any generated directory that now contains unrelated files. Do not
-edit or copy the receipt. If the operation is interrupted or files drift, inspect
-and reconcile manually; the bootstrap will not force removal or overwrite a
-conflict. The receipt guards against accidental deletion, not a malicious local
-writer. Windows behavior has not been exercised here.
+edit or copy the receipt. Configurations are fully written and flushed in a unique
+local staging directory before publication. An atomically replaced, flushed receipt
+records staged identities before any configuration is published, and records rollback
+intent before deletion. After interruption, rerun `apply` or `rollback`; an interrupted
+rollback must finish with `rollback`. Preview/check refuse incomplete transactions.
+Recovery validates identities, bytes and links; drift still requires reconciliation,
+never forced overwrites or adoption. A failure before the first receipt can leave an
+unused `.agents/.toolchain-*` staging artifact; it is never adopted and does not block
+retry. This is process-interruption recovery, not a power-loss durability guarantee
+or a multi-file atomic switch. The receipt guards against accidental deletion, not a
+malicious local writer. Windows behavior has not been exercised here.
 
 ## What each client enforces
 

@@ -70,6 +70,77 @@ class BootstrapTest(unittest.TestCase):
         creates = "".join(f"CREATE {d}/\n" for d in dirs)
         self.expect(("apply",), 0, self.report("CREATE", creates + f"CREATE {STATE}\n"))
 
+    def test_absent_platform_stat_constant(self):
+        script = "import stat,runpy,sys; stat.__dict__.pop('FILE_ATTRIBUTE_REPARSE_POINT',None); sys.argv=[sys.argv[1],'apply']; runpy.run_path(sys.argv[0],run_name='__main__')"
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(self.root / SCRIPT)],
+                                capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, self.report("CREATE", f"CREATE .codex/\nCREATE .pi/\nCREATE {STATE}\n"), ""))
+        self.expect(("check",), 0, self.hash_line("MANIFEST", DECLARATION) + "".join(
+            self.hash_line("OK", name) for name in CONFIGS))
+
+    def test_interrupted_mutations_are_recoverable(self):
+        faults = [("apply", op, n) for op, total in (("open", 3), ("mkdir", 2), ("rename", 6), ("replace", 2), ("rmdir", 1)) for n in range(1, total + 1)]
+        faults += [("rollback", op, n) for op, total in (("replace", 1), ("unlink", 5), ("rmdir", 2)) for n in range(1, total + 1)]
+        for mode, operation, count in faults:
+            with self.subTest(mode=mode, operation=operation, count=count):
+                self.setUp()
+                if mode == "rollback":
+                    self.install()
+                script = f'''import os,runpy,sys
+from pathlib import Path
+original = Path.{operation}
+count = 0
+def interrupt(self, *args, **kwargs):
+    global count
+    result = original(self, *args, **kwargs)
+    count += 1
+    if count == {count}: os._exit(73)
+    return result
+Path.{operation} = interrupt
+sys.argv = [sys.argv[1], {mode!r}]
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
+                result = subprocess.run([sys.executable, "-B", "-c", script, str(self.root / SCRIPT)],
+                                        capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (73, "", ""))
+                for name in CONFIGS:
+                    path = self.root / name
+                    if path.exists():
+                        data = path.read_bytes()
+                        (tomllib.loads if name.endswith("toml") else json.loads)(data.decode())
+                if mode == "apply" and operation == "rename" and count == 4:
+                    path = self.root / CONFIGS[0]
+                    original = path.read_bytes()
+                    path.write_bytes(b"synthetic drift")
+                    self.refuse(CONFIGS[0], "managed configuration drift")
+                    # Restore bytes AND the recorded timestamp, not a replacement file.
+                    receipt = json.loads((self.root / STATE).read_bytes())
+                    path.write_bytes(original)
+                    import os
+                    os.utime(path, ns=(path.stat().st_atime_ns, receipt["files"][CONFIGS[0]][2]))
+                if (operation, count) in (("rename", 4), ("unlink", 2)):
+                    self.refuse(STATE, "incomplete operation; run apply or rollback", modes=("preview", "check"))
+                recovery = "rollback" if mode == "apply" and operation == "rename" and count % 2 else mode
+                had_receipt = (self.root / STATE).exists()
+                suffix = "".join(f"REMOVE {d}/\n" for d in (".codex", ".pi") if (self.root / d).exists())
+                if recovery != mode:
+                    rollback = script.replace('if count == '+str(count), 'if count == 1').replace(repr(mode)+']', repr(recovery)+']')
+                    result = subprocess.run([sys.executable, '-B', '-c', rollback, str(self.root / SCRIPT)],
+                                            capture_output=True, text=True)
+                else:
+                    result = self.cli(recovery)
+                expected = (self.report("REMOVE", suffix + f"REMOVE {STATE}\n") if had_receipt else
+                            self.hash_line("MANIFEST", DECLARATION) + "UNCHANGED\n") if recovery == "rollback" else (
+                            self.hash_line("MANIFEST", DECLARATION) + "".join(self.hash_line("OK", n) for n in CONFIGS) if had_receipt else
+                            self.report("CREATE", f"CREATE .codex/\nCREATE .pi/\nCREATE {STATE}\n"))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, ""))
+                if recovery == "apply":
+                    self.assertEqual(self.cli("check").returncode, 0)
+                    self.assertEqual(self.cli("rollback").returncode, 0)
+                self.assertFalse((self.root / STATE).exists())
+                self.assertTrue(all(not (self.root / name).exists() for name in CONFIGS))
+
     def test_preview_and_missing_check_never_write(self):
         before = self.snapshot()
         plan = self.report("CREATE", f"CREATE .codex/\nCREATE .pi/\nCREATE {STATE}\n")
