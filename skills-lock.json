@@ -32,10 +32,10 @@
       "computedHash": "771d0b237eb7557818e4350488f266faf35c883b643c9ab375d14e19141882f8"
     },
     "unsafe-checker": {
-      "source": "zhanghandong/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/unsafe-checker/SKILL.md",
-      "computedHash": "b76d79853846ea40ad42092c61de26da4561299b176768599751d5bcc13cf5db"
+      "source": "AegisQ",
+      "sourceType": "local",
+      "skillPath": ".agents/skills/unsafe-checker/SKILL.md",
+      "computedHash": "aa12009835d0576f42f988cab1986bdb85edb5d30054f556fe2dc8240e45d5c8"
     }
   }
 }

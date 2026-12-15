@@ -12,7 +12,7 @@ Mapa compacto de skills locales para agentes. Las rutas son relativas al root de
 
 | Skill | Use when | Path |
 |------|----------|------|
-| `unsafe-checker` | unsafe, raw pointers, ABI, SAFETY comments, UB review | `.agents/skills/unsafe-checker/SKILL.md` |
+| `unsafe-checker` | revisión defensiva local AegisQ: unsafe, ownership, ABI, GIL y unwind | `.agents/skills/unsafe-checker/SKILL.md` |
 | `rust-ffi` | bindgen, cbindgen, extern "C", safe wrappers | `.agents/skills/rust-ffi/SKILL.md` |
 
 ## Security
@@ -27,6 +27,26 @@ Mapa compacto de skills locales para agentes. Las rutas son relativas al root de
 |------|----------|------|
 | `python-testing-patterns` | pytest, fixtures, mocking, async, TDD | `.agents/skills/python-testing-patterns/SKILL.md` |
 | `python-testing` | quick/simple pytest cases | `.agents/skills/python-testing/SKILL.md` |
+
+## Procedencia de unsafe-checker
+
+`unsafe-checker` conserva su ID; su `SKILL.md` es una redacción original local de
+AegisQ, basada en las referencias oficiales Rust citadas allí, no una copia del
+paquete anterior `zhanghandong/rust-skills`. No se atribuye una licencia al material
+histórico ni se cambia su licencia. La carpeta contiene solo `SKILL.md`.
+
+La entrada local en `skills-lock.json` conserva la estructura v1. Su `computedHash`
+es el SHA-256 de los bytes exactos de `SKILL.md`, sin normalizar saltos de línea
+ni incluir el nombre. No reproduce el algoritmo del instalador externo.
+Generador reproducible (desde la raíz):
+
+```sh
+python3 - <<'PY'
+import hashlib
+from pathlib import Path
+print(hashlib.sha256(Path('.agents/skills/unsafe-checker/SKILL.md').read_bytes()).hexdigest())
+PY
+```
 
 ## Load order
 
