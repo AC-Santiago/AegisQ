@@ -7,6 +7,8 @@ description: Implement comprehensive testing strategies with pytest, fixtures, m
 
 Comprehensive guide to implementing robust testing strategies in Python using pytest, fixtures, mocking, parameterization, and test-driven development practices.
 
+For AegisQ use the prepared test environment and repository criteria. Generic examples are not permission to add dependencies, suppress failing tests, or change configuration.
+
 ## When to Use This Skill
 
 - Writing unit tests for Python code
@@ -602,21 +604,7 @@ def test_known_bug():
 
 ### Coverage Reporting
 
-```bash
-# Install coverage
-pip install pytest-cov
-
-# Run tests with coverage
-pytest --cov=myapp tests/
-
-# Generate HTML report
-pytest --cov=myapp --cov-report=html tests/
-
-# Fail if coverage below threshold
-pytest --cov=myapp --cov-fail-under=80 tests/
-
-# Show missing lines
-pytest --cov=myapp --cov-report=term-missing tests/
-```
+If an approved coverage tool is already available, use its report to identify
+untested behavior. This skill does not prescribe a numeric coverage gate.
 
 For advanced patterns (async testing, monkeypatching, property-based testing, database testing, CI/CD integration, and configuration), see [references/advanced-patterns.md](references/advanced-patterns.md)
