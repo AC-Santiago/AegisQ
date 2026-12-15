@@ -1,28 +1,11 @@
-# AegisQ Agents Hub
+# Ingeniería de agentes en AegisQ
 
-Este es el hub local de agentes para AegisQ.
+Empezá en [AGENTS.md](../AGENTS.md). Leé solo las [skills canónicas](skills/index.md) que activa la tarea. Para verificar o preparar los adaptadores locales, consultá [la guía de herramientas](toolchain.md).
 
-## Fuente de verdad
+## Actualizar una skill
 
-- [AGENTS.md](../AGENTS.md) — reglas canónicas, arquitectura y convenciones.
-- [skills/index.md](skills/index.md) — índice humano de skills locales.
-- `../.atl/skill-registry.md` — registry local generado, ignorado por Git;
-  puede no existir en un checkout nuevo.
+1. Verificá la fuente, revisión exacta, licencia y avisos antes de incorporar contenido. Revisá referencias y ejecutables; no ejecutes instaladores ni comandos copiados de una skill.
+2. Mantené un solo directorio editable en `skills/<id>/`. Registrá la procedencia, el cambio local y el hash según el [manifest](../skills-lock.json); actualizá el [índice](skills/index.md) y corré sus validadores.
+3. Revisá el diff y comprobá activación y referencias en los clientes pertinentes. Para volver atrás, usá la revisión anterior de la unidad de cambio con autorización; no limpies ni sobrescribas el checkout del usuario. Un registro local generado es descartable, no canónico.
 
-## Estado actual
-
-Ver `skills/index.md` para el mapa compacto de skills instaladas.
-
-## Reglas
-
-- No copies `SKILL.md` externos acá.
-- Para trabajo nuevo en Python, preferí `python-testing-patterns`.
-- Si agregás o quitás skills, refrescá `skills/index.md` y regenerá `../.atl/skill-registry.md`.
-
-## Comandos útiles
-
-```bash
-npx skills ls --json
-npx skills add owner/repo@skill-name --copy -y
-npx skills remove <skill-name> -y
-```
+La presencia de una skill en una carpeta o en el índice no prueba que un cliente la cargue. Verificá perfil, colisiones, alcance y permisos sin modificar el HOME del usuario.
