@@ -181,8 +181,8 @@ impl Poly {
         let out_len = N * d / 8;
         let mut buf = alloc::vec![0u8; out_len];
         let mut bit_pos = 0usize;
-        for i in 0..N {
-            let val = self.coeffs[i].value() as u32;
+        for coeff in &self.coeffs {
+            let val = coeff.value() as u32;
             for bit in 0..d {
                 if (val >> bit) & 1 == 1 {
                     buf[bit_pos / 8] |= 1 << (bit_pos % 8);
@@ -201,7 +201,7 @@ impl Poly {
     pub fn decode_d(buf: &[u8], d: usize) -> Self {
         let mut poly = Self::zero();
         let mut bit_pos = 0usize;
-        for i in 0..N {
+        for coeff in &mut poly.coeffs {
             let mut val = 0u32;
             for bit in 0..d {
                 if bit_pos / 8 < buf.len() {
@@ -209,7 +209,7 @@ impl Poly {
                 }
                 bit_pos += 1;
             }
-            poly.coeffs[i] = FieldElement::new(val as u16);
+            *coeff = FieldElement::new(val as u16);
         }
         poly
     }
