@@ -142,7 +142,7 @@ def generate_keypair_deterministic(
         KeyPair con public_key y secret_key.
 
     Raises:
-        InvalidParameterError: Si los seeds no tienen 32 bytes.
+        ValueError: Si d o z no tienen exactamente 32 bytes.
     """
     ...
 
@@ -165,7 +165,8 @@ def encapsulate_deterministic(
         Tupla (capsule, shared_secret, m).
 
     Raises:
-        InvalidParameterError: Si los parametros tienen tamano incorrecto.
+        ValueError: Si m no tiene exactamente 32 bytes.
+        InvalidParameterError: Si el tamaño de la clave pública no corresponde al nivel.
     """
     ...
 

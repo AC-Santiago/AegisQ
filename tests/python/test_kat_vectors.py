@@ -218,34 +218,31 @@ class TestEncapDecapVectors:
 class TestDeterministicAPIContract:
     """Tests del contrato de la API determinista."""
 
-    def test_keygen_seed_size_validation(self):
-        """Verifica que se rechacen seeds de tamano incorrecto."""
-        with pytest.raises(Exception):  # InvalidParameterError
-            generate_keypair_deterministic(
-                b"short",  # Solo 5 bytes
-                b"0" * 32,
-                SecurityLevel.ML_KEM_768,
-            )
+    @pytest.mark.parametrize("size", [0, 5, 31, 33])
+    @pytest.mark.parametrize("seed", ["d", "z"])
+    def test_keygen_seed_size_validation(self, seed, size):
+        """Cada seed inválido produce ValueError antes de generar claves."""
+        d = bytes(size) if seed == "d" else b"0" * 32
+        z = bytes(size) if seed == "z" else b"0" * 32
+        with pytest.raises(ValueError) as error:
+            generate_keypair_deterministic(d, z, SecurityLevel.ML_KEM_768)
 
-        with pytest.raises(Exception):
-            generate_keypair_deterministic(
-                b"0" * 32,
-                b"short",  # Solo 5 bytes
-                SecurityLevel.ML_KEM_768,
-            )
+        assert error.type is ValueError
+        assert str(error.value) == f"El seed '{seed}' debe tener exactamente 32 bytes"
 
-    def test_encaps_message_size_validation(self):
-        """Verifica que se rechace mensaje de tamano incorrecto."""
+    @pytest.mark.parametrize("size", [0, 5, 31, 33])
+    def test_encaps_message_size_validation(self, size):
+        """Un mensaje de longitud inválida produce exactamente ValueError."""
         keypair = generate_keypair_deterministic(
             b"0" * 32, b"0" * 32, SecurityLevel.ML_KEM_768
         )
-
-        with pytest.raises(Exception):  # InvalidParameterError
+        with pytest.raises(ValueError) as error:
             encapsulate_deterministic(
-                keypair.public_key,
-                b"short",  # Solo 5 bytes
-                SecurityLevel.ML_KEM_768,
+                keypair.public_key, bytes(size), SecurityLevel.ML_KEM_768
             )
+
+        assert error.type is ValueError
+        assert str(error.value) == "El mensaje 'm' debe tener exactamente 32 bytes"
 
     def test_all_security_levels_deterministic(self):
         """Verifica que todos los niveles funcionen."""
