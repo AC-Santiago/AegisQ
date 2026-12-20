@@ -340,8 +340,8 @@ mod tests {
     #[test]
     fn test_zero_poly() {
         let p = Poly::zero();
-        for i in 0..N {
-            assert_eq!(p.coeffs[i].value(), 0, "coefficient {i} should be 0");
+        for (i, coeff) in p.coeffs.iter().enumerate() {
+            assert_eq!(coeff.value(), 0, "coefficient {i} should be 0");
         }
     }
 
@@ -394,8 +394,8 @@ mod tests {
     #[test]
     fn test_add_sub_inverse() {
         let mut a_coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            a_coeffs[i] = FieldElement::new(((i * 37 + 13) % 3329) as u16);
+        for (i, coeff) in a_coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new(((i * 37 + 13) % 3329) as u16);
         }
         let a = Poly::from_coeffs(a_coeffs);
         let b = a.add(&a).sub(&a);
@@ -410,8 +410,8 @@ mod tests {
     #[test]
     fn test_ntt_roundtrip() {
         let mut coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            coeffs[i] = FieldElement::new(((i * 17 + 5) % 3329) as u16);
+        for (i, coeff) in coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new(((i * 17 + 5) % 3329) as u16);
         }
         let original_coeffs = coeffs;
         let mut p = Poly::from_coeffs(coeffs);
@@ -433,8 +433,8 @@ mod tests {
     #[test]
     fn test_ntt_multiply_by_one() {
         let mut f_coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            f_coeffs[i] = FieldElement::new(((i * 13 + 7) % 3329) as u16);
+        for (i, coeff) in f_coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new(((i * 13 + 7) % 3329) as u16);
         }
         let original = f_coeffs;
 
@@ -463,8 +463,8 @@ mod tests {
     #[test]
     fn test_to_from_bytes_roundtrip() {
         let mut coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            coeffs[i] = FieldElement::new(((i * 37 + 13) % 3329) as u16);
+        for (i, coeff) in coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new(((i * 37 + 13) % 3329) as u16);
         }
         let p = Poly::from_coeffs(coeffs);
 
@@ -488,8 +488,8 @@ mod tests {
         assert!(bytes.iter().all(|&b| b == 0));
 
         let p2 = Poly::from_bytes(&bytes);
-        for i in 0..N {
-            assert_eq!(p2.coeffs[i].value(), 0);
+        for coeff in &p2.coeffs {
+            assert_eq!(coeff.value(), 0);
         }
     }
 
@@ -501,8 +501,8 @@ mod tests {
 
         let bytes = p.to_bytes();
         let p2 = Poly::from_bytes(&bytes);
-        for i in 0..N {
-            assert_eq!(p2.coeffs[i].value(), Q - 1, "max value roundtrip at {i}");
+        for (i, coeff) in p2.coeffs.iter().enumerate() {
+            assert_eq!(coeff.value(), Q - 1, "max value roundtrip at {i}");
         }
     }
 
@@ -510,8 +510,8 @@ mod tests {
     fn test_encode_decode_d_roundtrip() {
         // Test with d=4 (values in [0, 16))
         let mut coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            coeffs[i] = FieldElement::new((i % 16) as u16);
+        for (i, coeff) in coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new((i % 16) as u16);
         }
         let p = Poly::from_coeffs(coeffs);
 
@@ -532,8 +532,8 @@ mod tests {
     fn test_encode_decode_d_10() {
         // Test with d=10 (values in [0, 1024))
         let mut coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            coeffs[i] = FieldElement::new(((i * 7 + 3) % 1024) as u16);
+        for (i, coeff) in coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new(((i * 7 + 3) % 1024) as u16);
         }
         let p = Poly::from_coeffs(coeffs);
 
@@ -554,8 +554,8 @@ mod tests {
     fn test_encode_decode_d_1() {
         // Test with d=1 (binary polynomial, values 0 or 1)
         let mut coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            coeffs[i] = FieldElement::new((i % 2) as u16);
+        for (i, coeff) in coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new((i % 2) as u16);
         }
         let p = Poly::from_coeffs(coeffs);
 
@@ -615,8 +615,8 @@ mod tests {
 
         // Should be 1 * 2 = 2 (constant polynomial)
         assert_eq!(result.coeffs[0].value(), 2);
-        for i in 1..N {
-            assert_eq!(result.coeffs[i].value(), 0, "non-zero at {i}");
+        for (i, coeff) in result.coeffs.iter().enumerate().skip(1) {
+            assert_eq!(coeff.value(), 0, "non-zero at {i}");
         }
     }
 
