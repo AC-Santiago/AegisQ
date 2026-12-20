@@ -21,7 +21,7 @@ class DecryptionError(AegisQError):
 
     ...
 
-class InvalidParameterError(AegisQError, ValueError):
+class InvalidParameterError(AegisQError):
     """Invalid parameter (buffer size, security level)."""
 
     ...

@@ -11,6 +11,15 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [1.5.1]
+
+### Fixed
+- The native Python stub now lists `AegisQError` as the only base of
+  `InvalidParameterError`, matching the runtime. Typed code that used it as a
+  `ValueError` must update its annotations. To catch this error, use
+  `except InvalidParameterError:` (specific) or `except AegisQError:` (package
+  errors). The runtime exception hierarchy is unchanged.
+
 ## [1.5.0] - 2026-08-21
 
 ### Added
