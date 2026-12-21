@@ -1,4 +1,5 @@
 """Canonical record boundaries and strict local inventory version compatibility."""
+
 import hashlib
 import importlib.util
 import json
@@ -6,51 +7,54 @@ import unittest
 
 from test_policy import CHECK, SyntheticRepository
 
-spec = importlib.util.spec_from_file_location('policy_inventory', CHECK)
+spec = importlib.util.spec_from_file_location("policy_inventory", CHECK)
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
 
 class InventoryEncoding(SyntheticRepository, unittest.TestCase):
     def test_canonical_record_boundaries(self):
-        folder = self.root / 'records'
+        folder = self.root / "records"
         folder.mkdir()
         # Legitimate Unicode text and escaped control characters, no digest manipulation.
-        (folder / 'z.txt').write_bytes('café\n'.encode())
-        (folder / 'a.txt').write_bytes(b'quote" and slash\\\r\n')
-        expected = b'[["a.txt","quote\\" and slash\\\\\\r\\n"],["z.txt","caf\xc3\xa9\\n"]]'
+        (folder / "z.txt").write_bytes("café\n".encode())
+        (folder / "a.txt").write_bytes(b'quote" and slash\\\r\n')
+        expected = (
+            b'[["a.txt","quote\\" and slash\\\\\\r\\n"],["z.txt","caf\xc3\xa9\\n"]]'
+        )
         self.assertEqual(policy.skill_encoding(folder), expected)
-        self.assertEqual(json.loads(expected), [
-            ['a.txt', 'quote" and slash\\\r\n'], ['z.txt', 'café\n']])
+        self.assertEqual(
+            json.loads(expected),
+            [["a.txt", 'quote" and slash\\\r\n'], ["z.txt", "café\n"]],
+        )
 
     def test_empty_tree_encoding(self):
-        folder = self.root / 'empty'
+        folder = self.root / "empty"
         folder.mkdir()
-        self.assertEqual(policy.skill_encoding(folder), b'[]')
+        self.assertEqual(policy.skill_encoding(folder), b"[]")
 
     def test_v2_public_cli(self):
         self.check()
 
     def test_versions_are_strict(self):
-        target = self.root / 'skills-lock.json'
+        target = self.root / "skills-lock.json"
         original = json.loads(target.read_text())
-        for version in (1, 3, True, 2.0, '2', None):
+        for version in (1, 3, True, 2.0, "2", None):
             with self.subTest(version=version):
                 lock = dict(original, version=version)
                 target.write_text(json.dumps(lock))
-                self.check('skills-lock.json: esquema local v2 no válido')
+                self.check("skills-lock.json: esquema local v2 no válido")
 
     def test_schema_validation_preserved(self):
-        target = self.root / 'skills-lock.json'
+        target = self.root / "skills-lock.json"
         lock = json.loads(target.read_text())
-        lock['skills'] = []
+        lock["skills"] = []
         target.write_text(json.dumps(lock))
-        self.check('skills-lock.json: esquema local v2 no válido')
-
+        self.check("skills-lock.json: esquema local v2 no válido")
 
 
 # Reviewed v1 inventory from 4242c0e; pins source bytes and every provenance field.
-ORIGINAL_LOCK = json.loads(r'''{
+ORIGINAL_LOCK = json.loads(r"""{
   "version": 1,
   "skills": {
     "python-testing": {
@@ -119,7 +123,7 @@ ORIGINAL_LOCK = json.loads(r'''{
     }
   }
 }
-''')
+""")
 
 
 class RepositoryMigration(unittest.TestCase):
@@ -127,27 +131,45 @@ class RepositoryMigration(unittest.TestCase):
 
     def test_same_sources_and_provenance(self):
         root = CHECK.parents[2]
-        current = json.loads((root / 'skills-lock.json').read_text(encoding='utf-8'))
+        current = json.loads((root / "skills-lock.json").read_text(encoding="utf-8"))
         expected_hashes = {}
-        for group in ('skills', 'localSkills'):
+        for group in ("skills", "localSkills"):
             self.assertEqual(current[group].keys(), ORIGINAL_LOCK[group].keys())
             for name, original in ORIGINAL_LOCK[group].items():
                 with self.subTest(name=name):
                     entry = current[group][name]
-                    self.assertEqual({k: v for k, v in entry.items() if k != 'computedHash'},
-                                     {k: v for k, v in original.items() if k != 'computedHash'})
-                    folder = root / '.agents/skills' / name
-                    records = [[p.relative_to(folder).as_posix(), p.read_bytes().decode('utf-8')]
-                               for p in sorted(folder.rglob('*')) if p.is_file()]
-                    legacy = b''.join(p.encode('utf-8') + text.encode('utf-8') for p, text in records)
-                    self.assertEqual(hashlib.sha256(legacy).hexdigest(), original['computedHash'])
-                    encoded = json.dumps(records, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+                    self.assertEqual(
+                        {k: v for k, v in entry.items() if k != "computedHash"},
+                        {k: v for k, v in original.items() if k != "computedHash"},
+                    )
+                    folder = root / ".agents/skills" / name
+                    records = [
+                        [
+                            p.relative_to(folder).as_posix(),
+                            p.read_bytes().decode("utf-8"),
+                        ]
+                        for p in sorted(folder.rglob("*"))
+                        if p.is_file()
+                    ]
+                    legacy = b"".join(
+                        p.encode("utf-8") + text.encode("utf-8") for p, text in records
+                    )
+                    self.assertEqual(
+                        hashlib.sha256(legacy).hexdigest(), original["computedHash"]
+                    )
+                    encoded = json.dumps(
+                        records, ensure_ascii=False, separators=(",", ":")
+                    ).encode("utf-8")
                     self.assertEqual(policy.skill_encoding(folder), encoded)
                     expected_hashes[name] = hashlib.sha256(encoded).hexdigest()
-        observed = {name: entry['computedHash'] for group in ('skills', 'localSkills')
-                    for name, entry in current[group].items()}
+        observed = {
+            name: entry["computedHash"]
+            for group in ("skills", "localSkills")
+            for name, entry in current[group].items()
+        }
         self.assertEqual(observed, expected_hashes)
-        self.assertEqual(current['version'], 2)
+        self.assertEqual(current["version"], 2)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     unittest.main()
