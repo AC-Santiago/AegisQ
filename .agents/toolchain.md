@@ -41,9 +41,20 @@ records staged identities before any configuration is published, and records rol
 intent before deletion. After interruption, rerun `apply` or `rollback`; an interrupted
 rollback must finish with `rollback`. Preview/check refuse incomplete transactions.
 Recovery validates identities, bytes and links; drift still requires reconciliation,
-never forced overwrites or adoption. A failure before the first receipt can leave an
-unused `.agents/.toolchain-*` staging artifact; it is never adopted and does not block
-retry. This is process-interruption recovery, not a power-loss durability guarantee
+never forced overwrites or adoption. On an ordinary exception before the first
+receipt is published, bootstrap removes only its own unchanged temporary files
+and empty staging directories. Receipt-save temporaries are also cleaned if a write,
+flush, or replacement fails. Cleanup never scans or recursively deletes matching
+`.toolchain-*` paths; unrelated or subsequently modified entries are preserved.
+If directory creation raises, a directory found there is not proof of ownership.
+It and its staging parent are left for inspection, not removed on retry.
+A replacement that publishes the receipt and then raises preserves the staged data
+for `apply` or `rollback`, rather than treating the transaction as unpublished.
+An abrupt process exit before receipt publication can still leave an unused staging
+artifact; it is never adopted and does not block retry. Rollback prints `REMOVE`
+only for files actually removed in that invocation, not already absent outputs or
+unpublished outputs discarded from staging. A second completed rollback reports
+`UNCHANGED`. This is process-interruption recovery, not a power-loss durability guarantee
 or a multi-file atomic switch. The receipt guards against accidental deletion, not a
 malicious local writer. Windows behavior has not been exercised here.
 

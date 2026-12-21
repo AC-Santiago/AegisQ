@@ -5,11 +5,10 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import stat
-import tempfile
 import sys
-
+import tempfile
+from pathlib import Path
 
 MANIFEST = ".agents/toolchain.json"
 STATE = ".agents/.toolchain-state.json"
@@ -79,7 +78,7 @@ def render(policy):
         ".codex/config.toml": (
             f"[mcp_servers.{name}]\nurl = {json.dumps(url)}\n"
             f"enabled_tools = {json.dumps(tools)}\n"
-        ).encode("utf-8"),
+        ).encode(),
         ".pi/mcp.json": json_bytes({"mcpServers": {name: {
             "url": url, "exposure": "hidden", "toolExposure": dict.fromkeys(tools, "direct"),
         }}}),
@@ -131,19 +130,63 @@ def ownership(root, outputs):
     return receipt
 
 
+def stream_identity(stream):
+    info = os.fstat(stream.fileno())
+    return [info.st_dev, info.st_ino, info.st_mtime_ns]
+
+
+def discard_file(path, key):
+    # Never remove a replaced or subsequently modified temporary.
+    if key is not None and identity(path.parent, path.name) == key:
+        path.unlink()
+
+
+def discard_directory(path, key):
+    if identity(path.parent, path.name, True) == key and not any(path.iterdir()):
+        path.rmdir()
+
+
+def write_flushed(stream, data):
+    remaining = memoryview(data)
+    while remaining:
+        written = stream.write(remaining)
+        if written is None or written <= 0:
+            raise OSError("incomplete temporary write")
+        remaining = remaining[written:]
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
 def save(root, receipt):
-    with tempfile.NamedTemporaryFile(dir=root / ".agents", prefix=".toolchain-", delete=False) as stream:
-        stream.write(json_bytes(receipt))
-        stream.flush()
-        os.fsync(stream.fileno())
-    Path(stream.name).replace(root / STATE)
+    path = None
+    key = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=root / ".agents", prefix=".toolchain-",
+                                         delete=False, buffering=0) as stream:
+            path = Path(stream.name)
+            try:
+                write_flushed(stream, json_bytes(receipt))
+            finally:
+                key = stream_identity(stream)
+        path.replace(root / STATE)
+    finally:
+        if path is not None:
+            discard_file(path, key)
 
 
 def write_new(path, data):
-    with path.open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
+    key = None
+    complete = False
+    try:
+        with path.open("xb", buffering=0) as stream:
+            try:
+                write_flushed(stream, data)
+            finally:
+                key = stream_identity(stream)
+        complete = True
+    finally:
+        if not complete:
+            discard_file(path, key)
 
 
 def digest(data):
@@ -201,15 +244,35 @@ def manage(root, mode):
         lines.append(f"CREATE {STATE}")
         if mode == "apply":
             stage = Path(tempfile.mkdtemp(dir=root / ".agents", prefix=".toolchain-"))
-            for name in new_dirs:
-                (stage / name).mkdir()
-            for index, data in enumerate(outputs.values()):
-                write_new(stage / str(index), data)
-            relative = stage.relative_to(root).as_posix()
-            receipt = {"files": {name: identity(root, f"{relative}/{index}") for index, name in enumerate(outputs)},
-                       "dirs": {name: identity(root, f"{relative}/{name}", True) for name in new_dirs},
-                       "stage": [relative, *identity(root, relative, True)]}
-            save(root, receipt)
+            stage_key = identity(stage.parent, stage.name, True)
+            directories = {}
+            files = {}
+            try:
+                for name in new_dirs:
+                    path = stage / name
+                    # A failed mkdir cannot establish ownership, even if a
+                    # directory now exists at that name.
+                    path.mkdir()
+                    directories[path] = identity(stage, name, True)
+                for index, data in enumerate(outputs.values()):
+                    path = stage / str(index)
+                    write_new(path, data)
+                    files[path] = identity(stage, str(index))
+                relative = stage.relative_to(root).as_posix()
+                receipt = {"files": {name: identity(root, f"{relative}/{index}") for index, name in enumerate(outputs)},
+                           "dirs": {name: identity(root, f"{relative}/{name}", True) for name in new_dirs},
+                           "stage": [relative, *stage_key]}
+                save(root, receipt)
+            finally:
+                # A replace can publish successfully and then raise. Presence of a
+                # receipt is deliberately conservative: leave its recovery data.
+                if inspect(root, STATE) is None:
+                    for path, key in files.items():
+                        discard_file(path, key)
+                    for path, key in directories.items():
+                        if key is not None:
+                            discard_directory(path, key)
+                    discard_directory(stage, stage_key)
     else:
         lines.extend(f"OK {name} sha256:{digest(data)}" for name, data in outputs.items())
     if stage and mode == "apply":
@@ -230,7 +293,7 @@ def manage(root, mode):
         for name in outputs:
             if inspect(root, name) is not None:
                 (root / name).unlink()
-            lines.append(f"REMOVE {name}")
+                lines.append(f"REMOVE {name}")
         for name in receipt["dirs"]:
             path = root / name
             if inspect(root, name, True) is None:
