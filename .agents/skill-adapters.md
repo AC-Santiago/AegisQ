@@ -68,15 +68,31 @@ nonmatching bytes, extra entries in the reserved `.claude/skills` view, invalid
 canonical frontmatter/IDs, hardlinked files, symlinks and reparse points refuse
 without overwriting or merging. Existing byte-identical pointers can be checked
 without being adopted for deletion; there is no ownership receipt or automatic
-rollback. An I/O interruption can leave partial/empty directories or a partial
-file: rerun preview/check, inspect the exact reported paths, and reconcile manually.
-There is no multi-file atomic transaction. Do not run concurrently with another
-writer; link checks are not a security boundary against a malicious local process.
+rollback. Each new pointer is written and fsynced in a private temporary directory
+under `.agents`, then published as complete bytes using an exclusive hard link.
+Publication never replaces an occupied destination. Cleanup targets only the staged
+pointer and its empty directory, never unrelated entries or a whole tree.
+Visible pointers are never deleted
+or rolled back. A failed apply can leave empty directories and earlier complete
+pointers: rerun preview/check and apply to create only the missing pointers. A
+partial staged write is never exposed as a pointer. Matching pre-existing pointers
+remain untouched; concurrent destination creation fails without replacement, and
+concurrent edits are preserved and reported as drift on the next preflight.
+
+This requires hard-link support and staging/destination on the same filesystem;
+unsupported publication fails closed (exit 2), without a direct-write fallback.
+There is no multi-file atomic transaction or crash-durability guarantee. An abrupt
+process termination can leave private staging behind, including a second link to
+a published pointer; the existing single-link check then refuses that pointer.
+Inspect and reconcile only that operation's staging before retrying; the helper
+does not automatically adopt or delete such remnants. Do not run concurrently
+with another writer; link checks are not a security boundary against a malicious
+local process or ancestor-directory replacement.
 
 Rollback is manual: after a successful check and review of the previewed paths,
 remove only the generated pointer files you actually created, then only their empty
 created directories. Preserve pre-existing directories and all other files. The
-helper never deletes anything and will not remove modified files on your behalf.
+helper never deletes published pointers or unrelated files on your behalf.
 Do not hand-edit a view to maintain a second skill body.
 
 ## Remaining client checks

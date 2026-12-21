@@ -1,11 +1,11 @@
 """Public CLI checks in disposable synthetic projects, never client invocation."""
-from pathlib import Path
 import hashlib
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[2]
 
@@ -29,6 +29,157 @@ class SkillAdapters(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, '-B', str(self.root / '.agents/tools/skill_adapters.py'), *args],
                               cwd=self.root, capture_output=True, text=True, timeout=10)
+
+    def run_injected(self, injection):
+        script = (
+            'import sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            f'sys.path.insert(0, {str(self.root / ".agents/tools")!r})\n'
+            'import skill_adapters as adapter\n'
+            'sys.argv = [adapter.__file__, "apply", "--claude"]\n'
+            + injection
+        )
+        return subprocess.run([sys.executable, '-B', '-c', script], cwd=self.root,
+                              capture_output=True, text=True, timeout=10)
+
+    def prepare_multiple(self):
+        self.assertEqual(self.run_cli('apply', '--claude').returncode, 0)
+        for name in ('aaa', 'zzz'):
+            source = self.root / f'.agents/skills/{name}/SKILL.md'
+            source.parent.mkdir()
+            source.write_text(f'---\nname: {name}\ndescription: Synthetic {name}\n---\nBODY\n')
+        unrelated = self.root / '.claude/notes.txt'
+        unrelated.write_text('unrelated content\n')
+        return self.view.read_bytes(), self.view.stat().st_mtime_ns
+
+    def assert_recovery(self, previous):
+        data, modified = previous
+        self.assertEqual(self.view.read_bytes(), data)
+        self.assertEqual(self.view.stat().st_mtime_ns, modified)
+        self.assertEqual((self.root / '.claude/notes.txt').read_text(), 'unrelated content\n')
+        # Every pointer exposed by the failed operation must already be complete.
+        for name in ('aaa', 'zzz'):
+            pointer = self.root / f'.claude/skills/{name}/SKILL.md'
+            if pointer.exists():
+                self.assertIn(f'Resolve all relative references from `.agents/skills/{name}/`, not this view.\n',
+                              pointer.read_text())
+        self.assertEqual(list((self.root / '.agents').glob('.skill-adapters-*')), [])
+        self.assertEqual(self.run_cli('apply', '--claude').returncode, 0)
+        after = self.snapshot()
+        self.assertEqual(self.run_cli('check', '--claude').returncode, 0)
+        self.assertEqual(self.run_cli('apply', '--claude').returncode, 0)
+        self.assertEqual(self.snapshot(), after)
+
+    def test_partial_write_is_not_published_and_retry_recovers(self):
+        previous = self.prepare_multiple()
+        result = self.run_injected(
+            'import bootstrap\n'
+            'original = bootstrap.write_flushed\n'
+            'calls = 0\n'
+            'def fail(stream, data):\n'
+            '    global calls\n'
+            '    calls += 1\n'
+            '    if calls == 2:\n'
+            '        stream.write(data[:17])\n'
+            '        raise OSError(5, "synthetic write failure")\n'
+            '    return original(stream, data)\n'
+            'with patch.object(bootstrap, "write_flushed", fail):\n'
+            '    sys.exit(adapter.main())\n'
+        )
+        self.assert_result(result, 2, '',
+                           'REFUSED skill adapters: filesystem operation failed (errno 5)\n')
+        self.assert_recovery(previous)
+
+    def test_intermediate_creation_failure_is_retryable(self):
+        previous = self.prepare_multiple()
+        result = self.run_injected(
+            'original = Path.mkdir\n'
+            'def fail(path, *args, **kwargs):\n'
+            '    if path.as_posix().endswith("/skills/zzz"):\n'
+            '        raise OSError(5, "synthetic creation failure")\n'
+            '    return original(path, *args, **kwargs)\n'
+            'with patch.object(Path, "mkdir", fail):\n'
+            '    sys.exit(adapter.main())\n'
+        )
+        self.assert_result(result, 2, '',
+                           'REFUSED skill adapters: filesystem operation failed (errno 5)\n')
+        self.assert_recovery(previous)
+
+    def test_intermediate_publication_failure_keeps_complete_pointers(self):
+        previous = self.prepare_multiple()
+        result = self.run_injected(
+            'original = adapter.os.link\n'
+            'def fail(source, target):\n'
+            '    if target.parent.name == "zzz":\n'
+            '        raise OSError(5, "synthetic publication failure")\n'
+            '    return original(source, target)\n'
+            'with patch.object(adapter.os, "link", fail):\n'
+            '    sys.exit(adapter.main())\n'
+        )
+        self.assert_result(result, 2, '',
+                           'REFUSED skill adapters: filesystem operation failed (errno 5)\n')
+        self.assertTrue((self.root / '.claude/skills/aaa/SKILL.md').exists())
+        self.assertFalse((self.root / '.claude/skills/zzz/SKILL.md').exists())
+        self.assert_recovery(previous)
+
+    def test_failure_preserves_concurrent_edits_to_published_pointer(self):
+        self.prepare_multiple()
+        result = self.run_injected(
+            'original = adapter.os.link\n'
+            'def fail(source, target):\n'
+            '    if target.parent.name == "zzz":\n'
+            '        target.parents[1].joinpath("aaa/SKILL.md").write_text("concurrent edit\\n")\n'
+            '        raise OSError(5, "synthetic publication failure")\n'
+            '    return original(source, target)\n'
+            'with patch.object(adapter.os, "link", fail):\n'
+            '    sys.exit(adapter.main())\n'
+        )
+        self.assert_result(result, 2, '',
+                           'REFUSED skill adapters: filesystem operation failed (errno 5)\n')
+        self.assertEqual((self.root / '.claude/skills/aaa/SKILL.md').read_text(), 'concurrent edit\n')
+        before = self.snapshot()
+        self.assert_result(self.run_cli('apply', '--claude'), 2, '',
+                           'REFUSED .claude/skills/aaa/SKILL.md: collision or pointer drift\n')
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(list((self.root / '.agents').glob('.skill-adapters-*')), [])
+
+    def test_failed_publication_keeps_unrelated_staging_entries(self):
+        result = self.run_injected(
+            'def fail(source, target):\n'
+            '    (source.parent / "other").write_bytes(b"concurrent")\n'
+            '    raise OSError(5, "synthetic publication failure")\n'
+            'with patch.object(adapter.os, "link", fail):\n'
+            '    sys.exit(adapter.main())\n'
+        )
+        self.assert_result(result, 2, '',
+                           'REFUSED skill adapters: filesystem operation failed (errno 5)\n')
+        self.assertFalse(self.view.exists())
+        files = list((self.root / '.agents').glob('.skill-adapters-*/*'))
+        self.assertEqual([(p.name, p.read_bytes()) for p in files], [('other', b'concurrent')])
+        self.assert_result(self.run_cli('apply', '--claude'), 0, 'CREATE .claude/skills/demo/SKILL.md\n')
+        self.assertEqual(files[0].read_bytes(), b'concurrent')
+
+    def test_concurrent_destination_is_not_overwritten_or_removed(self):
+        previous = self.prepare_multiple()
+        result = self.run_injected(
+            'original = adapter.write_new\n'
+            'def race(path, data):\n'
+            '    original(path, data)\n'
+            '    if b"name: zzz\\n" in data:\n'
+            '        target = Path(adapter.__file__).parents[2] / ".claude/skills/zzz/SKILL.md"\n'
+            '        target.parent.mkdir(parents=True, exist_ok=True)\n'
+            '        target.write_text("concurrent content\\n")\n'
+            'with patch.object(adapter, "write_new", race):\n'
+            '    sys.exit(adapter.main())\n'
+        )
+        self.assert_result(result, 2, '',
+                           'REFUSED skill adapters: filesystem operation failed (errno 17)\n')
+        concurrent = self.root / '.claude/skills/zzz/SKILL.md'
+        self.assertEqual(concurrent.read_text(), 'concurrent content\n')
+        self.assertEqual((self.view.read_bytes(), self.view.stat().st_mtime_ns), previous)
+        before = self.snapshot()
+        self.assert_result(self.run_cli('apply', '--claude'), 2, '',
+                           'REFUSED .claude/skills/zzz/SKILL.md: collision or pointer drift\n')
+        self.assertEqual(self.snapshot(), before)
 
     def snapshot(self):
         return {p.relative_to(self.root).as_posix(): p.read_bytes()

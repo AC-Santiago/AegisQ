@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Opt-in project-local Claude skill pointers; native clients need no adapter."""
 import argparse
-from pathlib import Path
+import os
 import sys
-from bootstrap import Refusal, digest, inspect, write_new
+import tempfile
+from pathlib import Path
+
+from bootstrap import Refusal, digest, discard_directory, identity, inspect, write_new
 from check_policy import ID, frontmatter
 
 
@@ -35,10 +38,29 @@ def pointers(root):
             '<!-- Generated pointer; edit only the canonical skill. -->\n'
             f'Read `{source}` from the project root before acting.\n'
             f'Resolve all relative references from `{relative}/`, not this view.\n'
-        ).encode('utf-8')
+        ).encode()
     if not outputs:
         raise Refusal(base, 'canonical skills missing')
     return outputs
+
+
+def publish(root, path, data):
+    """Publish complete bytes exclusively; never recursively delete staging."""
+    stage = Path(tempfile.mkdtemp(dir=root / '.agents', prefix='.skill-adapters-'))
+    directory = identity(stage.parent, stage.name, True)
+    staged = stage / 'SKILL.md'
+    try:
+        write_new(staged, data)
+        original = staged.lstat()
+        try:
+            os.link(staged, path)
+        finally:
+            # Our private name can now have two links. Never unlink the view.
+            current = staged.lstat()
+            if current.st_mtime_ns == original.st_mtime_ns and os.path.samestat(original, current):
+                staged.unlink()
+    finally:
+        discard_directory(stage, directory)
 
 
 def manage(root, mode):
@@ -71,7 +93,7 @@ def manage(root, mode):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             inspect(root, path.parent.relative_to(root).as_posix(), directory=True)
-            write_new(path, outputs[name])
+            publish(root, path, outputs[name])
     print('\n'.join(lines))
     return int(mode == 'check' and bool(missing))
 
