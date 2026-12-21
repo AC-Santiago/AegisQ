@@ -39,7 +39,8 @@ def inspect(root, name, directory=False):
             return None
         relative = path.relative_to(root).as_posix()
         if stat.S_ISLNK(info.st_mode) or (
-            getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+            getattr(info, "st_file_attributes", 0)
+            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
         ):
             raise Refusal(relative, "symlinks and reparse points are not supported")
         if directory or index < len(parts):
@@ -79,12 +80,29 @@ def render(policy):
             f"[mcp_servers.{name}]\nurl = {json.dumps(url)}\n"
             f"enabled_tools = {json.dumps(tools)}\n"
         ).encode(),
-        ".pi/mcp.json": json_bytes({"mcpServers": {name: {
-            "url": url, "exposure": "hidden", "toolExposure": dict.fromkeys(tools, "direct"),
-        }}}),
-        "opencode.json": json_bytes({"mcp": {name: {
-            "type": "remote", "url": url, "oauth": False, "enabled": False,
-        }}}),
+        ".pi/mcp.json": json_bytes(
+            {
+                "mcpServers": {
+                    name: {
+                        "url": url,
+                        "exposure": "hidden",
+                        "toolExposure": dict.fromkeys(tools, "direct"),
+                    }
+                }
+            }
+        ),
+        "opencode.json": json_bytes(
+            {
+                "mcp": {
+                    name: {
+                        "type": "remote",
+                        "url": url,
+                        "oauth": False,
+                        "enabled": False,
+                    }
+                }
+            }
+        ),
         ".mcp.json": json_bytes({"mcpServers": {name: {"type": "http", "url": url}}}),
     }
 
@@ -107,23 +125,38 @@ def ownership(root, outputs):
     _, receipt = read_json(root, STATE, reason)
 
     def valid_map(value, names, width):
-        return (isinstance(value, dict) and value.keys() <= names and all(
-            isinstance(key, list) and len(key) == width and all(type(n) is int for n in key)
-            for key in value.values()
-        ))
+        return (
+            isinstance(value, dict)
+            and value.keys() <= names
+            and all(
+                isinstance(key, list)
+                and len(key) == width
+                and all(type(n) is int for n in key)
+                for key in value.values()
+            )
+        )
 
-    if (not isinstance(receipt, dict) or not {"files", "dirs"} <= receipt.keys() <= {"files", "dirs", "stage", "removing"}
-            or not valid_map(receipt["files"], outputs.keys(), 3)
-            or receipt["files"].keys() != outputs.keys()
-            or not valid_map(receipt["dirs"], set(DIRS), 2)):
+    if (
+        not isinstance(receipt, dict)
+        or not {"files", "dirs"}
+        <= receipt.keys()
+        <= {"files", "dirs", "stage", "removing"}
+        or not valid_map(receipt["files"], outputs.keys(), 3)
+        or receipt["files"].keys() != outputs.keys()
+        or not valid_map(receipt["dirs"], set(DIRS), 2)
+    ):
         raise Refusal(STATE, reason)
     if "stage" in receipt:
         stage = receipt["stage"]
-        if (not isinstance(stage, list) or len(stage) != 3 or not isinstance(stage[0], str)
-                or Path(stage[0]).parts != (".agents", Path(stage[0]).name)
-                or not Path(stage[0]).name.startswith(".toolchain-")
-                or any(type(n) is not int for n in stage[1:])
-                or identity(root, stage[0], True) not in (None, stage[1:])):
+        if (
+            not isinstance(stage, list)
+            or len(stage) != 3
+            or not isinstance(stage[0], str)
+            or Path(stage[0]).parts != (".agents", Path(stage[0]).name)
+            or not Path(stage[0]).name.startswith(".toolchain-")
+            or any(type(n) is not int for n in stage[1:])
+            or identity(root, stage[0], True) not in (None, stage[1:])
+        ):
             raise Refusal(STATE, reason)
     if "removing" in receipt and receipt["removing"] is not True:
         raise Refusal(STATE, reason)
@@ -161,8 +194,9 @@ def save(root, receipt):
     path = None
     key = None
     try:
-        with tempfile.NamedTemporaryFile(dir=root / ".agents", prefix=".toolchain-",
-                                         delete=False, buffering=0) as stream:
+        with tempfile.NamedTemporaryFile(
+            dir=root / ".agents", prefix=".toolchain-", delete=False, buffering=0
+        ) as stream:
             path = Path(stream.name)
             try:
                 write_flushed(stream, json_bytes(receipt))
@@ -213,17 +247,28 @@ def manage(root, mode):
             if info is not None:
                 raise Refusal(name, "not owned by bootstrap")
         else:
-            source = name if info is not None or stage is None else (stage / str(index)).relative_to(root).as_posix()
+            source = (
+                name
+                if info is not None or stage is None
+                else (stage / str(index)).relative_to(root).as_posix()
+            )
             info = inspect(root, source)
             if info is None and removing:
                 continue
-            if (info is None or info.st_size != len(data)
-                    or identity(root, source) != receipt["files"][name]
-                    or (root / source).read_bytes() != data):
+            if (
+                info is None
+                or info.st_size != len(data)
+                or identity(root, source) != receipt["files"][name]
+                or (root / source).read_bytes() != data
+            ):
                 raise Refusal(name, "managed configuration drift")
     if receipt is not None:
         for name, key in receipt["dirs"].items():
-            source = name if inspect(root, name, True) is not None or stage is None else (stage / name).relative_to(root).as_posix()
+            source = (
+                name
+                if inspect(root, name, True) is not None or stage is None
+                else (stage / name).relative_to(root).as_posix()
+            )
             actual = identity(root, source, True)
             if actual != key and not (actual is None and removing):
                 raise Refusal(name, "managed directory drift")
@@ -238,7 +283,9 @@ def manage(root, mode):
     elif receipt is None and mode == "check":
         lines.extend(f"MISSING {name}" for name in outputs)
     elif receipt is None:
-        new_dirs = [name for name in DIRS if inspect(root, name, directory=True) is None]
+        new_dirs = [
+            name for name in DIRS if inspect(root, name, directory=True) is None
+        ]
         lines.extend(f"CREATE {name}" for name in outputs)
         lines.extend(f"CREATE {name}/" for name in new_dirs)
         lines.append(f"CREATE {STATE}")
@@ -259,9 +306,17 @@ def manage(root, mode):
                     write_new(path, data)
                     files[path] = identity(stage, str(index))
                 relative = stage.relative_to(root).as_posix()
-                receipt = {"files": {name: identity(root, f"{relative}/{index}") for index, name in enumerate(outputs)},
-                           "dirs": {name: identity(root, f"{relative}/{name}", True) for name in new_dirs},
-                           "stage": [relative, *stage_key]}
+                receipt = {
+                    "files": {
+                        name: identity(root, f"{relative}/{index}")
+                        for index, name in enumerate(outputs)
+                    },
+                    "dirs": {
+                        name: identity(root, f"{relative}/{name}", True)
+                        for name in new_dirs
+                    },
+                    "stage": [relative, *stage_key],
+                }
                 save(root, receipt)
             finally:
                 # A replace can publish successfully and then raise. Presence of a
@@ -274,7 +329,9 @@ def manage(root, mode):
                             discard_directory(path, key)
                     discard_directory(stage, stage_key)
     else:
-        lines.extend(f"OK {name} sha256:{digest(data)}" for name, data in outputs.items())
+        lines.extend(
+            f"OK {name} sha256:{digest(data)}" for name, data in outputs.items()
+        )
     if stage and mode == "apply":
         for name in receipt["dirs"]:
             if inspect(root, name, True) is None and (stage / name).exists():
@@ -318,15 +375,22 @@ def manage(root, mode):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("preview", "apply", "check", "rollback"),
-                        nargs="?", default="preview")
+    parser.add_argument(
+        "mode",
+        choices=("preview", "apply", "check", "rollback"),
+        nargs="?",
+        default="preview",
+    )
     args = parser.parse_args()
     try:
         return manage(Path(__file__).absolute().parents[2], args.mode)
     except Refusal as exc:
         print(exc, file=sys.stderr)
     except OSError as exc:
-        print(f"REFUSED bootstrap: filesystem operation failed (errno {exc.errno})", file=sys.stderr)
+        print(
+            f"REFUSED bootstrap: filesystem operation failed (errno {exc.errno})",
+            file=sys.stderr,
+        )
     return 2
 
 
