@@ -1,12 +1,13 @@
 """Offline policy/document checks, not a client-discovery or authorization test."""
+import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / '.agents/tools/check_policy.py'
@@ -75,7 +76,7 @@ class PolicyCheck(unittest.TestCase):
             for content in ('   ', 'Non-license placeholder.\n'):
                 with self.subTest(name=name, content=content):
                     self.check_mutation(
-                        f'.agents/licenses/{name}.txt', lambda text: content,
+                        f'.agents/licenses/{name}.txt', lambda text, content=content: content,
                         f'skills-lock.json: aviso de licencia no válido para {name}',
                     )
 
@@ -89,7 +90,7 @@ class PolicyCheck(unittest.TestCase):
                      'rust-ffi', 'security-auditor'):
             with self.subTest(name=name):
                 self.check_mutation(
-                    'skills-lock.json', lambda text: without_digest(text, name),
+                    'skills-lock.json', lambda text, name=name: without_digest(text, name),
                     f'skills-lock.json: aviso de licencia no válido para {name}',
                 )
 
@@ -107,7 +108,7 @@ class PolicyCheck(unittest.TestCase):
         for name in ('python-testing', 'unsafe-checker'):
             with self.subTest(name=name):
                 self.check_mutation(
-                    'skills-lock.json', lambda text: unresolved(text, name),
+                    'skills-lock.json', lambda text, name=name: unresolved(text, name),
                     f'skills-lock.json: aviso de licencia no válido para {name}',
                 )
 
@@ -187,6 +188,111 @@ class PolicyCheck(unittest.TestCase):
                       'No cambiar parámetros FIPS 203', 'No suprimir', 'reporte privado'):
             with self.subTest(guard=guard):
                 self.assertIn(guard, policy)
+
+
+class SyntheticRepository:
+    """Only public, invented text; no user profiles or Git writes."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        for relative, content in {
+            'AGENTS.md': '# Policy\n',
+            '.agents/maintenance.md': '# Maintenance\n',
+            '.agents/skills/index.md': '| [demo](demo/SKILL.md) |\n',
+            '.agents/skills/demo/SKILL.md':
+                '---\nname: demo\ndescription: Synthetic guide\n---\n# Demo\n',
+            '.agents/skills/demo/notes.txt': 'Synthetic attachment\n',
+        }.items():
+            target = self.root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding='utf-8')
+        self.pin()
+
+    def pin(self):
+        folder = self.root / '.agents/skills/demo'
+        records = [[p.relative_to(folder).as_posix(), p.read_bytes().decode('utf-8')]
+                   for p in sorted(folder.rglob('*')) if p.is_file()]
+        encoding = json.dumps(records, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        lock = {'version': 2, 'skills': {}, 'localSkills': {'demo': {
+            'source': 'Synthetic local fixture', 'license': 'MIT',
+            'skillPath': '.agents/skills/demo/SKILL.md',
+            'computedHash': hashlib.sha256(encoding).hexdigest(),
+        }}}
+        (self.root / 'skills-lock.json').write_text(json.dumps(lock), encoding='utf-8')
+
+    def check(self, message=None):
+        links = {p.relative_to(self.root): p.readlink()
+                 for p in self.root.rglob('*') if p.is_symlink()}
+        before = {p.relative_to(self.root): p.read_bytes()
+                  for p in self.root.rglob('*') if p.is_file() and not p.is_symlink()}
+        result = subprocess.run([sys.executable, '-B', str(CHECK), '--root', str(self.root)],
+                                capture_output=True, encoding='utf-8', check=False)
+        expected = ((0, 'Política local: 1 skills verificadas.\n', '') if message is None
+                    else (1, '', message + '\n'))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), expected)
+        self.assertEqual(links, {p.relative_to(self.root): p.readlink()
+                                 for p in self.root.rglob('*') if p.is_symlink()})
+        self.assertEqual(before, {p.relative_to(self.root): p.read_bytes()
+                                 for p in self.root.rglob('*')
+                                 if p.is_file() and not p.is_symlink()})
+
+
+class PolicyRegressions(SyntheticRepository, unittest.TestCase):
+    def test_utf8_attachment_diagnostic(self):
+        (self.root / '.agents/skills/demo/notes.txt').write_bytes(b'\xffSYNTHETIC')
+        self.check('.agents/skills/demo/notes.txt: contenido no válido UTF-8')
+
+    def test_utf8_document_diagnostic(self):
+        (self.root / 'AGENTS.md').write_bytes(b'\xffSYNTHETIC')
+        self.check('AGENTS.md: contenido no válido UTF-8')
+
+    def test_in_root_document_symlink_still_works(self):
+        path = self.root / '.agents/maintenance.md'
+        target = path.with_name('maintenance-canonical.md')
+        path.rename(target)
+        path.symlink_to(target.name)
+        self.check()
+
+    def test_symlink_diagnostic(self):
+        (self.root / '.agents/skills/demo/alias.txt').symlink_to('notes.txt')
+        self.check('.agents/skills/demo/alias.txt: enlace simbólico no admitido')
+
+    def test_deep_json(self):
+        target = self.root / 'skills-lock.json'
+        original = target.read_text()
+        for depth in (100, 101, 2000):
+            with self.subTest(depth=depth):
+                # Root object is level 1; retain a valid inventory at the boundary.
+                target.write_text(original[:-1] + ',"synthetic":' + '[' * (depth - 1)
+                                  + '0' + ']' * (depth - 1) + '}')
+                self.check(None if depth == 100 else 'skills-lock.json: JSON demasiado profundo')
+
+    def test_duplicate_json_preserved(self):
+        (self.root / 'skills-lock.json').write_text('{"version":2,"version":2}')
+        self.check('clave JSON duplicada: version')
+
+    def test_fragments(self):
+        for link, valid in (
+            ('demo/notes.txt#section', True), ('demo/SKILL.md#demo', True),
+            ('demo/SKILL.md#missing', False), ('missing.txt#section', False),
+            ('../../../outside.txt#section', False),
+            ('%2e%2e/%2e%2e/%2e%2e/outside.txt#section', False),
+        ):
+            with self.subTest(link=link):
+                (self.root / '.agents/skills/index.md').write_text(
+                    '| [demo](demo/SKILL.md) |\n[Reference](' + link + ')\n')
+                self.check(None if valid else '.agents/skills/index.md: enlace no válido: ' + link)
+
+    def test_existing_valid_policy(self):
+        self.check()
+
+    def test_crlf_document_parsing_preserved(self):
+        path = self.root / '.agents/skills/demo/SKILL.md'
+        path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
+        self.pin()
+        self.check()
 
 
 if __name__ == '__main__':

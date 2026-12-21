@@ -54,9 +54,10 @@ a las skills de `localSkills`. Comprueba integridad respecto del aviso cotejado,
 no determina por sí solo la validez legal de un texto. Las revisiones fijadas no
 autorizan actualizaciones flotantes ni resuelven la procedencia histórica aguas arriba.
 
-Hash v1 de Vercel: SHA-256 sobre rutas relativas POSIX ordenadas y contenido UTF-8,
-concatenados sin separadores adicionales; incluye adjuntos de los árboles
-locales y usa bytes de checkout (LF). Validar con `python3 -B .agents/tools/check_policy.py`.
+El inventario local v2 (`.agents/README.md`) utiliza SHA-256 sobre una lista JSON
+compacta de pares [ruta relativa POSIX, contenido UTF-8], ordenada por ruta.
+Incluye adjuntos sin normalizar finales de línea. No es el formato v1.
+Validar con `python3 -B .agents/tools/check_policy.py`.
 Las guías no tienen dependencias de ejecución obligatorias: las herramientas
 citadas son ejemplos sujetos al entorno y al alcance. Compatibilidad declarada:
 formato Agent Skills; descubrimiento, colisiones y precedencia requieren probar

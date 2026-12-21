@@ -1,10 +1,10 @@
-"""Verifica enlaces, frontmatter y hashes de las skills locales sin red."""
+"""Verifica enlaces, frontmatter e inventario local v2 (SHA-256) sin red."""
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 INDEX = Path('.agents/skills/index.md')
@@ -26,11 +26,37 @@ def allowed_path(root, path):
     return path.resolve().is_relative_to(root)
 
 
+def read_utf8(path, label):
+    try:
+        return path.read_bytes().decode('utf-8')
+    except UnicodeDecodeError:
+        raise ValueError(f'{label}: contenido no válido UTF-8') from None
+
+
 def read_doc(root, path):
     candidate = root / path
+    label = candidate.relative_to(root).as_posix()
     if not allowed_path(root, candidate) or not candidate.is_file():
-        raise ValueError(f'{path.as_posix()}: documento ausente o fuera del repositorio')
-    return candidate.read_text(encoding='utf-8')
+        raise ValueError(f'{label}: documento ausente o fuera del repositorio')
+    # Preserve read_text's universal-newline behavior for Markdown parsing only.
+    return read_utf8(candidate, label).replace('\r\n', '\n').replace('\r', '\n')
+
+
+def read_lock(root):
+    try:
+        lock = json.loads(read_doc(root, LOCK), object_pairs_hook=unique_object)
+    except RecursionError:
+        raise ValueError('skills-lock.json: JSON demasiado profundo') from None
+    # A fixed bound also applies on Python versions with iterative JSON decoders.
+    pending = [(lock, 1)]
+    while pending:
+        value, depth = pending.pop()
+        if isinstance(value, (dict, list)):
+            if depth > 100:
+                raise ValueError('skills-lock.json: JSON demasiado profundo')
+            children = value.values() if isinstance(value, dict) else value
+            pending.extend((child, depth + 1) for child in children)
+    return lock
 
 
 def prose(doc):
@@ -56,7 +82,9 @@ def relative_links(root, path, doc):
                 continue
             target = root / path.parent / unquote(url.path) if url.path else root / path
             if allowed_path(root, target) and target.exists():
-                if not url.fragment:
+                # Non-Markdown fragments belong to the destination's format;
+                # only existence is checked, never fragment validity.
+                if not url.fragment or (target.is_file() and target.suffix != '.md'):
                     continue
                 if target.is_file() and target.suffix == '.md':
                     headings = re.findall(r'^#{1,6}\s+(.+)$', '\n'.join(prose(read_doc(root, target))), re.M)
@@ -91,18 +119,22 @@ def frontmatter(name, doc):
     return None
 
 
-def skill_hash(folder):
-    digest = hashlib.sha256()
+def skill_encoding(folder, relative=None):
+    """Local v2: UTF-8 compact JSON of sorted [POSIX path, UTF-8 text] records."""
+    records = []
     paths = sorted(folder.rglob('*'), key=lambda p: p.relative_to(folder).as_posix())
     for path in paths:
+        name = path.relative_to(folder)
+        label = ((relative / name) if relative is not None else name).as_posix()
         if path.is_symlink():
-            raise ValueError('el árbol de una skill no admite enlaces simbólicos')
+            raise ValueError(f'{label}: enlace simbólico no admitido')
         if path.is_file():
-            digest.update(path.relative_to(folder).as_posix().encode('utf-8'))
-            content = path.read_bytes()
-            content.decode('utf-8')  # Los adjuntos del lock v1 deben ser UTF-8.
-            digest.update(content)
-    return digest.hexdigest()
+            records.append([name.as_posix(), read_utf8(path, label)])
+    return json.dumps(records, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+
+
+def skill_hash(folder, relative=None):
+    return hashlib.sha256(skill_encoding(folder, relative)).hexdigest()
 
 
 def provenance(root, name, entry, local):
@@ -138,10 +170,10 @@ def verify(root):
                               if line.lstrip().startswith('|'))
     for path in (Path('AGENTS.md'), Path('.agents/maintenance.md'), INDEX):
         yield from relative_links(root, path, index if path == INDEX else read_doc(root, path))
-    lock = json.loads(read_doc(root, LOCK), object_pairs_hook=unique_object)
-    if (not isinstance(lock, dict) or type(lock.get('version')) is not int or lock['version'] != 1
+    lock = read_lock(root)
+    if (not isinstance(lock, dict) or type(lock.get('version')) is not int or lock['version'] != 2
             or not all(isinstance(lock.get(key), dict) for key in ('skills', 'localSkills'))):
-        yield 'skills-lock.json: esquema local v1 no válido'
+        yield 'skills-lock.json: esquema local v2 no válido'
         return
     upstream, local = lock['skills'], lock['localSkills']
     for name in sorted(upstream.keys() & local.keys()):
@@ -177,7 +209,7 @@ def verify(root):
         error = provenance(root, name, entry, name in local)
         if error:
             yield f'skills-lock.json: {error}'
-        elif entry.get('computedHash') != skill_hash(root / relative.parent):
+        elif entry.get('computedHash') != skill_hash(root / relative.parent, relative.parent):
             yield f'skills-lock.json: hash local distinto para {name}'
 
 

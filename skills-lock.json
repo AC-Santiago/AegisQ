@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
     "python-testing": {
       "source": "affaan-m/everything-claude-code",
@@ -9,7 +9,7 @@
       "license": "MIT",
       "licenseNotice": ".agents/licenses/python-testing.txt",
       "licenseNoticeSha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
-      "computedHash": "00c08569e19ea1609af5936daca7c7835e28fd6b0ee4db1662be3e951685d15c"
+      "computedHash": "eda8e0357e2757ad431af63f77d71429d8b01588e2873e8bf3540b47e715eecb"
     },
     "python-testing-patterns": {
       "source": "wshobson/agents",
@@ -19,7 +19,7 @@
       "license": "MIT",
       "licenseNotice": ".agents/licenses/python-testing-patterns.txt",
       "licenseNoticeSha256": "8ceaab71b527eb5db43810b74afc618ee36556197d2d51c45fd00aac483988c1",
-      "computedHash": "9fd192a2bf3aa7e9e538174c74da3ed28562256650effdd1ac461ea2ab9e3036"
+      "computedHash": "1ccf214d831010aea35ffd86fb634b688777110a81ddde9e812e2d8511244ae2"
     },
     "rust-engineer": {
       "source": "sammcj/agentic-coding",
@@ -29,7 +29,7 @@
       "license": "Apache-2.0",
       "licenseNotice": ".agents/licenses/rust-engineer.txt",
       "licenseNoticeSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "computedHash": "0984207d6622ab3c3bd928b93c84dd1fdcfb2d07feff137d0e6d2ed1bb48cf6b"
+      "computedHash": "0ff8208321478c004920e26a489fcf5fe470aa4c0df5483274a89d0918f08e14"
     },
     "rust-ffi": {
       "source": "mohitmishra786/low-level-dev-skills",
@@ -39,7 +39,7 @@
       "license": "MIT",
       "licenseNotice": ".agents/licenses/rust-ffi.txt",
       "licenseNoticeSha256": "bff4c77f3ad34eeec1f1b00dc894d8f65ec529232cf1d9cec9f6429ba39069d7",
-      "computedHash": "4e01b0898c619d9e4a9c820df015a216d507dff8fd238f3929345cf5aa4d1fbf"
+      "computedHash": "441c0ef52ac4cc7171806cf921e0ba0f6ebe943c85d53a472959a4cc55a272c8"
     },
     "security-auditor": {
       "source": "sickn33/antigravity-awesome-skills",
@@ -49,7 +49,7 @@
       "license": "MIT",
       "licenseNotice": ".agents/licenses/security-auditor.txt",
       "licenseNoticeSha256": "af98370a7edc0f00ec46979d049517833c9a7fa2ba74e3cf8cc42f7db557299d",
-      "computedHash": "8e372f6202bd63d1ce83b7683399e47aa25a3ab8719246c3cbd134e4e31173bf"
+      "computedHash": "1a9e0d242507ecba80d1561bfeb7609d9ccf114834536eeddf9800c1b11f3991"
     }
   },
   "localSkills": {
@@ -57,13 +57,13 @@
       "source": "AegisQ (autoría local)",
       "skillPath": ".agents/skills/unsafe-checker/SKILL.md",
       "license": "MIT",
-      "computedHash": "3d91dc044997d430f9fc9e607d50144d5637283f146940baf3f210354e8433ff"
+      "computedHash": "5d5343972892541d44e090b0168a4eb072ee8161223d265e647d0a02269fd543"
     },
     "engineering-workflow": {
       "source": "AegisQ (autoría local)",
       "skillPath": ".agents/skills/engineering-workflow/SKILL.md",
       "license": "MIT",
-      "computedHash": "67d05c7ea7a5f456fb93c23f9c858472155c5bcc556270d59b8e8a6b08cdc469"
+      "computedHash": "750b60f5950fd3457005336ae3f27701a68f0abc98098639d97fa64edbf2f769"
     }
   }
 }
