@@ -59,14 +59,23 @@ def publish(root, path, data):
         try:
             os.link(staged, path)
         finally:
-            # Our private name can now have two links. Never unlink the view.
+            # Release our private name, not the contents of the shared inode.
+            # Edits through the published link must survive, including an edit
+            # followed by restoration of the original bytes. mtime is not name
+            # ownership. Never unlink a replacement or the published view.
             current = staged.lstat()
-            if current.st_mtime_ns == original.st_mtime_ns and os.path.samestat(
-                original, current
-            ):
-                staged.unlink()
+            if not os.path.samestat(original, current):
+                raise Refusal(
+                    staged.relative_to(root).as_posix(),
+                    "temporary pointer replaced; reconcile staging before retry",
+                )
+            staged.unlink()
     finally:
         discard_directory(stage, directory)
+    name = path.relative_to(root).as_posix()
+    info = inspect(root, name)
+    if info is None or info.st_size != len(data) or path.read_bytes() != data:
+        raise Refusal(name, "collision or pointer drift")
 
 
 def manage(root, mode):

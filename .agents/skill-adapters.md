@@ -77,7 +77,22 @@ or rolled back. A failed apply can leave empty directories and earlier complete
 pointers: rerun preview/check and apply to create only the missing pointers. A
 partial staged write is never exposed as a pointer. Matching pre-existing pointers
 remain untouched; concurrent destination creation fails without replacement, and
-concurrent edits are preserved and reported as drift on the next preflight.
+concurrent edits are preserved. Cleanup releases only the private staged name
+when it still identifies the original file, regardless of changes to that file's
+mtime or bytes through the published hard link. Editing and restoring the pointer
+therefore leaves the visible pointer intact with a single link and permits an
+idempotent retry. After cleanup, apply checks the new pointer's bytes and single-link
+state before reporting success; an observed retained edit is reported as drift
+(exit 2), with no deletion or restoration of the published content. A later edit
+is detected at the next preflight, not prevented by this check.
+
+A replaced staged file is preserved and reported as `temporary pointer replaced;
+reconcile staging before retry` (exit 2). Failure to unlink the private name also
+returns exit 2, never successful `CREATE`: a remaining shared hard link blocks
+subsequent preview/check/apply under the existing single-link rule. Inspect and
+reconcile that operation's staging manually; do not delete or overwrite the view.
+Unrelated staged entries are preserved and need not block retry when no shared
+link remains.
 
 This requires hard-link support and staging/destination on the same filesystem;
 unsupported publication fails closed (exit 2), without a direct-write fallback.
@@ -85,9 +100,15 @@ There is no multi-file atomic transaction or crash-durability guarantee. An abru
 process termination can leave private staging behind, including a second link to
 a published pointer; the existing single-link check then refuses that pointer.
 Inspect and reconcile only that operation's staging before retrying; the helper
-does not automatically adopt or delete such remnants. Do not run concurrently
-with another writer; link checks are not a security boundary against a malicious
-local process or ancestor-directory replacement.
+does not automatically adopt or delete such remnants. Concurrent content edits
+through a newly published pointer are covered by the deterministic synthetic tests,
+including edit/restore between link publication and cleanup. This is not general concurrent-writer support: do not concurrently replace
+staging names or ancestor directories. Identity checks followed by unlink are not
+an atomic conditional-unlink primitive and cannot defend against an adversarial
+name replacement between those operations. The private staging namespace must
+remain exclusive to this operation; link checks are not a security boundary against
+a malicious local process. No guarantee is claimed for mutation after the final
+observation, abrupt termination, or untested filesystem/platform semantics.
 
 Rollback is manual: after a successful check and review of the previewed paths,
 remove only the generated pointer files you actually created, then only their empty

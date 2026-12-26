@@ -190,6 +190,114 @@ class SkillAdapters(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(list((self.root / ".agents").glob(".skill-adapters-*")), [])
 
+    def test_published_edit_restore_releases_only_private_link(self):
+        result = self.run_injected(
+            "original = adapter.os.link\n"
+            "def race(source, target):\n"
+            "    original(source, target)\n"
+            "    info = target.stat()\n"
+            "    data = target.read_bytes()\n"
+            '    target.write_bytes(b"concurrent edit\\n")\n'
+            "    target.write_bytes(data)\n"
+            "    adapter.os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns + 1000000000))\n"
+            'with patch.object(adapter.os, "link", race):\n'
+            "    sys.exit(adapter.main())\n"
+        )
+        self.assert_result(result, 0, "CREATE .claude/skills/demo/SKILL.md\n")
+        self.assertEqual(self.view.stat().st_nlink, 1)
+        self.assertEqual(list((self.root / ".agents").glob(".skill-adapters-*")), [])
+        before = self.snapshot()
+        modified = self.view.stat().st_mtime_ns
+        ok = f"OK .claude/skills/demo/SKILL.md sha256:{hashlib.sha256(self.view.read_bytes()).hexdigest()}\n"
+        for mode in ("apply", "apply", "check", "preview"):
+            self.assert_result(self.run_cli(mode, "--claude"), 0, ok)
+            self.assertEqual(self.view.stat().st_nlink, 1)
+            self.assertEqual(self.view.stat().st_mtime_ns, modified)
+            self.assertEqual(self.snapshot(), before)
+
+    def test_published_edit_survives_cleanup_and_refuses_success(self):
+        result = self.run_injected(
+            "original = adapter.os.link\n"
+            "def race(source, target):\n"
+            "    original(source, target)\n"
+            "    info = target.stat()\n"
+            '    target.write_bytes(b"concurrent edit\\n")\n'
+            "    adapter.os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns + 1000000000))\n"
+            'with patch.object(adapter.os, "link", race):\n'
+            "    sys.exit(adapter.main())\n"
+        )
+        error = "REFUSED .claude/skills/demo/SKILL.md: collision or pointer drift\n"
+        self.assert_result(result, 2, "", error)
+        self.assertEqual(self.view.read_bytes(), b"concurrent edit\n")
+        self.assertEqual(self.view.stat().st_nlink, 1)
+        self.assertEqual(list((self.root / ".agents").glob(".skill-adapters-*")), [])
+        before = self.snapshot()
+        modified = self.view.stat().st_mtime_ns
+        for mode in ("apply", "check", "preview"):
+            self.assert_result(self.run_cli(mode, "--claude"), 2, "", error)
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(self.view.stat().st_mtime_ns, modified)
+            self.assertEqual(self.view.stat().st_nlink, 1)
+
+    def test_private_link_cleanup_failure_is_not_success(self):
+        result = self.run_injected(
+            "original = Path.unlink\n"
+            "def fail(path, *args, **kwargs):\n"
+            '    if path.parent.name.startswith(".skill-adapters-"):\n'
+            '        raise OSError(5, "synthetic cleanup failure")\n'
+            "    return original(path, *args, **kwargs)\n"
+            'with patch.object(Path, "unlink", fail):\n'
+            "    sys.exit(adapter.main())\n"
+        )
+        self.assert_result(
+            result,
+            2,
+            "",
+            "REFUSED skill adapters: filesystem operation failed (errno 5)\n",
+        )
+        self.assertEqual(self.view.stat().st_nlink, 2)
+        staged = list((self.root / ".agents").glob(".skill-adapters-*/SKILL.md"))
+        self.assertEqual(len(staged), 1)
+        self.assertEqual(staged[0].read_bytes(), self.view.read_bytes())
+        before = self.snapshot()
+        for mode in ("apply", "check", "preview"):
+            self.assert_result(
+                self.run_cli(mode, "--claude"),
+                2,
+                "",
+                "REFUSED .claude/skills/demo/SKILL.md: expected a regular file with a single link\n",
+            )
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(self.view.stat().st_nlink, 2)
+
+    def test_replaced_private_pointer_is_preserved_and_reported(self):
+        result = self.run_injected(
+            "original = adapter.os.link\n"
+            "def race(source, target):\n"
+            "    original(source, target)\n"
+            "    source.unlink()\n"
+            '    source.write_bytes(b"unrelated staging edit\\n")\n'
+            'with patch.object(adapter.os, "link", race):\n'
+            "    sys.exit(adapter.main())\n"
+        )
+        stages = list((self.root / ".agents").glob(".skill-adapters-*"))
+        self.assertEqual(len(stages), 1)
+        relative = stages[0].relative_to(self.root).as_posix()
+        self.assert_result(
+            result,
+            2,
+            "",
+            f"REFUSED {relative}/SKILL.md: temporary pointer replaced; reconcile staging before retry\n",
+        )
+        self.assertEqual(
+            (stages[0] / "SKILL.md").read_bytes(), b"unrelated staging edit\n"
+        )
+        self.assertEqual(self.view.stat().st_nlink, 1)
+        before = self.snapshot()
+        ok = f"OK .claude/skills/demo/SKILL.md sha256:{hashlib.sha256(self.view.read_bytes()).hexdigest()}\n"
+        self.assert_result(self.run_cli("apply", "--claude"), 0, ok)
+        self.assertEqual(self.snapshot(), before)
+
     def test_failed_publication_keeps_unrelated_staging_entries(self):
         result = self.run_injected(
             "def fail(source, target):\n"
