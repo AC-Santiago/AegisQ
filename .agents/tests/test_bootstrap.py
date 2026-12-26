@@ -82,6 +82,361 @@ class BootstrapTest(unittest.TestCase):
         creates = "".join(f"CREATE {d}/\n" for d in dirs)
         self.expect(("apply",), 0, self.report("CREATE", creates + f"CREATE {STATE}\n"))
 
+    def injected(self, mode, body):
+        script = f"""import ctypes,errno,os,runpy,sys
+from pathlib import Path
+namespace = runpy.run_path(sys.argv[1])
+globals_ = namespace['manage'].__globals__
+{body}
+sys.argv = [sys.argv[1], {mode!r}]
+sys.exit(namespace['main']())
+"""
+        return subprocess.run(
+            [sys.executable, "-B", "-c", script, str(self.root / SCRIPT)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_atomic_publication_collision_preserves_files_and_directories(self):
+        for target in (".codex", CONFIGS[-1]):
+            with self.subTest(target=target):
+                self.setUp()
+                # Inject at the underlying publication boundary, not at preflight.
+                result = self.injected(
+                    "apply",
+                    f"""
+original = globals_.get('rename_noreplace', Path.rename)
+def collide(source, destination):
+    if Path(destination) == Path(globals_['__file__']).parents[2] / {target!r}:
+        if {target == ".codex"!r}:
+            Path(destination).mkdir()
+        else:
+            Path(destination).write_bytes(b'synthetic peer change')
+    return original(source, destination)
+if 'rename_noreplace' in globals_:
+    globals_['rename_noreplace'] = collide
+else:
+    Path.rename = collide
+""",
+                )
+                self.assertEqual(
+                    (result.returncode, result.stdout, result.stderr),
+                    (
+                        2,
+                        "",
+                        "REFUSED bootstrap: filesystem operation failed (errno 17)\n",
+                    ),
+                )
+                path = self.root / target
+                if target == ".codex":
+                    self.assertTrue(path.is_dir())
+                    self.assertEqual(list(path.iterdir()), [])
+                else:
+                    self.assertEqual(path.read_bytes(), b"synthetic peer change")
+                for mode in ("apply", "rollback"):
+                    result = self.cli(mode)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("drift", result.stderr)
+                self.assertNotEqual(
+                    json.loads((self.root / STATE).read_bytes())[
+                        "dirs" if target == ".codex" else "files"
+                    ][target][:2],
+                    [path.stat().st_dev, path.stat().st_ino],
+                )
+
+    def test_directory_appearing_before_publication_is_not_populated(self):
+        result = self.injected(
+            "apply",
+            """
+original = globals_['rename_noreplace']
+def publish(source, destination):
+    original(source, destination)
+    if destination.name == '.toolchain-state.json':
+        (destination.parents[1] / '.codex').mkdir()
+globals_['rename_noreplace'] = publish
+""",
+        )
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (2, "", "REFUSED bootstrap: filesystem operation failed (errno 17)\n"),
+        )
+        self.assertEqual(list((self.root / ".codex").iterdir()), [])
+        self.refuse(".codex", "managed directory drift", modes=("apply", "rollback"))
+
+    def test_cleanup_edit_at_removal_boundary_survives(self):
+        result = self.injected(
+            "apply",
+            """
+def failed(fd):
+    raise OSError(errno.EIO, 'synthetic failure')
+os.fsync = failed
+original = Path.unlink
+def edited(path, *args, **kwargs):
+    if path.name == '0' and path.parent.name.startswith('.toolchain-'):
+        path.write_bytes(b'synthetic peer change')
+        (path.parent.parent / 'witness').write_text(str(path))
+    return original(path, *args, **kwargs)
+Path.unlink = edited
+""",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        # Either cleanup isolated the original name before unlink, or retained it.
+        self.assertFalse(
+            any(
+                p.name == "0" and p.read_bytes() != b"synthetic peer change"
+                for p in (self.root / ".agents").glob(".toolchain-*/0")
+            )
+        )
+        # A public unlink of the staged name would trigger, then destroy the edit.
+        witness = self.root / ".agents/witness"
+        if witness.exists():
+            self.assertEqual(
+                Path(witness.read_text()).read_bytes(), b"synthetic peer change"
+            )
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_cleanup_edit_between_inspection_and_detach_is_retained(self):
+        for mode in ("apply", "rollback"):
+            with self.subTest(mode=mode):
+                self.setUp()
+                if mode == "rollback":
+                    self.install()
+                result = self.injected(
+                    mode,
+                    f"""
+original = globals_['rename_noreplace']
+root = Path(globals_['__file__']).parents[2]
+def detach(source, destination):
+    source, destination = Path(source), Path(destination)
+    target = root / {CONFIGS[0]!r} if {mode == "rollback"!r} else source.parent / '0'
+    if source == target and destination.name == 'entry':
+        source.write_bytes(b'synthetic peer change')
+        (root / '.agents/witness').write_text(str(source))
+    return original(source, destination)
+globals_['rename_noreplace'] = detach
+if {mode == "apply"!r}:
+    def failed(fd): raise OSError(errno.EIO, 'synthetic failure')
+    os.fsync = failed
+""",
+                )
+                witness = self.root / ".agents/witness"
+                path = Path(witness.read_text())
+                self.assertEqual(path.read_bytes(), b"synthetic peer change")
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(
+                    result.stderr,
+                    f"REFUSED {path}: concurrent change retained; inspect and retry cleanup\n",
+                )
+                if mode == "rollback":
+                    for recovery in ("apply", "rollback"):
+                        retry = self.cli(recovery)
+                        self.assertEqual(retry.returncode, 2)
+                        self.assertEqual(retry.stdout, "")
+                        self.assertEqual(path.read_bytes(), b"synthetic peer change")
+
+    def test_interrupted_isolation_restores_before_validation_without_adoption(self):
+        for changed in (False, True):
+            for mode in ("apply", "rollback"):
+                with self.subTest(changed=changed, mode=mode):
+                    self.setUp()
+                    before = self.snapshot()
+                    if mode == "rollback":
+                        self.install()
+                    result = self.injected(
+                        mode,
+                        f"""
+original = globals_['rename_noreplace']
+root = Path(globals_['__file__']).parents[2]
+def detach(source, destination):
+    result = original(source, destination)
+    if Path(destination).name == 'entry' and Path(destination).parent.name.startswith('.toolchain-cleanup-'):
+        if {changed!r}:
+            if Path(destination).is_dir():
+                (Path(destination) / 'peer').write_bytes(b'synthetic peer change')
+            else:
+                Path(destination).write_bytes(b'synthetic peer change')
+        os._exit(73)
+    return result
+globals_['rename_noreplace'] = detach
+""",
+                    )
+                    self.assertEqual(
+                        (result.returncode, result.stdout, result.stderr), (73, "", "")
+                    )
+                    receipt = json.loads((self.root / STATE).read_bytes())
+                    detached = self.root / receipt["quarantine"][0] / "entry"
+                    self.assertTrue(detached.exists())
+                    self.refuse(
+                        STATE,
+                        "incomplete operation; run apply or rollback",
+                        modes=("preview", "check"),
+                    )
+                    if changed:
+                        retry = self.cli(mode)
+                        self.assertEqual(retry.returncode, 2)
+                        self.assertEqual(retry.stdout, "")
+                        self.assertTrue(
+                            "drift" in retry.stderr or "cleanup residue" in retry.stderr
+                        )
+                        restored = self.root / receipt["pending"][0]
+                        peer = restored / "peer" if restored.is_dir() else restored
+                        self.assertEqual(peer.read_bytes(), b"synthetic peer change")
+                    else:
+                        retry = self.cli(mode)
+                        self.assertEqual((retry.returncode, retry.stderr), (0, ""))
+                        if mode == "apply":
+                            self.assertEqual(self.cli("check").returncode, 0)
+                            self.assertEqual(self.cli("rollback").returncode, 0)
+                        self.assertEqual(self.snapshot(), before)
+
+    def test_detach_preserves_edits_even_with_original_mtime(self):
+        self.install()
+        result = self.injected(
+            "rollback",
+            """
+original = globals_['rename_noreplace']
+def edit(source, destination):
+    if source.name == 'config.toml':
+        info = source.stat()
+        source.write_bytes(b'x' * info.st_size)
+        os.utime(source, ns=(info.st_atime_ns, info.st_mtime_ns))
+    return original(source, destination)
+globals_['rename_noreplace'] = edit
+""",
+        )
+        path = self.root / CONFIGS[0]
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (
+                2,
+                "",
+                f"REFUSED {path}: concurrent change retained; inspect and retry cleanup\n",
+            ),
+        )
+        self.assertEqual(path.read_bytes(), b"x" * path.stat().st_size)
+        self.assertTrue((self.root / STATE).exists())
+
+    def test_interrupted_restore_refuses_a_replaced_parent(self):
+        self.install()
+        result = self.injected(
+            "rollback",
+            """
+original = globals_['rename_noreplace']
+def stop(source, destination):
+    original(source, destination)
+    if source.name == 'config.toml':
+        os._exit(73)
+globals_['rename_noreplace'] = stop
+""",
+        )
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr), (73, "", "")
+        )
+        parent = self.root / ".codex"
+        parent.rename(self.root / "original")
+        parent.mkdir()
+        self.refuse(".codex", "managed directory drift", modes=("rollback",))
+        self.assertEqual(list(parent.iterdir()), [])
+
+    def test_cleanup_restore_collision_retains_both_entries_and_reports_location(self):
+        self.install()
+        result = self.injected(
+            "rollback",
+            f"""
+original = globals_['rename_noreplace']
+root = Path(globals_['__file__']).parents[2]
+def detach(source, destination):
+    result = original(source, destination)
+    if Path(source) == root / {CONFIGS[0]!r}:
+        Path(destination).write_bytes(b'synthetic detached edit')
+        Path(source).write_bytes(b'synthetic replacement')
+    return result
+globals_['rename_noreplace'] = detach
+""",
+        )
+        receipt = json.loads((self.root / STATE).read_bytes())
+        detached = self.root / receipt["quarantine"][0] / "entry"
+        self.assertEqual(
+            (self.root / CONFIGS[0]).read_bytes(), b"synthetic replacement"
+        )
+        self.assertEqual(detached.read_bytes(), b"synthetic detached edit")
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (
+                2,
+                "",
+                f"REFUSED {self.root / CONFIGS[0]}: cleanup retained data at {detached}; reconcile before retry\n",
+            ),
+        )
+        before = self.snapshot()
+        retry = self.cli("rollback")
+        self.assertEqual(retry.returncode, 2)
+        self.assertIn(str(detached), retry.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_publication_io_failures_before_and_after_atomic_move_recover(self):
+        # Receipt publication is move 1; the two directories and four files
+        # exercise every subsequent actual no-replace publication boundary.
+        for count in range(2, 8):
+            for after in (False, True):
+                for recovery in ("apply", "rollback"):
+                    with self.subTest(count=count, after=after, recovery=recovery):
+                        self.setUp()
+                        before = self.snapshot()
+                        result = self.fault("apply", "rename_noreplace", count, after)
+                        self.assertEqual(
+                            (result.returncode, result.stdout, result.stderr),
+                            (
+                                2,
+                                "",
+                                "REFUSED bootstrap: filesystem operation failed (errno 5)\n",
+                            ),
+                        )
+                        result = self.cli(recovery)
+                        self.assertEqual((result.returncode, result.stderr), (0, ""))
+                        if recovery == "apply":
+                            self.assertEqual(self.cli("check").returncode, 0)
+                            self.assertEqual(self.cli("rollback").returncode, 0)
+                        self.assertEqual(self.snapshot(), before)
+
+    def test_initial_receipt_collision_is_never_adopted(self):
+        result = self.injected(
+            "apply",
+            """
+original = globals_['rename_noreplace']
+def collide(source, destination):
+    if Path(destination).name == '.toolchain-state.json':
+        Path(destination).write_bytes(b'synthetic peer receipt')
+    return original(source, destination)
+globals_['rename_noreplace'] = collide
+""",
+        )
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (2, "", "REFUSED bootstrap: filesystem operation failed (errno 17)\n"),
+        )
+        self.assertEqual((self.root / STATE).read_bytes(), b"synthetic peer receipt")
+        self.assertTrue(all(not (self.root / name).exists() for name in CONFIGS))
+        self.refuse(STATE, "invalid ownership receipt")
+
+    def test_unsupported_atomic_rename_fails_before_writing(self):
+        before = self.snapshot()
+        for mode in ("apply", "rollback"):
+            result = self.injected(mode, "sys.platform = 'unsupported'")
+            self.assertEqual(
+                (result.returncode, result.stdout, result.stderr),
+                (
+                    2,
+                    "",
+                    "REFUSED bootstrap: atomic no-replace rename requires Linux renameat2\n",
+                ),
+            )
+            self.assertEqual(self.snapshot(), before)
+
     def test_absent_platform_stat_constant(self):
         script = "import stat,runpy,sys; stat.__dict__.pop('FILE_ATTRIBUTE_REPARSE_POINT',None); sys.argv=[sys.argv[1],'apply']; runpy.run_path(sys.argv[0],run_name='__main__')"
         result = subprocess.run(
@@ -110,9 +465,9 @@ class BootstrapTest(unittest.TestCase):
             for op, total in (
                 ("open", 3),
                 ("mkdir", 2),
-                ("rename", 6),
-                ("replace", 2),
-                ("rmdir", 1),
+                ("rename_noreplace", 7),
+                ("replace", 5),
+                ("rmdir", 2),
             )
             for n in range(1, total + 1)
         ]
@@ -126,19 +481,26 @@ class BootstrapTest(unittest.TestCase):
                 self.setUp()
                 if mode == "rollback":
                     self.install()
+                target = (
+                    "globals_['rename_noreplace']"
+                    if operation == "rename_noreplace"
+                    else f"Path.{operation}"
+                )
                 script = f"""import os,runpy,sys
 from pathlib import Path
-original = Path.{operation}
+namespace = runpy.run_path(sys.argv[1])
+globals_ = namespace['manage'].__globals__
+original = {target}
 count = 0
-def interrupt(self, *args, **kwargs):
+def interrupt(*args, **kwargs):
     global count
-    result = original(self, *args, **kwargs)
+    result = original(*args, **kwargs)
     count += 1
     if count == {count}: os._exit(73)
     return result
-Path.{operation} = interrupt
+{target} = interrupt
 sys.argv = [sys.argv[1], {mode!r}]
-runpy.run_path(sys.argv[0], run_name='__main__')
+sys.exit(namespace['main']())
 """
                 result = subprocess.run(
                     [sys.executable, "-B", "-c", script, str(self.root / SCRIPT)],
@@ -155,7 +517,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                         (tomllib.loads if name.endswith("toml") else json.loads)(
                             data.decode()
                         )
-                if mode == "apply" and operation == "rename" and count == 4:
+                if mode == "apply" and operation == "rename_noreplace" and count == 5:
                     path = self.root / CONFIGS[0]
                     original = path.read_bytes()
                     path.write_bytes(b"synthetic drift")
@@ -169,7 +531,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                         path,
                         ns=(path.stat().st_atime_ns, receipt["files"][CONFIGS[0]][2]),
                     )
-                if (operation, count) in (("rename", 4), ("unlink", 2)):
+                if (operation, count) in (("rename_noreplace", 5), ("unlink", 2)):
                     self.refuse(
                         STATE,
                         "incomplete operation; run apply or rollback",
@@ -177,7 +539,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                     )
                 recovery = (
                     "rollback"
-                    if mode == "apply" and operation == "rename" and count % 2
+                    if mode == "apply"
+                    and operation == "rename_noreplace"
+                    and count > 1
+                    and count % 2 == 0
                     else mode
                 )
                 had_receipt = (self.root / STATE).exists()
@@ -190,16 +555,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                     f"REMOVE {n}\n" for n in CONFIGS if (self.root / n).exists()
                 )
                 if recovery != mode:
-                    rollback = script.replace(
-                        "if count == " + str(count), "if count == 1"
-                    ).replace(repr(mode) + "]", repr(recovery) + "]")
-                    result = subprocess.run(
-                        [sys.executable, "-B", "-c", rollback, str(self.root / SCRIPT)],
-                        capture_output=True,
-                        text=True,
-                    )
-                else:
-                    result = self.cli(recovery)
+                    # Preserve the original scenario: the opposite recovery must
+                    # finish despite an ordinary post-publication I/O exception.
+                    result = self.fault(recovery, "Path.replace", 1, True)
+                    self.assertEqual(result.returncode, 2)
+                result = self.cli(recovery)
                 expected = (
                     (
                         self.hash_line("MANIFEST", DECLARATION)
@@ -232,9 +592,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
     def fault(self, mode, operation, count=1, after=False):
         """Inject an ordinary filesystem exception through the public CLI."""
+        target = (
+            "globals_['rename_noreplace']"
+            if operation == "rename_noreplace"
+            else operation
+        )
         script = f"""import errno,os,runpy,sys,tempfile
 from pathlib import Path
-original = {operation}
+namespace = runpy.run_path(sys.argv[1])
+globals_ = namespace['manage'].__globals__
+original = {target}
 count = 0
 def fail(*args, **kwargs):
     global count
@@ -245,9 +612,9 @@ def fail(*args, **kwargs):
     if count == {count}:
         raise OSError(errno.EIO, 'synthetic failure')
     return result
-{operation} = fail
+{target} = fail
 sys.argv = [sys.argv[1], {mode!r}]
-runpy.run_path(sys.argv[0], run_name='__main__')
+sys.exit(namespace['main']())
 """
         return subprocess.run(
             [sys.executable, "-B", "-c", script, str(self.root / SCRIPT)],
@@ -298,7 +665,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             ("Path.open", 2, False),
             ("os.fsync", 2, False),
             ("os.fsync", 5, False),
-            ("Path.replace", 1, False),
+            ("rename_noreplace", 1, False),
             ("tempfile.mkdtemp", 1, False),
             ("tempfile.NamedTemporaryFile", 1, False),
         ]
@@ -336,16 +703,20 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 self.assertEqual(self.snapshot(), expected)
 
     def test_postpublication_exceptions_preserve_apply_and_rollback_recovery(self):
-        for replacement, after in ((1, True), (2, False), (2, True)):
+        for operation, count, after in (
+            ("rename_noreplace", 1, True),
+            ("Path.replace", 1, False),
+            ("Path.replace", 1, True),
+            ("Path.replace", 5, False),
+            ("Path.replace", 5, True),
+        ):
             for recovery in ("apply", "rollback"):
-                with self.subTest(
-                    replacement=replacement, after=after, recovery=recovery
-                ):
+                with self.subTest(operation=operation, after=after, recovery=recovery):
                     self.setUp()
                     self.put(".codex/keep.txt", b"synthetic prior directory")
                     self.put(".agents/.toolchain-foreign", b"synthetic unrelated file")
                     before = self.snapshot()
-                    result = self.fault("apply", "Path.replace", replacement, after)
+                    result = self.fault("apply", operation, count, after)
                     self.assertEqual(
                         (result.returncode, result.stdout, result.stderr),
                         (
@@ -388,14 +759,21 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         before = self.snapshot()
         script = """import errno,runpy,sys
 from pathlib import Path
+namespace = runpy.run_path(sys.argv[1])
+globals_ = namespace['manage'].__globals__
 def fail(self, target):
     stage = next(p for p in self.parent.glob('.toolchain-*') if p.is_dir())
     (stage / '0').write_bytes(b'synthetic concurrent edit')
     (stage / 'keep.txt').write_bytes(b'synthetic unrelated file')
     raise OSError(errno.EIO, 'synthetic failure')
-Path.replace = fail
+original = globals_['rename_noreplace']
+def publication(source, destination):
+    if Path(destination).name == '.toolchain-state.json':
+        return fail(Path(source), destination)
+    return original(source, destination)
+globals_['rename_noreplace'] = publication
 sys.argv = [sys.argv[1], 'apply']
-runpy.run_path(sys.argv[0], run_name='__main__')
+sys.exit(namespace['main']())
 """
         result = subprocess.run(
             [sys.executable, "-B", "-c", script, str(self.root / SCRIPT)],

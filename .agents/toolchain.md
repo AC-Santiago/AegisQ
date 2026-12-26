@@ -20,10 +20,17 @@ python3 .agents/tools/bootstrap.py check     # read-only, verify ownership and b
 python3 .agents/tools/bootstrap.py rollback  # remove only bootstrap-created files
 ```
 
-On Windows use `py -3 .agents/tools/bootstrap.py` with the same arguments.
+On Windows, `py -3 .agents/tools/bootstrap.py` supports read-only preview/check;
+mutations now fail closed. `apply` and `rollback` require Linux with libc/kernel
+`renameat2(RENAME_NOREPLACE)` and filesystem support. There is no check-then-rename
+or overwriting fallback, for either files or directories. Unsupported primitives
+produce exit 2 with a platform/filesystem diagnostic; staged data is retained if
+support fails after preparation. This platform limit has not been tested on Windows.
 The script targets its own checkout; it does not consult HOME, launch clients,
-read credentials from the environment, or use the network. Do not run it while
-another process or client is editing this checkout's configuration.
+read credentials from the environment, or use the network. Only one bootstrap
+transaction may run at a time; do not edit the receipt or rename ancestor directories
+during a transaction. Configuration-path edits racing with publication or cleanup
+are handled conservatively as described below, not as a general multi-writer protocol.
 
 Preview lists the proposed writes. A second `apply` does not rewrite files.
 `check` prints the exact declaration path and SHA-256 plus the four verified
@@ -36,9 +43,13 @@ Keep the ignored `.agents/.toolchain-state.json` with this checkout; it records
 which files and directories were actually created. Rollback preserves pre-existing
 directories and any generated directory that now contains unrelated files. Do not
 edit or copy the receipt. Configurations are fully written and flushed in a unique
-local staging directory before publication. An atomically replaced, flushed receipt
-records staged identities before any configuration is published, and records rollback
-intent before deletion. After interruption, rerun `apply` or `rollback`; an interrupted
+local staging directory before publication. The initial flushed receipt and each
+configuration file/directory are atomically published without replacing an existing
+name. A collision leaves the peer destination intact; retry/rollback refuse its
+identity as drift, even for byte-identical files or empty directories. No peer
+receipt is adopted. Later atomic receipt replacements record transaction progress
+and rollback intent; concurrent receipt editing or simultaneous bootstrap runs are
+not supported. After interruption, rerun `apply` or `rollback`; an interrupted
 rollback must finish with `rollback`. Preview/check refuse incomplete transactions.
 Recovery validates identities, bytes and links; drift still requires reconciliation,
 never forced overwrites or adoption. On an ordinary exception before the first
@@ -46,6 +57,34 @@ receipt is published, bootstrap removes only its own unchanged temporary files
 and empty staging directories. Receipt-save temporaries are also cleaned if a write,
 flush, or replacement fails. Cleanup never scans or recursively deletes matching
 `.toolchain-*` paths; unrelated or subsequently modified entries are preserved.
+Before unlinking a file or removing a journaled directory, cleanup atomically
+detaches it into a random private mode-0700 quarantine. It checks identity and
+file contents in isolation, so restoring a timestamp does not hide a byte change.
+Unpublished private staging directories are only removed if still empty.
+On drift or an ordinary deletion error, the detached entry is restored using the
+same no-replace primitive. If a peer has occupied the original name, both entries
+are retained and the refusal identifies the quarantine path to reconcile manually.
+Do not delete a quarantine merely because its name looks temporary.
+
+Apply's final stage cleanup and rollback journal the quarantine identity and pending
+source in the ownership receipt before detaching. After interruption, recovery
+checks the managed parent before restoring a detached entry without replacement,
+then repeats drift validation. Preview/check remain read-only and refuse pending work. An interrupted
+rollback must still finish with rollback. A changed detached entry is restored and
+refused, never adopted; a restore collision retains both copies with an actionable
+location. Rollback keeps isolation artifacts under `.agents`, not inside managed
+configuration directories, so interruption does not turn an otherwise removable
+directory into an unrelated-content `KEEP`.
+
+Isolation assumes cooperating, non-adversarial local writers: peers do not enter
+private quarantine directories, alter their permissions, or keep writable file or
+directory handles into detached objects. Mode 0700 is not isolation from an
+adversarial same-UID process, and detaching a pathname does not revoke open handles.
+Without those assumptions, exclusive cleanup cannot be guaranteed; stop writers
+and reconcile retained data manually rather than forcing cleanup. Receipt-save and
+pre-receipt cleanup quarantines (`.bootstrap-quarantine-*`) are not journaled: an
+abrupt exit can leave them for manual inspection, like unused preparation stages.
+They are never scanned, adopted, or recursively deleted on retry.
 If directory creation raises, a directory found there is not proof of ownership.
 It and its staging parent are left for inspection, not removed on retry.
 A replacement that publishes the receipt and then raises preserves the staged data
@@ -55,8 +94,8 @@ artifact; it is never adopted and does not block retry. Rollback prints `REMOVE`
 only for files actually removed in that invocation, not already absent outputs or
 unpublished outputs discarded from staging. A second completed rollback reports
 `UNCHANGED`. This is process-interruption recovery, not a power-loss durability guarantee
-or a multi-file atomic switch. The receipt guards against accidental deletion, not a
-malicious local writer. Windows behavior has not been exercised here.
+or a multi-file atomic switch. The receipt guards against accidental deletion under the isolation assumptions
+above, not a malicious local writer.
 
 ## What each client enforces
 
