@@ -1,6 +1,6 @@
 ---
 name: python-testing
-description: Python testing strategies using pytest, TDD methodology, fixtures, mocking, parametrization, and coverage requirements.
+description: Write quick, focused AegisQ pytest cases or use as a fallback for fixtures, mocks, parametrization, and test design.
 origin: ECC
 ---
 
@@ -40,8 +40,7 @@ def add(a, b):
 
 ### Coverage Requirements
 
-- **Target**: 80%+ code coverage
-- **Critical paths**: 100% coverage required
+- No numeric coverage threshold is set by this skill. Follow repository criteria and cover each changed behavior, including failures.
 - Use `pytest --cov` to measure coverage
 
 ```bash
@@ -644,7 +643,7 @@ class TestUserService:
 - **Use fixtures**: Eliminate duplication with fixtures
 - **Mock external dependencies**: Don't depend on external services
 - **Test edge cases**: Empty inputs, None values, boundary conditions
-- **Aim for 80%+ coverage**: Focus on critical paths
+- **Focus on critical paths**: Include observable error behavior and affected boundaries
 - **Keep tests fast**: Use marks to separate slow tests
 
 ### DON'T

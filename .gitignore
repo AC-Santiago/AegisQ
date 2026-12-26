@@ -45,6 +45,11 @@ Thumbs.db
 opencode.json
 .atl/
 
+# Project-generated Context7 configuration (Codex and OpenCode covered above/below)
+/.agents/.toolchain-state.json
+/.pi/mcp.json
+/.mcp.json
+
 # Local design decisions, previews, reports, and agent mirrors (not product source)
 /.impeccable/
 /.codex/
