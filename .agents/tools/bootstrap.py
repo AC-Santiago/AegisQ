@@ -203,39 +203,94 @@ def stream_identity(stream):
 
 
 def atomic_rename():
-    """Resolve the required primitive before a mutating operation starts."""
-    if not sys.platform.startswith("linux"):
-        raise Refusal("bootstrap", "atomic no-replace rename requires Linux renameat2")
+    """Select an exclusive move; never emulate it by inspecting the target."""
+    if sys.platform == "win32":
+        # Windows os.rename refuses existing targets, unlike POSIX rename.
+        return os.rename
     libc = ctypes.CDLL(None, use_errno=True)
     try:
-        rename = libc.renameat2
+        if sys.platform == "darwin":
+            move = libc.renamex_np
+            move.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+
+            def invoke(src, dst):
+                return move(src, dst, 4)  # RENAME_EXCL
+        elif sys.platform.startswith("linux"):
+            move = libc.renameat2
+            move.argtypes = [
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_uint,
+            ]
+
+            def invoke(src, dst):
+                return move(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
+        else:
+            raise Refusal(
+                "bootstrap", "atomic no-replace rename unavailable on this platform"
+            )
     except AttributeError:
         raise Refusal(
-            "bootstrap", "atomic no-replace rename requires libc renameat2"
+            "bootstrap", "atomic no-replace rename unavailable in libc"
         ) from None
-    rename.argtypes = [
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_uint,
-    ]
-    rename.restype = ctypes.c_int
-    return rename
+    move.restype = ctypes.c_int
+
+    def exclusive(source, destination):
+        if invoke(os.fsencode(source), os.fsencode(destination)):
+            code = ctypes.get_errno()
+            if code in (errno.ENOSYS, errno.ENOTSUP, errno.EINVAL):
+                raise Refusal(
+                    "bootstrap",
+                    "atomic no-replace operation unavailable; use a supported filesystem",
+                )
+            raise OSError(code, os.strerror(code), os.fspath(destination))
+
+    return exclusive
 
 
 def rename_noreplace(source, destination):
-    """Move a file OR directory atomically, with no check-then-rename fallback."""
-    rename = atomic_rename()
-    if rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1):
-        code = ctypes.get_errno()
-        if code in (errno.ENOSYS, errno.ENOTSUP, errno.EINVAL):
-            raise Refusal(
-                "bootstrap",
-                "atomic no-replace operation unavailable; retain staging "
-                "data and use a supported Linux filesystem",
+    atomic_rename()(source, destination)
+
+
+def preflight_moves(root):
+    """Exercise real file and directory moves before changing any receipt."""
+    move = atomic_rename()
+    parent = root / ".agents"
+    device = parent.stat().st_dev
+    for folder in (root, *(root / name for name in DIRS)):
+        if (
+            inspect(root, folder.relative_to(root).as_posix(), True)
+            and folder.stat().st_dev != device
+        ):
+            raise Refusal("bootstrap", "atomic moves require a single filesystem")
+    probe = parent / (".move-probe-" + os.urandom(12).hex())
+    os.mkdir(probe, 0o700)
+    try:
+        for directory in (False, True):
+            a, b = probe / "source", probe / "target"
+            create = (
+                os.mkdir
+                if directory
+                else lambda p: os.close(os.open(p, os.O_CREAT | os.O_EXCL, 0o600))
             )
-        raise OSError(code, os.strerror(code), os.fspath(destination))
+            remove = os.rmdir if directory else os.unlink
+            try:
+                create(a)
+                move(a, b)
+                create(a)
+                try:
+                    move(a, b)
+                except FileExistsError:
+                    continue
+                raise Refusal("bootstrap", "filesystem replaced an occupied probe")
+            finally:
+                for path in (a, b):
+                    if path.exists():
+                        remove(path)
+    finally:
+        os.rmdir(probe)
 
 
 def discard(path, key, directory=False, *, quarantine=None, expected=None):
@@ -442,7 +497,7 @@ def manage(root, mode):
             raise Refusal(name, "alternate OpenCode configuration exists")
     receipt = ownership(root, outputs)
     if mode in ("apply", "rollback"):
-        atomic_rename()
+        preflight_moves(root)
     stage = root / receipt["stage"][0] if receipt and "stage" in receipt else None
     removing = receipt is not None and receipt.get("removing", False)
     if receipt and "pending" in receipt:

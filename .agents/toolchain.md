@@ -20,12 +20,14 @@ python3 .agents/tools/bootstrap.py check     # read-only, verify ownership and b
 python3 .agents/tools/bootstrap.py rollback  # remove only bootstrap-created files
 ```
 
-On Windows, `py -3 .agents/tools/bootstrap.py` supports read-only preview/check;
-mutations now fail closed. `apply` and `rollback` require Linux with libc/kernel
-`renameat2(RENAME_NOREPLACE)` and filesystem support. There is no check-then-rename
-or overwriting fallback, for either files or directories. Unsupported primitives
-produce exit 2 with a platform/filesystem diagnostic; staged data is retained if
-support fails after preparation. This platform limit has not been tested on Windows.
+On Windows use `py -3 .agents/tools/bootstrap.py` with the same arguments.
+Mutations use Windows' non-overwriting `os.rename`, Linux `renameat2(RENAME_NOREPLACE)`
+or macOS `renamex_np(RENAME_EXCL)`. Before changing a receipt, apply and rollback
+test file and directory moves and collisions in a private scratch directory
+under `.agents`. Use a single filesystem. Unsupported operations fail closed
+(exit 2); there is no overwriting fallback. A later I/O failure can still require
+recovery. The Windows dispatch was simulated on Linux; neither Windows nor macOS
+has been tested natively.
 The script targets its own checkout; it does not consult HOME, launch clients,
 read credentials from the environment, or use the network. Only one bootstrap
 transaction may run at a time; do not edit the receipt or rename ancestor directories

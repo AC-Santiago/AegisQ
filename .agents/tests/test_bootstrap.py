@@ -423,6 +423,46 @@ globals_['rename_noreplace'] = collide
         self.assertTrue(all(not (self.root / name).exists() for name in CONFIGS))
         self.refuse(STATE, "invalid ownership receipt")
 
+    def test_windows_no_replace_dispatch_supports_apply_and_rollback(self):
+        # Simulate Windows' os.rename contract; this is not a Windows run.
+        body = """
+real = os.rename
+def exclusive(source, destination):
+    if Path(destination).exists():
+        raise FileExistsError(errno.EEXIST, 'occupied')
+    real(source, destination)
+os.rename = exclusive
+sys.platform = 'win32'
+"""
+        before = self.snapshot()
+        result = self.injected("apply", body)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(self.cli("check").returncode, 0)
+        result = self.injected("rollback", body)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_unsupported_filesystem_never_journals_rollback(self):
+        self.install()
+        before = self.snapshot()
+        result = self.injected(
+            "rollback",
+            """
+def unsupported(*args):
+    ctypes.set_errno(errno.ENOTSUP)
+    return -1
+class Library:
+    renameat2 = staticmethod(unsupported)
+ctypes.CDLL = lambda *a, **kw: Library()
+sys.platform = 'linux'
+""",
+        )
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("atomic no-replace operation unavailable", result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.cli("check").returncode, 0)
+        self.assertEqual(self.cli("rollback").returncode, 0)
+
     def test_unsupported_atomic_rename_fails_before_writing(self):
         before = self.snapshot()
         for mode in ("apply", "rollback"):
@@ -432,7 +472,7 @@ globals_['rename_noreplace'] = collide
                 (
                     2,
                     "",
-                    "REFUSED bootstrap: atomic no-replace rename requires Linux renameat2\n",
+                    "REFUSED bootstrap: atomic no-replace rename unavailable on this platform\n",
                 ),
             )
             self.assertEqual(self.snapshot(), before)
