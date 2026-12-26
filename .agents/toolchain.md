@@ -62,6 +62,8 @@ flush, or replacement fails. Cleanup never scans or recursively deletes matching
 Before unlinking a file or removing a journaled directory, cleanup atomically
 detaches it into a random private mode-0700 quarantine. It checks identity and
 file contents in isolation, so restoring a timestamp does not hide a byte change.
+Before receipt publication the comparison uses the intended bytes (the written
+prefix for a failed write), never a snapshot taken from the name being cleaned.
 Unpublished private staging directories are only removed if still empty.
 On drift or an ordinary deletion error, the detached entry is restored using the
 same no-replace primitive. If a peer has occupied the original name, both entries

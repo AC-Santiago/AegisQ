@@ -293,6 +293,55 @@ globals_['rename_noreplace'] = detach
                             self.assertEqual(self.cli("rollback").returncode, 0)
                         self.assertEqual(self.snapshot(), before)
 
+    def test_apply_preserves_peer_edit_between_inspection_and_snapshot(self):
+        for flush in (1, 2, 5):
+            with self.subTest(flush=flush):
+                self.setUp()
+                result = self.injected(
+                    "apply",
+                    f"""
+fsync, stat = os.fsync, Path.stat
+calls = 0
+edited = False
+root = Path(globals_['__file__']).parents[2]
+def fail_flush(fd):
+    global calls
+    calls += 1
+    if calls == {flush}:
+        raise OSError(errno.EIO, 'synthetic staging failure')
+    fsync(fd)
+def edit_after_stat(path, *args, **kwargs):
+    global edited
+    info = stat(path, *args, **kwargs)
+    target = (path.name == '0' and path.parent.name.startswith('.toolchain-'))
+    if {flush} == 5:
+        from stat import S_ISREG
+        target = path.name.startswith('.toolchain-') and path.parent == root / '.agents' and S_ISREG(info.st_mode)
+    if calls == {flush} and not edited and target:
+        edited = True
+        path.write_bytes(b'peer edit')
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        (root / 'witness').write_text(path.relative_to(root).as_posix())
+    return info
+os.fsync = fail_flush
+Path.stat = edit_after_stat
+""",
+                )
+                path = self.root / (self.root / "witness").read_text()
+                self.assertEqual(path.read_bytes(), b"peer edit")
+                self.assertEqual(
+                    (result.returncode, result.stdout, result.stderr),
+                    (
+                        2,
+                        "",
+                        f"REFUSED {path}: concurrent change retained; inspect and retry cleanup\n",
+                    ),
+                )
+                self.assertFalse((self.root / STATE).exists())
+                self.install()
+                self.assertEqual(self.cli("rollback").returncode, 0)
+                self.assertEqual(path.read_bytes(), b"peer edit")
+
     def test_detach_preserves_edits_even_with_original_mtime(self):
         self.install()
         result = self.injected(

@@ -305,8 +305,7 @@ def discard(path, key, directory=False, *, quarantine=None, expected=None):
     if directory and any(path.iterdir()):
         return False
     if not directory and expected is None:
-        # Short-lived incomplete writes have no canonical output yet.
-        expected = path.read_bytes()
+        raise Refusal(path, "unknown temporary contents; inspect before retry")
     private = quarantine is None
     if private:
         quarantine = Path(
@@ -419,10 +418,6 @@ def finish_cleanup(root, receipt):
         save(root, receipt)
 
 
-def discard_file(path, key):
-    return discard(path, key)
-
-
 def discard_directory(path, key):
     # Private preparation directories are never published by the adapter.
     # Only remove an empty one; keep its hard-link workflow independent of Linux.
@@ -447,27 +442,29 @@ def write_flushed(stream, data):
 
 def save(root, receipt, *, initial=False):
     path = None
-    key = None
+    key = expected = None
+    data = json_bytes(receipt)
     try:
         with tempfile.NamedTemporaryFile(
             dir=root / ".agents", prefix=".toolchain-", delete=False, buffering=0
         ) as stream:
             path = Path(stream.name)
             try:
-                write_flushed(stream, json_bytes(receipt))
+                write_flushed(stream, data)
             finally:
                 key = stream_identity(stream)
+                expected = data[: stream.tell()]
         if initial:
             rename_noreplace(path, root / STATE)
         else:
             path.replace(root / STATE)
     finally:
         if path is not None:
-            discard_file(path, key)
+            discard(path, key, expected=expected)
 
 
 def write_new(path, data):
-    key = None
+    key = expected = None
     complete = False
     try:
         with path.open("xb", buffering=0) as stream:
@@ -475,10 +472,12 @@ def write_new(path, data):
                 write_flushed(stream, data)
             finally:
                 key = stream_identity(stream)
+                # Use our write offset, not the size or bytes at a shared name.
+                expected = data[: stream.tell()]
         complete = True
     finally:
         if not complete:
-            discard_file(path, key)
+            discard(path, key, expected=expected)
 
 
 def digest(data):
@@ -574,7 +573,7 @@ def manage(root, mode):
                 for index, data in enumerate(outputs.values()):
                     path = stage / str(index)
                     write_new(path, data)
-                    files[path] = identity(stage, str(index))
+                    files[path] = (identity(stage, str(index)), data)
                 relative = stage.relative_to(root).as_posix()
                 receipt = {
                     "files": {
@@ -592,8 +591,8 @@ def manage(root, mode):
                 # A replace can publish successfully and then raise. Presence of a
                 # receipt is deliberately conservative: leave its recovery data.
                 if inspect(root, STATE) is None:
-                    for path, key in files.items():
-                        discard_file(path, key)
+                    for path, (key, data) in files.items():
+                        discard(path, key, expected=data)
                     for path, key in directories.items():
                         if key is not None:
                             discard_directory(path, key)
