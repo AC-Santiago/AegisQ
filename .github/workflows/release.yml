@@ -199,7 +199,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -271,7 +271,7 @@ jobs:
           path: ${{ runner.temp }}/verifier
 
       - &setup-python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -376,7 +376,7 @@ jobs:
       - *verify-validated
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
         with:
           name: "aegisq-pqc ${{ github.ref_name }}"
           body_path: release/release-notes.md
