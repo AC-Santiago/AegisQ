@@ -21,6 +21,14 @@ use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::math::poly::Poly;
 use crate::mlkem::params::{N, Q};
 
+/// ceil(2^36 / Q), evaluated at compile time. Q does not divide 2^36.
+///
+/// For n < 2^24, `(n * Q_RECIPROCAL) >> 36` equals `floor(n / Q)`: the constant
+/// exceeds 2^36 / Q by less than 1, so the product adds less than 2^24 / 2^36 =
+/// 1 / 4096 < 1 / Q to the quotient, too little to reach the next integer.
+const Q_RECIPROCAL: u64 = (1 << Q_RECIPROCAL_SHIFT) / Q as u64 + 1;
+const Q_RECIPROCAL_SHIFT: u32 = 36;
+
 // ---------------------------------------------------------------------------
 // Compress / Decompress on individual coefficients
 // ---------------------------------------------------------------------------
@@ -37,13 +45,15 @@ use crate::mlkem::params::{N, Q};
 /// Input: x in [0, Q), d in {1, 4, 5, 10, 11}
 /// Output: value in [0, 2^d)
 ///
-/// Constant-time: only uses multiplies, adds, shifts, and a mask.
+/// `x` may be secret, so this must not use `/`: the division by q is a
+/// multiplication by its reciprocal.
 #[inline]
 pub fn compress(x: FieldElement, d: u32) -> u16 {
-    let val = x.value() as u64;
+    let val = x.value() as u32;
     // round(2^d * x / q) = floor((2^d * x + q/2) / q)
-    let numerator = (val << d) + (Q as u64 / 2);
-    let result = (numerator / Q as u64) as u16;
+    let numerator = (val << d) + (Q as u32 / 2);
+    // numerator <= 3328 * 2^12 + 1664 < 2^24 for d <= 12, and the product fits in 49 bits.
+    let result = ((numerator as u64 * Q_RECIPROCAL) >> Q_RECIPROCAL_SHIFT) as u16;
     result & ((1u16 << d) - 1) // mod 2^d
 }
 
@@ -139,6 +149,18 @@ mod tests {
             for y in 0..max {
                 let val = decompress(y, d).value();
                 assert!(val < Q, "decompress({y}, {d}) = {val} >= Q");
+            }
+        }
+    }
+
+    #[test]
+    fn test_compress_matches_division_for_every_input() {
+        // d = 1, 4, 5, 10, 11 are the ML-KEM values; 12 is the largest the bound covers.
+        for d in [1u32, 4, 5, 10, 11, 12] {
+            for x in 0..Q {
+                let quotient = ((u64::from(x) << d) + u64::from(Q / 2)) / u64::from(Q);
+                let expected = (quotient % (1 << d)) as u16;
+                assert_eq!(compress(FieldElement::new(x), d), expected, "x={x}, d={d}");
             }
         }
     }

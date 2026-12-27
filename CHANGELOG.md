@@ -24,6 +24,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 - **Límite de bloques** — Un stream admite 2^32 - 1 bloques de datos. Al llegar
   al límite devuelve un error en vez de abortar.
 
+### Security
+- **Divisiones por q sobre datos secretos** — `compress`, `FieldElement::new` y
+  la decodificación de polinomios usan multiplicación y desplazamiento. Los
+  resultados no cambian. La extensión x86-64 examinada no contenía esas
+  divisiones, pero sí las compilaciones a WebAssembly y las optimizadas para
+  tamaño. No equivale a una garantía de tiempo constante.
+
 ---
 
 ## [1.6.0] - 2026-12-27
