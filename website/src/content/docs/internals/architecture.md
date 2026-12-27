@@ -18,7 +18,7 @@ Python applications go through three layers: the Python package, the bridge and 
 
 The core has two entrances:
 
-- **The public API**, at the root of the crate: `PublicKey`, `SecretKey`, `StreamEncryptor` and `StreamDecryptor`. This is the one for Rust applications, and it is documented on [docs.rs](https://docs.rs/aegisq).
+- **The public API**, at the root of the crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor` and `StreamInspector`, which describes a stream without a key. This is the one for Rust applications, and it is documented on [docs.rs](https://docs.rs/aegisq).
 - **The `hazmat` feature**, which exposes internal parts. It is off by default, is easy to misuse and has no compatibility promise. The bridge, the test vectors, the benchmarks and the website examples use it. Applications should not.
 
 :::caution[The website examples are for learning]
@@ -115,6 +115,7 @@ It also has a cost: moving data between Rust and Python makes copies. And separa
 - `crates/aegisq-core/src/`: the core. `sdk.rs` is the public API, `mlkem/` is the FIPS 203 algorithm, and `hybrid.rs`, `stream.rs` and `key_wrap.rs` are the three encrypted formats.
 - `crates/aegisq-core/tests/` and `benches/`: tests that use the crate from outside, and benchmarks. The rest of the Rust tests are next to the code they check.
 - `crates/aegisq-pyo3/src/`: the bridge.
+- `crates/aegisq-cli/`: `aegisq`, a command to encrypt files from the terminal. It is a Rust application that only uses the public API, with its own version.
 - `aegisq/`: the Python package.
 - `tests/python/`: the Python tests and the NIST vectors.
 - `website/src/content/docs/`: the text of this documentation, in English and Spanish. The website that publishes it is a separate project.
@@ -123,7 +124,7 @@ It also has a cost: moving data between Rust and Python makes copies. And separa
 
 ## How It Is Tested and Published
 
-**On every pull request,** the automatic checks run the Rust and Python tests on Linux and macOS, and the core tests on the oldest supported Rust version. They also look for known vulnerabilities in the dependencies. Those tests do not run on Windows: before a version is published, it is installed there and given a short test. Another check looks for branches and memory addresses that depend on secrets in the core compiled for x86-64. It is a limited check, not a proof of constant time.
+**On every pull request,** the automatic checks run the Rust and Python tests on Linux and macOS, and the core tests on the oldest supported Rust version. They also look for known vulnerabilities in the dependencies. On Windows, only the tests of the command run. The Python package is installed there and given a short test before a version is published. Another check looks for branches and memory addresses that depend on secrets in the core compiled for x86-64. It is a limited check, not a proof of constant time.
 
 The tests include public NIST vectors for key generation and encapsulation. They provide evidence, not certification: [FIPS 203 compliance](/reference/fips203-compliance/) explains their scope.
 

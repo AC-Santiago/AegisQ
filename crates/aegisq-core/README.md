@@ -14,7 +14,7 @@ the crate.
 
 ```toml
 [dependencies]
-aegisq = "1.7"
+aegisq = "1.8"
 ```
 
 Cargo only picks a release candidate if you give its full version, `-rc` suffix included.
