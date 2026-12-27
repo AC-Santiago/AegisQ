@@ -11,6 +11,9 @@ shake     = { version = "0.1",  default-features = false, features = ["zeroize"]
 getrandom = { version = "0.4.4", default-features = false }
 aes-gcm   = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 base64    = { version = "0.23", default-features = false, features = ["alloc"] }
+argon2    = { version = "0.6.0", default-features = false, features = ["zeroize"] }
+# No se usa directamente: `argon2` no activa el borrado de memoria de BLAKE2, por donde pasa la contrasena.
+blake2    = { version = "0.11", default-features = false, features = ["zeroize"] }
 
 [profile.release]
 opt-level       = 3
@@ -18,3 +21,10 @@ lto             = "fat"
 codegen-units   = 1
 overflow-checks = true   # NUNCA cambiar a false
 strip           = false
+
+# Sin optimizar, Argon2 tarda segundos en cada clave: tests y `maturin develop`.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

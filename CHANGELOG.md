@@ -9,6 +9,27 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+**Las claves privadas que se guarden con 1.9 no se abren con 1.8 ni versiones
+anteriores**, que dan `KeySerializationError: unsupported wrapped blob version`. Las
+guardadas con versiones anteriores se siguen abriendo. Los paquetes, los streams y las
+claves públicas no cambian.
+
+### Added
+- **Error por falta de memoria** — `AegisQError::OutOfMemory` en Rust y `MemoryError` en
+  Python, si no hay memoria para abrir o guardar una clave privada. Si el sistema mata el
+  proceso antes, como hace Linux al pasar el límite de un contenedor, no hay error.
+
+### Security
+- **Las claves privadas guardadas frenan a quien prueba contraseñas** — La clave que las
+  cifra sale ahora de la contraseña con Argon2id (64 MiB, 3 pasadas), y no con HKDF, que
+  es muy rápido. Una contraseña débil sigue siendo débil. Diseño y medidas en
+  `docs/adr/0003-password-key-format.md`.
+  - **Coste:** abrir o guardar una clave tarda unas décimas de segundo, 0,17 s en el
+    servidor donde se midió, y usa 64 MiB. **En un servidor, abre la clave una vez al
+    arrancar**, no en cada petición: cada apertura simultánea necesita su propia memoria.
+  - **Las claves que ya tengas no cambian solas:** siguen en el formato anterior hasta que
+    se guarden de nuevo. Si alguien pudo copiar una, crea claves nuevas.
+
 ### Changed
 - **Los paquetes de PyPI se construyen con maturin 1.17.0** — Antes, con 1.12.6. No
   cambian el código ni las dependencias.

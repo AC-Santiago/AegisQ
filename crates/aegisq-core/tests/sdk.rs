@@ -201,15 +201,15 @@ fn encrypted_key_tells_its_level_without_the_password() {
         }
         assert!(SecretKey::encrypted_pem_level(&secret.public_key().to_pem()).is_err());
         let huge = pem.replacen(
-            "\nQVFQSwE",
-            &format!("\n{}QVFQSwE", "QVFQSwEB".repeat(1 << 20)),
+            "\nQVFQSwI",
+            &format!("\n{}QVFQSwI", "QVFQSwIB".repeat(1 << 20)),
             1,
         );
         assert!(SecretKey::encrypted_pem_level(&huge).is_err());
 
-        // "QVFQSwEA", "...B" and "...C" are the magic, the version and levels 0, 1 and 2.
+        // "QVFQSwIA", "...B" and "...C" are the magic, the version and levels 0, 1 and 2.
         // A level that is not the original one does not match the size.
-        let digit_at = pem.find("QVFQSwE").unwrap() + 7;
+        let digit_at = pem.find("QVFQSwI").unwrap() + 7;
         for digit in ["A", "B", "C", "D", "/"] {
             let mut altered = pem.clone();
             altered.replace_range(digit_at..=digit_at, digit);

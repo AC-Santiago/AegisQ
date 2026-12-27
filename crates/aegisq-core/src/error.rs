@@ -23,6 +23,9 @@ pub enum AegisQError {
 
     /// Error al parsear o serializar el formato de llave (PEM header, JSON, magic bytes).
     KeySerializationError(&'static str),
+
+    /// No hay memoria para derivar la clave de una contrasena con Argon2id.
+    OutOfMemory,
 }
 
 impl core::error::Error for AegisQError {}
@@ -39,6 +42,9 @@ impl core::fmt::Display for AegisQError {
             AegisQError::Base64DecodeError(msg) => write!(f, "base64 decode error: {}", msg),
             AegisQError::KeySerializationError(msg) => {
                 write!(f, "key serialization error: {}", msg)
+            }
+            AegisQError::OutOfMemory => {
+                write!(f, "not enough memory to derive a key from the password")
             }
         }
     }

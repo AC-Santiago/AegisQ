@@ -26,6 +26,8 @@ shake     = { workspace = true }
 getrandom = { workspace = true }
 aes-gcm   = { workspace = true }
 base64    = { workspace = true }
+argon2    = { workspace = true }
+blake2    = { workspace = true }
 
 [dev-dependencies]
 # Criterion usa std: solo puede ir en dev-dependencies, la lib es no_std.
@@ -47,4 +49,12 @@ required-features = ["hazmat"]
 
 [[test]]
 name = "zeroize"
+required-features = ["hazmat"]
+
+[[test]]
+name = "key_formats"
+required-features = ["hazmat"]
+
+[[test]]
+name = "key_memory"
 required-features = ["hazmat"]
