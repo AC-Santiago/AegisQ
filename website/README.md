@@ -219,7 +219,7 @@ corepack pnpm exec wrangler deploy --config wrangler.docs.json --dry-run --outdi
 
 These checks make no Cloudflare changes. The generated `dist/cloudflare/home`
 serves only the English/Spanish homes at `aegisq.dev`; `dist/cloudflare/docs`
-serves 36 stable and 36 development pages at `docs.aegisq.dev`. Both carry local fonts,
+serves 38 stable and 38 development pages at `docs.aegisq.dev`. Both carry local fonts,
 scripts and the bilingual Pagefind index. Home search results use legacy-path
 redirects to the documentation host; no cross-origin search fetch is required.
 The packaging step rewrites navigation, locale options and SEO attributes,

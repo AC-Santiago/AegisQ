@@ -47,7 +47,7 @@ async function pages(directory, prefix = '') {
   return result;
 }
 const files = await pages('src/content/docs/');
-assert.equal(files.length, 36);
+assert.equal(files.length, 38);
 for (const file of files) {
   const stable = await readFile(`dist/cloudflare/docs/${file}`, 'utf8');
   const next = await readFile(`dist/cloudflare/docs/next/${file}`, 'utf8');
@@ -68,5 +68,5 @@ for (const file of files) {
 }
 const sitemap = await readFile('dist/cloudflare/docs/sitemap.xml', 'utf8');
 assert(!sitemap.includes('/next/'));
-assert.equal((sitemap.match(/<loc>/g) || []).length, 36);
-console.log('PASS: 36 bilingual stable/next page pairs, channel paths, overrides, SEO and manifest guards');
+assert.equal((sitemap.match(/<loc>/g) || []).length, 38);
+console.log('PASS: 38 bilingual stable/next page pairs, channel paths, overrides, SEO and manifest guards');
