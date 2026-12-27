@@ -16,6 +16,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   destinos x86-64; ARM conserva los valores predeterminados del compilador.
   Se mantienen `abi3-py311`, las comprobaciones de overflow en release y la
   política de Clippy sin supresiones.
+- **Tipos de excepciones en Python** — El stub ya no declara
+  `InvalidParameterError` como subclase de `ValueError`. El comportamiento
+  en ejecución no cambia. Si capturabas este error con `except ValueError`,
+  usá `except InvalidParameterError` o `except AegisQError`.
 
 ### Changed
 - **Version bump en `develop` a `1.6.0-rc1`** — Después de publicar `v1.5.0`

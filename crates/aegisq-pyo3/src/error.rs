@@ -11,8 +11,9 @@ use pyo3::prelude::*;
 // AegisQError(Exception)
 // ├── DecapsulationError(AegisQError)
 // ├── DecryptionError(AegisQError)
-// ├── InvalidParameterError(AegisQError, ValueError)
-// └── RngError(AegisQError)
+// ├── InvalidParameterError(AegisQError)
+// ├── RngError(AegisQError)
+// └── KeySerializationError(AegisQError)
 
 create_exception!(
     aegisq,
