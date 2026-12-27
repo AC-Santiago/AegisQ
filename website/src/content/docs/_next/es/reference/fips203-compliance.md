@@ -40,7 +40,7 @@ Las versiones son requisitos de los manifiestos actuales, no resoluciones exacta
 | `subtle` | 2.6 | Comparaciones en tiempo constante | ✅ |
 | `getrandom` | 0.4 | Aleatoriedad del SO para nonces y keygen | ✅ |
 | `base64` | 0.23 | Encoding del cuerpo PEM | ✅ |
-| `pyo3` | 0.29 | Bindings Rust-Python FFI (`abi3-py311`) | — |
+| `pyo3` | 0.30 | Bindings Rust-Python FFI (`abi3-py311`) | — |
 | `criterion` (dev) | 0.5 | Benchmarks para operaciones NTT y KEM | — |
 
 Todos los crates criptográficos son compatibles con `no_std`. `pyo3` y `criterion` están excluidos — se usan solo en las capas de FFI y dev-dependency respectivamente.

@@ -68,7 +68,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   la máquina de pruebas, y encapsular y desencapsular, hasta un 3 %.
 - **Dependencias** — `aes-gcm` 0.11.1, `getrandom` 0.4.4 y `zeroize` 1.9.2. En
   macOS, `getrandom` usa ahora `CCRandomGenerateBytes`. Se retira `thiserror`,
-  que no se usaba.
+  que no se usaba. El módulo nativo usa PyO3 0.30.1, sin cambios en la API de
+  Python.
 
 ---
 
