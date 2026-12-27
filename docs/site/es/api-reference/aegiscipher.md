@@ -163,7 +163,7 @@ Para transporte por archivo/red, `KeyPair` expone:
 | `public_key_b64()` | `str` | Base64 URL-safe (RFC 4648 §5), sin padding |
 | `public_key_pem()` | `str` | PEM-like con `-----BEGIN ML-KEM PUBLIC KEY-----` |
 | `public_key_json()` | `str` | JSON auto-descriptivo con `algorithm`, `level`, `public_key` |
-| `export_secret_key_raw(password)` | `bytes` | Blob opaco cifrado con AES-256-GCM (HKDF-SHA3-256) |
+| `export_secret_key_raw(password)` | `bytes` | Blob opaco cifrado con AES-256-GCM (Argon2id desde 1.9) |
 | `export_secret_key_pem(password)` | `str` | PEM-like `-----BEGIN ENCRYPTED ML-KEM PRIVATE KEY-----` |
 
 Para helpers de persistencia basada en archivos (`save_*` / `load_*`), ver [Serialización de Claves](/es/api-reference/key-serialization/).

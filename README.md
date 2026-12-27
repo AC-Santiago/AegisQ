@@ -72,7 +72,7 @@ cargo add aegisq
 
 ### Command line
 
-[`aegisq-cli`](https://crates.io/crates/aegisq-cli) encrypts files from the terminal. It needs Rust 1.87 or later:
+[`aegisq-cli`](https://crates.io/crates/aegisq-cli) encrypts files from the terminal. [Download it](https://github.com/AC-Santiago/AegisQ/releases?q=aegisq-cli) for Linux, macOS or Windows, or install it with Rust 1.87 or later:
 
 ```bash
 cargo install aegisq-cli --locked

@@ -28,7 +28,8 @@ que el código del tag, y el paquete fuente de Python coincidía con el de la ca
 
 La CLI, `aegisq-cli`, tiene su propia versión y va **después** del crate, porque necesita
 esa versión en crates.io. Se publica desde `crates/aegisq-cli`, con `cargo publish --locked`
-y, antes, con `--dry-run`.
+y, antes, con `--dry-run`. Después, la etiqueta `cli-vX.Y.Z` en la punta de `main` crea las
+descargas para Linux, macOS y Windows.
 
 ## Comprobar
 
