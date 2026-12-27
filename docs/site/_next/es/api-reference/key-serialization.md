@@ -129,14 +129,14 @@ El blob contiene `magic || version || level_id || coste de Argon2id (6 B) || sal
 
 Si el archivo ya existe, se sustituye sin avisar.
 
-**Desde 1.10**, el archivo nuevo se escribe al lado del anterior, se comprueba y ocupa su lugar en un solo paso. **Si algo falla, el archivo anterior queda como estaba.** Si el sistema mata el proceso o se va la luz, puede quedar en la carpeta un archivo temporal llamado `.aegisq-…`; está cifrado y puedes borrarlo. Si `path` es un enlace simbólico, se sustituye el archivo al que apunta. Los otros nombres del mismo archivo (enlaces duros) conservan la clave anterior y su contraseña, y un programa que ya tuviera abierto el archivo sigue viendo el anterior. En un archivo vacío se escribe directamente, porque no hay clave que perder.
+**Desde 1.9.1**, el archivo nuevo se escribe al lado del anterior, se comprueba y ocupa su lugar en un solo paso. **Si algo falla, el archivo anterior queda como estaba.** Si el sistema mata el proceso o se va la luz, puede quedar en la carpeta un archivo temporal llamado `.aegisq-…`; está cifrado y puedes borrarlo. Si `path` es un enlace simbólico, se sustituye el archivo al que apunta. Los otros nombres del mismo archivo (enlaces duros) conservan la clave anterior y su contraseña, y un programa que ya tuviera abierto el archivo sigue viendo el anterior. En un archivo vacío se escribe directamente, porque no hay clave que perder.
 
 :::caution[Cuándo se puede perder aún la clave anterior]
-Hay archivos que no se pueden sustituir: la carpeta no deja crear archivos, el archivo está montado aparte, como en algunos contenedores, o, en Windows, otro programa lo tiene abierto. Entonces la clave se escribe encima de la anterior, como en todas las versiones hasta 1.9, y un corte de luz o un disco lleno en ese momento puede hacer perder las dos. Antes de sobrescribir una clave que aún necesites, guarda una copia.
+Hay archivos que no se pueden sustituir: la carpeta no deja crear archivos, el archivo está montado aparte, como en algunos contenedores, o, en Windows, otro programa lo tiene abierto. Entonces la clave se escribe encima de la anterior, como en todas las versiones hasta 1.9.0, y un corte de luz o un disco lleno en ese momento puede hacer perder las dos. Antes de sobrescribir una clave que aún necesites, guarda una copia.
 :::
 
 :::caution[Permisos del archivo]
-**Desde 1.8**, en Linux y macOS solo el dueño puede leer y escribir el archivo (`0600`). Hasta 1.9, o cuando el archivo está vacío o no se puede sustituir, un programa que ya tuviera abierto el anterior puede leer también la clave nueva, que está cifrada. En unidades sin permisos, como FAT o exFAT, la forma en que está montada la unidad decide quién puede leer el archivo.
+**Desde 1.8**, en Linux y macOS solo el dueño puede leer y escribir el archivo (`0600`). Hasta 1.9.0, o cuando el archivo está vacío o no se puede sustituir, un programa que ya tuviera abierto el anterior puede leer también la clave nueva, que está cifrada. En unidades sin permisos, como FAT o exFAT, la forma en que está montada la unidad decide quién puede leer el archivo.
 
 **Hasta 1.7**, los permisos dependen del `umask`, y otros usuarios del equipo suelen poder leer el archivo. Sigue cifrado con tu contraseña. Corrige los archivos que ya tengas y los que guardes con esas versiones:
 
@@ -144,7 +144,7 @@ Hay archivos que no se pueden sustituir: la carpeta no deja crear archivos, el a
 chmod 600 private.key
 ```
 
-En Windows, todas las versiones crean el archivo con los permisos de su carpeta. Desde 1.10, un archivo sustituido también los recibe, y pierde los que le hubieras puesto.
+En Windows, todas las versiones crean el archivo con los permisos de su carpeta. Desde 1.9.1, un archivo sustituido también los recibe, y pierde los que le hubieras puesto.
 :::
 
 ```python
