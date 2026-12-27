@@ -15,6 +15,10 @@ guardadas con versiones anteriores se siguen abriendo. Los paquetes, los streams
 claves públicas no cambian.
 
 ### Added
+- **Cambiar la contraseña de una clave guardada** — `change_secret_key_password` en Python.
+  También convierte una clave de 1.8 o anterior al formato nuevo, con la misma contraseña si
+  se quiere. Si algo falla, el archivo queda como estaba. Tarda unas tres veces lo que abrir
+  una clave.
 - **Error por falta de memoria** — `AegisQError::OutOfMemory` en Rust y `MemoryError` en
   Python, si no hay memoria para abrir o guardar una clave privada. Si el sistema mata el
   proceso antes, como hace Linux al pasar el límite de un contenedor, no hay error.
@@ -28,7 +32,8 @@ claves públicas no cambian.
     servidor donde se midió, y usa 64 MiB. **En un servidor, abre la clave una vez al
     arrancar**, no en cada petición: cada apertura simultánea necesita su propia memoria.
   - **Las claves que ya tengas no cambian solas:** siguen en el formato anterior hasta que
-    se guarden de nuevo. Si alguien pudo copiar una, crea claves nuevas.
+    las conviertas con `change_secret_key_password`. Si alguien pudo copiar una, crea claves
+    nuevas.
 
 ### Changed
 - **Los paquetes de PyPI se construyen con maturin 1.17.0** — Antes, con 1.12.6. No

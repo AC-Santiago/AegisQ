@@ -44,6 +44,10 @@ fn _aegisq_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(key_io_bindings::load_public_key_json, m)?)?;
     m.add_function(wrap_pyfunction!(key_io_bindings::load_secret_key_raw, m)?)?;
     m.add_function(wrap_pyfunction!(key_io_bindings::load_secret_key_pem, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        key_io_bindings::change_secret_key_password_pem,
+        m
+    )?)?;
 
     m.add_class::<stream_bindings::StreamEncryptorHandle>()?;
     m.add_class::<stream_bindings::StreamDecryptorHandle>()?;

@@ -4,7 +4,9 @@ Provee helpers de alto nivel para exportar/importar llaves desde/hacia
 disco, variables de entorno y bytes en memoria.
 
 La llave privada **nunca** se exporta en texto plano: se cifra con
-AES-256-GCM usando una clave derivada de una contrasena via HKDF-SHA3-256.
+AES-256-GCM usando una clave derivada de una contrasena con Argon2id. Abrir o
+guardar una llave tarda decimas de segundo y usa 64 MiB: un servidor debe
+abrirla una vez al arrancar, no en cada peticion.
 
 Formatos soportados:
 
@@ -36,15 +38,18 @@ Ejemplo basico::
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import stat
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aegisq._aegisq_core import (
     KeyPair,
     SecurityLevel,
+    change_secret_key_password_pem,
     load_public_key_json,
     load_public_key_pem,
     load_secret_key_pem,
@@ -58,6 +63,7 @@ __all__ = [
     "load_public_key",
     "save_secret_key",
     "load_secret_key",
+    "change_secret_key_password",
     "public_key_to_pem",
     "public_key_to_json",
     "secret_key_to_pem",
@@ -176,7 +182,8 @@ def save_secret_key(
     """Cifra y guarda la llave privada en disco en formato PEM ENCRYPTED.
 
     La llave **NUNCA** se escribe en texto plano: se cifra con
-    AES-256-GCM + HKDF-SHA3-256(``password``).
+    AES-256-GCM y una clave derivada de ``password`` con Argon2id. Las versiones
+    hasta 1.8 no abren las llaves guardadas desde 1.9.
 
     Si el archivo ya existe, lo sobrescribe sin avisar. Desde 1.8, en Linux y
     macOS solo su dueno puede leerlo y escribirlo (``0600``): un archivo nuevo se
@@ -191,6 +198,7 @@ def save_secret_key(
 
     Raises:
         RngError: Si el CSPRNG del OS no esta disponible.
+        MemoryError: Si no hay memoria para Argon2id (64 MiB).
         OSError: Si no se puede escribir el archivo o corregir sus permisos.
     """
     content = keypair.export_secret_key_pem(password)
@@ -206,6 +214,8 @@ def load_secret_key(
 ) -> bytes:
     """Descifra y carga la llave privada desde disco.
 
+    Abre las llaves de esta version y de todas las anteriores.
+
     Args:
         path: Ruta del archivo PEM ENCRYPTED.
         password: Contrasena usada al guardar.
@@ -219,11 +229,68 @@ def load_secret_key(
         KeySerializationError: Si el PEM/Base64/magic son invalidos.
         InvalidParameterError: Si la llave ya estaba danada al guardarla. Solo se
             detectan danos en su parte publica o en el hash de esta.
+        MemoryError: Si no hay memoria para Argon2id.
         OSError: Si no se puede leer el archivo.
     """
     text = Path(path).read_text(encoding="utf-8")
     sk_bytes, _ = load_secret_key_pem(text, password)
     return sk_bytes
+
+
+def change_secret_key_password(
+    path: str | Path,
+    *,
+    password: bytes,
+    new_password: bytes,
+) -> None:
+    """Cambia la contrasena de una llave privada guardada en disco.
+
+    Tambien pasa al formato actual una llave guardada con 1.8 o antes; para
+    conservar la contrasena, usa la misma en los dos argumentos. La llave es la
+    misma: las copias que ya existan del archivo se siguen abriendo con la
+    contrasena anterior. La llave descifrada no pasa a Python.
+
+    El archivo nuevo se escribe al lado, se comprueba y sustituye al anterior de
+    una vez. Si algo falla, el anterior queda como estaba. En Linux y macOS, solo
+    su dueno puede leerlo y escribirlo (``0600``). Si ``path`` es un enlace
+    simbolico, se sustituye el archivo al que apunta.
+
+    Args:
+        path: Ruta del archivo PEM ENCRYPTED.
+        password: Contrasena actual.
+        new_password: Contrasena nueva.
+
+    Raises:
+        DecryptionError: Si la contrasena es incorrecta o el archivo esta corrupto.
+        KeySerializationError: Si el PEM/Base64/magic son invalidos.
+        InvalidParameterError: Si la llave ya estaba danada al guardarla.
+        RngError: Si el CSPRNG del OS no esta disponible.
+        MemoryError: Si no hay memoria para Argon2id (64 MiB).
+        OSError: Si no se puede leer o sustituir el archivo.
+    """
+    target = os.path.realpath(path)
+    content = change_secret_key_password_pem(
+        Path(target).read_text(encoding="utf-8"), password, new_password
+    )
+    # mkstemp lo crea con 0600. En la misma carpeta, os.replace es atomico.
+    fd, temporary = tempfile.mkstemp(prefix=".aegisq-", dir=os.path.dirname(target))
+    try:
+        with open(fd, "w", encoding="utf-8") as file:
+            if os.name == "posix":
+                info = os.stat(target)
+                if info.st_uid != os.geteuid():
+                    # Si no, root dejaria al dueno sin acceso a su llave.
+                    os.fchown(fd, info.st_uid, info.st_gid)
+            file.write(content)
+            file.flush()
+            os.fsync(fd)
+        if Path(temporary).read_text(encoding="utf-8") != content:
+            raise OSError(errno.EIO, "the new key file was not written correctly")
+        os.replace(temporary, target)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+        raise
 
 
 def public_key_to_pem(keypair: KeyPair) -> str:
