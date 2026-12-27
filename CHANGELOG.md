@@ -11,6 +11,46 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [1.9.0] - 2026-12-27
+
+**Las claves privadas que se guarden con 1.9 no se abren con 1.8 ni versiones
+anteriores**, que dan `KeySerializationError: unsupported wrapped blob version`. Las
+guardadas con versiones anteriores se siguen abriendo. Los paquetes, los streams y las
+claves públicas no cambian.
+
+### Added
+- **Cambiar la contraseña de una clave guardada** — `change_secret_key_password` en Python.
+  También convierte una clave de 1.8 o anterior al formato nuevo, con la misma contraseña si
+  se quiere. Si algo falla, el archivo queda como estaba. Tarda unas tres veces lo que abrir
+  una clave.
+- **Error por falta de memoria** — `AegisQError::OutOfMemory` en Rust y `MemoryError` en
+  Python, si no hay memoria para abrir o guardar una clave privada. Si el sistema mata el
+  proceso antes, como hace Linux al pasar el límite de un contenedor, no hay error.
+- **CLI 0.2.0: `aegisq passwd` y descargas sin tener Rust** — `passwd` cambia la contraseña
+  de una clave y pasa las antiguas al formato nuevo. `inspect` dice cuáles son, con el campo
+  `format` en su JSON. Hay descargas para Linux, macOS y Windows. La ayuda explica mejor los
+  códigos de salida 3 y 4, que no cambian.
+
+### Security
+- **Las claves privadas guardadas frenan a quien prueba contraseñas** — La clave que las
+  cifra sale ahora de la contraseña con Argon2id (64 MiB, 3 pasadas), y no con HKDF, que
+  es muy rápido. Una contraseña débil sigue siendo débil. Diseño y medidas en
+  `docs/adr/0003-password-key-format.md`.
+  - **Coste:** abrir o guardar una clave tarda unas décimas de segundo, 0,17 s en el
+    servidor donde se midió, y usa 64 MiB. **En un servidor, abre la clave una vez al
+    arrancar**, no en cada petición: cada apertura simultánea necesita su propia memoria.
+  - **Las claves que ya tengas no cambian solas:** siguen en el formato anterior hasta que
+    las conviertas con `change_secret_key_password`. Si alguien pudo copiar una, crea claves
+    nuevas.
+
+### Changed
+- **Los paquetes de PyPI se construyen con maturin 1.17.0** — Antes, con 1.12.6. No
+  cambian el código ni las dependencias.
+- **Versión de Rust fija al publicar** — Los paquetes de PyPI se construyen con Rust
+  1.101.0, y la versión final usa siempre el mismo Rust y maturin que su candidata.
+
+---
+
 ## [1.8.0] - 2026-12-27
 
 Compatible con 1.7.x: los paquetes, streams y claves se leen en ambos sentidos.
@@ -424,7 +464,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0

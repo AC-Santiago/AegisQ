@@ -125,6 +125,7 @@ extern crate alloc;
 ///     DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
 ///     KeySerializationError: Si magic/version son invalidos o el blob esta truncado.
 ///     InvalidParameterError: Si la llave ya estaba danada al guardarla.
+///     MemoryError: Si no hay memoria para Argon2id.
 #[pyfunction]
 pub fn load_secret_key_raw<'py>(
     py: Python<'py>,
@@ -151,6 +152,7 @@ pub fn load_secret_key_raw<'py>(
 ///     DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
 ///     KeySerializationError: Si el PEM/Base64/magic son invalidos.
 ///     InvalidParameterError: Si la llave ya estaba danada al guardarla.
+///     MemoryError: Si no hay memoria para Argon2id.
 #[pyfunction]
 pub fn load_secret_key_pem<'py>(
     py: Python<'py>,
@@ -165,4 +167,40 @@ pub fn load_secret_key_pem<'py>(
         Ok((sk, core_level)) => Ok((PyBytes::new(py, &sk), core_level.into())),
         Err(e) => Err(core_error_to_pyerr(e)),
     }
+}
+
+/// Cifra de nuevo una llave secreta con otra contrasena, siempre en el formato actual.
+///
+/// La llave descifrada no sale de Rust. Antes de devolver el PEM comprueba que se abre
+/// con la contrasena nueva.
+///
+/// Args:
+///     pem (str): String PEM con header `-----BEGIN ENCRYPTED ML-KEM PRIVATE KEY-----`.
+///     password (bytes): Contrasena actual.
+///     new_password (bytes): Contrasena nueva.
+///
+/// Returns:
+///     str: La llave cifrada con la contrasena nueva, como PEM.
+///
+/// Raises:
+///     DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
+///     KeySerializationError: Si el PEM/Base64/magic son invalidos.
+///     InvalidParameterError: Si la llave ya estaba danada al guardarla.
+///     RngError: Si el CSPRNG no esta disponible.
+///     MemoryError: Si no hay memoria para Argon2id.
+#[pyfunction]
+pub fn change_secret_key_password_pem(
+    py: Python<'_>,
+    pem: &str,
+    password: &[u8],
+    new_password: &[u8],
+) -> PyResult<String> {
+    py.detach(|| {
+        let blob = core_pem::decode(core_pem::ENCRYPTED_SECRET_KEY, pem)?;
+        let (sk, level) = key_wrap::unwrap_secret_key(&blob, password)?;
+        let new_blob = key_wrap::wrap_secret_key(&sk, new_password, level)?;
+        key_wrap::unwrap_secret_key(&new_blob, new_password)?;
+        Ok(core_pem::encode(core_pem::ENCRYPTED_SECRET_KEY, &new_blob))
+    })
+    .map_err(core_error_to_pyerr)
 }

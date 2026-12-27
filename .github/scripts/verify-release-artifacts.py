@@ -188,6 +188,8 @@ def verify_rc(args):
     require(candidates, f"no published RC for {args.version}")
     number = max(candidates)
     rc_version, published = f"{args.version}rc{number}", candidates[number]
+    # A tag whose publication failed: its tools were compared, but nobody could try it.
+    require(args.rc == rc_version, f"highest RC tag is {args.rc}, but TestPyPI has {rc_version}")
     expected = {name.replace(args.version, rc_version, 1): path
                 for name, path in files.items()}
     require(len(expected) == len(TARGETS) and set(published) == set(expected),
@@ -303,6 +305,7 @@ def main():
         sub.add_argument("--dist", type=Path, required=True)
         sub.add_argument("--version", required=True, help="tag version without v")
         if command == "verify-rc":
+            sub.add_argument("--rc", required=True, help="highest RC tag without v")
             continue
         sub.add_argument("--sha", required=True, help="github.sha from this tagged run")
         sub.add_argument("--run-id", required=True)

@@ -23,6 +23,13 @@ candidata se publica en el registro real. Cargo no la elige si no se pide con su
 
 Si cambia algo del crate después de la candidata, hace falta otra candidata.
 
+1.8.0 salió sin candidata en crates.io: se probó el archivo `.crate` ya empaquetado, igual
+que el código del tag, y el paquete fuente de Python coincidía con el de la candidata.
+
+La CLI, `aegisq-cli`, tiene su propia versión y va **después** del crate, porque necesita
+esa versión en crates.io. Se publica desde `crates/aegisq-cli`, con `cargo publish --locked`
+y, antes, con `--dry-run`.
+
 ## Comprobar
 
 Desde un checkout limpio del tag, en la raíz del repositorio:

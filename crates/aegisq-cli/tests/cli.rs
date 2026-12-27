@@ -121,7 +121,9 @@ fn every_level_makes_the_whole_trip() {
         );
         assert_eq!(
             folder.ok(&["inspect", &key, "--json"]),
-            format!("{{\"type\":\"encrypted-secret-key\",\"level\":{level},\"verified\":false}}\n")
+            format!(
+                "{{\"type\":\"encrypted-secret-key\",\"level\":{level},\"format\":2,\"verified\":false}}\n"
+            )
         );
 
         let made = folder.ok(&["encrypt", "--json", "--force", "-r", &public, "video.mp4"]);
@@ -291,6 +293,105 @@ fn the_wrong_key_is_explained() {
     );
 }
 
+/// Written by version 1.8.0 of the Python package.
+const OLD_KEY: &str = include_str!("../../aegisq-core/tests/data/keys/v1-1.8.0-768.key");
+
+#[test]
+fn passwd_changes_the_password_and_updates_an_old_key() {
+    let folder = Folder::new();
+    folder.write("old.key", OLD_KEY);
+    folder.write("old", "contraseña de prueba");
+    folder.write("new", "another password");
+    let key = SecretKey::from_encrypted_pem(OLD_KEY, "contraseña de prueba".as_bytes()).unwrap();
+    folder.write("data.aegisq", {
+        let mut stream = aegisq::StreamEncryptor::new(&key.public_key()).unwrap();
+        [stream.update(b"data").unwrap(), stream.finalize().unwrap()].concat()
+    });
+    let level = r#""type":"encrypted-secret-key","level":768"#;
+    let shown = folder.ok(&["inspect", "--json", "old.key"]);
+    assert_eq!(
+        shown,
+        format!("{{{level},\"format\":1,\"verified\":false}}\n")
+    );
+    assert!(
+        folder
+            .ok(&["inspect", "old.key"])
+            .contains("update it with passwd")
+    );
+
+    // Whitespace inside the Base64 is valid.
+    folder.write("split.key", OLD_KEY.replacen("QVFQ", "QVFQ\n", 1));
+    let split = folder.ok(&["inspect", "--json", "split.key"]);
+    assert!(split.contains("\"format\":1"), "{split}");
+
+    let change = |old, new| {
+        folder.ok(&[
+            "passwd",
+            "-k",
+            "old.key",
+            "--password-file",
+            old,
+            "--new-password-file",
+            new,
+            "--json",
+        ])
+    };
+    assert_eq!(
+        change("old", "new"),
+        format!(
+            "{{\"type\":\"password-changed\",\"level\":768,\"fingerprint\":\"{}\"}}\n",
+            key.public_key().fingerprint()
+        )
+    );
+    let shown = folder.ok(&["inspect", "--json", "old.key"]);
+    assert_eq!(
+        shown,
+        format!("{{{level},\"format\":2,\"verified\":false}}\n")
+    );
+    assert!(!folder.ok(&["inspect", "old.key"]).contains("passwd"));
+
+    let open = ["decrypt", "-k", "old.key", "data.aegisq", "--password-file"];
+    folder.error(3, &[&open[..], &["old"]].concat());
+    folder.ok(&[&open[..], &["new"]].concat());
+    assert_eq!(folder.read("data"), b"data");
+    // From one new format to another, and back to the first password.
+    change("new", "old");
+    folder.ok(&[&open[..], &["old", "--force"]].concat());
+    assert_eq!(folder.incomplete(), [] as [PathBuf; 0]);
+}
+
+#[test]
+fn a_password_change_that_fails_leaves_the_key_as_it_was() {
+    let folder = Folder::new();
+    folder.write("other", "other password");
+    folder.write("empty", "\n");
+    let before = folder.read("ana.key");
+    let passwd = ["passwd", "-k", "ana.key", "--password-file"];
+    for (code, rest) in [
+        (3, ["other", "--new-password-file", "pw"]),
+        (2, ["pw", "--new-password-file", "empty"]),
+        (1, ["pw", "--new-password-file", "missing"]),
+    ] {
+        folder.error(code, &[&passwd[..], &rest].concat());
+    }
+    // Without a terminal, a new random password could not be shown.
+    folder.error(2, &[&passwd[..], &["pw"]].concat());
+    folder.error(
+        4,
+        &[
+            "passwd",
+            "-k",
+            "ana.pub",
+            "--password-file",
+            "pw",
+            "--new-password-file",
+            "other",
+        ],
+    );
+    assert_eq!(folder.read("ana.key"), before);
+    assert_eq!(folder.incomplete(), [] as [PathBuf; 0]);
+}
+
 #[test]
 fn files_of_another_type_are_rejected() {
     let folder = Folder::new();
@@ -357,8 +458,18 @@ fn wrong_usage_is_rejected() {
     let folder = Folder::new();
     folder.write("data", "data");
     folder.write("empty", "\n");
-    let cases: [&[&str]; 16] = [
+    let cases: [&[&str]; 19] = [
         &[],
+        &["passwd"],
+        &["passwd", "-k", "ana.key", "--password-file", "pw", "data"],
+        &[
+            "passwd",
+            "-k",
+            "ana.key",
+            "--password-file",
+            "pw",
+            "--force",
+        ],
         &["frobnicate"],
         &["keygen"],
         &[
@@ -477,6 +588,54 @@ mod unix {
         assert_eq!(folder.incomplete(), [] as [PathBuf; 0]);
     }
 
+    const PASSWD: [&str; 7] = [
+        "passwd",
+        "-k",
+        "ana.key",
+        "--password-file",
+        "pw",
+        "--new-password-file",
+        "new",
+    ];
+
+    #[test]
+    fn passwd_changes_the_key_behind_a_link_and_keeps_it_private() {
+        let folder = Folder::new();
+        folder.write("new", "another password");
+        fs::rename(folder.path("ana.key"), folder.path("real")).unwrap();
+        fs::set_permissions(folder.path("real"), fs::Permissions::from_mode(0o644)).unwrap();
+        symlink("real", folder.path("ana.key")).unwrap();
+        folder.ok(&PASSWD);
+        assert!(folder.path("ana.key").is_symlink());
+        assert_eq!(mode(&folder.path("real")), 0o600);
+        let pem = String::from_utf8(folder.read("real")).unwrap();
+        SecretKey::from_encrypted_pem(&pem, b"another password").unwrap();
+    }
+
+    #[test]
+    fn without_disk_or_memory_passwd_leaves_the_key_as_it_was() {
+        let folder = Folder::new();
+        folder.write("new", "another password");
+        let before = folder.read("ana.key");
+        let mut limits = vec![(r#"trap "" XFSZ; ulimit -f 1"#, "too large")];
+        if cfg!(target_os = "linux") {
+            limits.push(("ulimit -v 40000", "not enough memory"));
+        }
+        for (limit, reason) in limits {
+            let output = Command::new("sh")
+                .args(["-c", &format!(r#"{limit}; exec "$0" "$@""#), BIN])
+                .args(PASSWD)
+                .current_dir(folder.0.path())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            let text = String::from_utf8(output.stderr).unwrap();
+            assert!(text.contains(reason), "{text}");
+            assert_eq!(folder.read("ana.key"), before);
+            assert_eq!(folder.incomplete(), [] as [PathBuf; 0]);
+        }
+    }
+
     #[test]
     fn a_link_to_nowhere_is_not_followed() {
         let folder = Folder::new();
@@ -558,6 +717,7 @@ mod unix {
         for script in [
             r#""$0" inspect ana.pub >&-"#,
             r#""$0" inspect missing 2>&-"#,
+            r#""$0" passwd -k ana.key --password-file pw --new-password-file pw >&-"#,
         ] {
             let output = Command::new("sh")
                 .args(["-c", script, BIN])
@@ -616,6 +776,18 @@ mod unix {
         assert_eq!(password.len(), 35);
         let pem = String::from_utf8(folder.read("bea.key")).unwrap();
         SecretKey::from_encrypted_pem(&pem, password.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn passwd_asks_for_the_old_password_and_shows_the_new_one() {
+        let folder = Folder::new();
+        let typed = format!("{PASSWORD}\r");
+        let (code, seen) = in_a_terminal(&folder, "passwd -k ana.key", Some(&typed));
+        assert_eq!(code, Some(0), "{seen}");
+        assert!(!seen.contains(PASSWORD), "{seen}");
+        let shown = seen.lines().find_map(|l| l.strip_prefix("    ")).unwrap();
+        let pem = String::from_utf8(folder.read("ana.key")).unwrap();
+        SecretKey::from_encrypted_pem(&pem, shown.trim().as_bytes()).unwrap();
     }
 
     #[test]

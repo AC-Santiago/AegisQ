@@ -277,11 +277,11 @@ class PublishedRcTests(unittest.TestCase):
             return json.dumps({"files": list(self.index.values())}).encode()
         return self.served[url]
 
-    def check(self, error=None, version=VERSION, fetch=None):
+    def check(self, error=None, version=VERSION, fetch=None, rc="1.5.1rc2"):
         stderr = io.StringIO()
         with (mock.patch.object(self.gate, "fetch", fetch or self.fetch),
               mock.patch.object(sys, "argv", ["gate", "verify-rc", "--dist", str(self.final),
-                                              "--version", version]),
+                                              "--version", version, "--rc", rc]),
               contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO())):
             code = self.gate.main()
         self.assertEqual((code, stderr.getvalue()),
@@ -309,11 +309,15 @@ class PublishedRcTests(unittest.TestCase):
         self.check()
         # rc10 is above rc2 numerically, though not alphabetically.
         self.publish(good, self.build("newer", "1.5.1rc10", "1.5.1-rc10", source=b"new\n"))
-        self.check("content differs from 1.5.1rc10: aegisq/cipher.py")
+        self.check("content differs from 1.5.1rc10: aegisq/cipher.py", rc="1.5.1rc10")
+        self.check("highest RC tag is 1.5.1rc2, but TestPyPI has 1.5.1rc10")
         # A partially published higher RC blocks instead of falling back to rc2.
         self.index = {n: e for n, e in self.index.items()
                       if "rc10" not in n or n.endswith(".tar.gz")}
-        self.check("published RC inventory differs from the final matrix")
+        self.check("published RC inventory differs from the final matrix", rc="1.5.1rc10")
+
+    def test_rc_tag_that_was_never_published_is_rejected(self):
+        self.check("highest RC tag is 1.5.1rc3, but TestPyPI has 1.5.1rc2", rc="1.5.1rc3")
 
     def test_incomplete_or_extra_rc_inventory_is_rejected(self):
         error = "published RC inventory differs from the final matrix"
@@ -498,7 +502,7 @@ class WorkflowTests(unittest.TestCase):
     def step(self, job, step_id):
         return next(s for s in self.workflow_jobs()[job]["steps"] if s.get("id") == step_id)
 
-    def run_step(self, step_id, repo, ref, event="push"):
+    def run_step(self, step_id, repo, ref, event="push", step=None):
         """Branches stand in for tags: none is created."""
         bash, git = shutil.which("bash"), shutil.which("git")
         output = repo.parent / "output"
@@ -510,7 +514,7 @@ class WorkflowTests(unittest.TestCase):
             f'--format="%(refname:short)" "refs/heads/$3"; fi\nexec {git} "$@"\n')
         (shim / "git").chmod(0o755)
         result = subprocess.run(
-            [bash, "-e", "-c", self.step("check-branch", step_id)["run"]], cwd=repo, text=True,
+            [bash, "-e", "-c", (step or self.step("check-branch", step_id))["run"]], cwd=repo, text=True,
             capture_output=True, env={**os.environ, "PATH": f"{shim}:{os.environ['PATH']}",
                                       "GITHUB_REF_NAME": ref, "GITHUB_EVENT_NAME": event,
                                       "GITHUB_OUTPUT": str(output)})
@@ -530,6 +534,9 @@ class WorkflowTests(unittest.TestCase):
                                       capture_output=True, text=True).stdout.strip()
             git("init", "-q", "-b", "work")
             (repo / "uv.lock").write_text('[[package]]\nname = "maturin"\nversion = "1.2.3"\n')
+            (repo / ".github/workflows").mkdir(parents=True)
+            (repo / ".github/workflows/release.yml").write_text("env:\n  RUST_VERSION: '1.90.0'\n")
+            git("add", ".")
             commits = {}
             # As after a squash release: main holds old commits that develop lacks.
             for name in ("base", "develop-old", "develop"):
@@ -543,8 +550,27 @@ class WorkflowTests(unittest.TestCase):
                 git("update-ref", f"refs/remotes/origin/{name}", commits[name])
             yield repo, git, lambda name, commit: git("branch", "-f", name, commits[commit])
 
+    def test_final_needs_the_tools_of_its_highest_rc(self):
+        with self.repository() as (repo, git, ref):
+            ref("v1.6.0", "main")
+            self.assertIn("no hay ninguno", self.run_step("get-branch", repo, "v1.6.0")[0].stdout)
+            ref("v1.6.0rc2", "develop")
+            self.assertEqual(self.run_step("get-branch", repo, "v1.6.0")[1]["rc"], "1.6.0rc2")
+            for file, old, new in ((".github/workflows/release.yml", "1.90.0", "1.91.0"),
+                                   ("uv.lock", "1.2.3", "1.2.4")):
+                with self.subTest(file=file):
+                    git("checkout", "-q", "-B", "v1.6.0rc10", "v1.6.0rc2")
+                    path = repo / file
+                    path.write_text(path.read_text().replace(old, new))
+                    git("commit", "-q", "-a", "-m", "other tools")
+                    git("checkout", "-q", "squash")
+                    result, output = self.run_step("get-branch", repo, "v1.6.0")
+                    self.assertEqual((result.returncode, output), (1, {}))
+                    self.assertIn("v1.6.0rc10", result.stdout)
+
     def test_tag_must_be_the_tip_of_its_own_branch(self):
         with self.repository() as (repo, _, ref):
+            ref("v1.6.0rc2", "develop")
             for name, branch in (("v1.6.0", "main"), ("v1.6.0rc2", "develop"),
                                  ("v2.10.3rc12", "develop")):
                 for commit in ("base", "develop-old", "main-old", "main", "develop"):
@@ -553,8 +579,9 @@ class WorkflowTests(unittest.TestCase):
                         result, output = self.run_step("get-branch", repo, name)
                         if commit == branch:
                             self.assertEqual(result.returncode, 0, result.stderr)
+                            rc = {"rc": "1.6.0rc2"} if branch == "main" else {}
                             self.assertEqual(output, {"branch": branch, "version": name[1:],
-                                                      "maturin": "1.2.3"})
+                                                      "maturin": "1.2.3", **rc})
                         else:
                             self.assertEqual(result.returncode, 1)
                             self.assertIn(f"no es la punta de {branch}", result.stdout)
@@ -721,6 +748,7 @@ class WorkflowTests(unittest.TestCase):
         compare = jobs["verify-bundle"]["steps"][-1]
         self.assertIn(" verify-rc ", compare["run"])
         self.assertEqual(compare["if"], "needs.check-branch.outputs.branch == 'main'")
+        self.assertEqual(compare["env"]["RELEASE_RC"], "${{ needs.check-branch.outputs.rc }}")
         self.assertNotIn("continue-on-error", compare)
         for name, job in jobs.items():
             self.assertIn("timeout-minutes", job, name)
@@ -758,6 +786,56 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(builds), 4)
         for build in builds:
             self.assertEqual(build["maturin-version"], "v${{ needs.check-branch.outputs.maturin }}")
+        # The sdist compiles nothing.
+        self.assertEqual([b.get("rust-toolchain") for b in builds if b.get("command") != "sdist"],
+                         ["${{ env.RUST_VERSION }}"] * 3)
+        self.assertRegex(self.workflow("release")["env"]["RUST_VERSION"], r"^\d+\.\d+\.\d+$")
+        install = self.workflow("secret-branches")["jobs"]["memcheck"]["steps"][1]["run"]
+        self.assertIn("RUST_VERSION", install)
+        self.assertNotIn("stable", install)
+
+    def test_cli_downloads_need_a_tag_a_build_and_no_other_permissions(self):
+        workflow = self.workflow("cli-release")
+        jobs, publish = workflow["jobs"], workflow["jobs"]["publish"]
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual([n for n, job in jobs.items() if "permissions" in job], ["publish"])
+        self.assertEqual(publish["if"], "startsWith(github.ref, 'refs/tags/cli-v')")
+        self.assertEqual((jobs["build"]["needs"], publish["needs"]), ("check", "build"))
+        self.assertIn("releases/tags/", publish["steps"][0]["run"])
+        for step in (s for job in jobs.values() for s in job["steps"]):
+            if not step.get("uses", "actions/").startswith("actions/"):
+                self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+
+    def test_cli_tag_must_match_the_version_main_and_a_released_core(self):
+        check = self.workflow("cli-release")["jobs"]["check"]["steps"][-1]
+        with self.repository() as (repo, git, _):
+            core = repo / "crates/aegisq-core"
+            (core / "src").mkdir(parents=True)
+            (repo / "crates/aegisq-cli").mkdir()
+            (core / "Cargo.toml").write_text('version = "1.9.0"\n')
+            (core / "src/lib.rs").write_text("released\n")
+
+            def commit(version):
+                (repo / "crates/aegisq-cli/Cargo.toml").write_text(f'version = "{version}"\n')
+                git("add", ".")
+                git("commit", "-q", "--allow-empty", "-m", version)
+                git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+            def run(tag):
+                result, _ = self.run_step(None, repo, tag, step=check)
+                return result.returncode, result.stdout
+            commit("0.2.0")
+            self.assertIn("Release the SDK first", run("cli-v0.2.0")[1])
+            git("branch", "v1.9.0")
+            self.assertEqual(run("cli-v0.2.0"), (0, ""))
+            self.assertIn("does not match version 0.2.0", run("cli-v0.2.1")[1])
+            git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+            self.assertIn("is not the tip of main", run("cli-v0.2.0")[1])
+            (core / "src/lib.rs").write_text("not released\n")
+            commit("0.2.0")
+            self.assertIn("Release the SDK first", run("cli-v0.2.0")[1])
+            commit("0.2.0-dev")
+            self.assertEqual(run("cli-v0.2.0-dev")[0], 1)
 
     def test_required_ci_job_runs_these_tests(self):
         jobs = self.workflow("ci")["jobs"]

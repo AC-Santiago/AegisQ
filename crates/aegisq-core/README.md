@@ -14,7 +14,7 @@ the crate.
 
 ```toml
 [dependencies]
-aegisq = "1.7"
+aegisq = "1.8"
 ```
 
 Cargo only picks a release candidate if you give its full version, `-rc` suffix included.
@@ -131,8 +131,11 @@ Packages made with `PublicKey::encrypt` cannot be recognized: they look like ran
 - **The sender is not authenticated.** Anyone with the public key can produce valid
   encrypted data. Sign it, or use an authenticated channel, if you need to know who
   sent it. Replays are not detected either.
-- **Passwords.** Saved keys are protected with HKDF, which does not slow down guessing.
-  Use a long random password, not one a person would remember.
+- **Passwords.** Saved keys are protected with Argon2id, which makes each guess slow, but a
+  weak password is still weak. Use a long random one. Saving or reading a key takes 64 MiB
+  of memory and a noticeable time: in a server, read it once at startup. Versions up to 1.8
+  cannot read these keys. Keys saved by those versions can still be read, but they do not
+  slow down guessing until you save them again.
 - **Side channels.** We found no branches or addresses that depend on secrets in the
   x86-64 code we checked. That does not prove constant time. **On WebAssembly, the
   compiled code still selects values according to secret data**, and we have not checked
