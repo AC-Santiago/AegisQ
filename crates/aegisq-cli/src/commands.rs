@@ -214,6 +214,7 @@ pub fn passwd(args: &Args) -> Res<String> {
     // Through a link, the key itself changes, and not the link.
     let dest = fs::canonicalize(path).map_err(at(path))?;
     let mut output = Output::create(dest, true, true)?;
+    output.keep_owner()?;
     output.write(pem.as_bytes())?;
     if let Some(password) = show {
         password::show(&password, path)?;

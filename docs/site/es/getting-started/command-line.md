@@ -13,34 +13,14 @@ No ha pasado una auditoría de seguridad independiente ni tiene certificación F
 
 ## Instalar
 
-No hace falta tener Python, ni Rust si lo descarga.
-
-### Descargarlo
-
-Busque el archivo de su sistema en las [versiones de GitHub](https://github.com/AC-Santiago/AegisQ/releases?q=aegisq-cli), descomprímalo y ponga `aegisq` en una carpeta de su `PATH`:
-
-| Sistema | El nombre termina en |
-|---|---|
-| Linux | `x86_64-unknown-linux-musl.tar.gz`, o `aarch64-…` para ARM |
-| macOS | `aarch64-apple-darwin.tar.gz`, o `x86_64-…` para Intel |
-| Windows | `x86_64-pc-windows-msvc.zip` |
-
-macOS y Windows pueden mostrar un aviso, porque los archivos no llevan firma de Apple ni de Microsoft. Antes de permitirlos, compruebe con la [CLI de GitHub](https://cli.github.com/) que salen de este proyecto:
-
-```bash
-gh attestation verify EL-ARCHIVO -R AC-Santiago/AegisQ
-```
-
-### Compilarlo con Rust
-
-Con Rust 1.87 o posterior, desde [rustup.rs](https://rustup.rs/):
+Necesita Rust 1.87 o posterior. Si no lo tiene, instálelo desde [rustup.rs](https://rustup.rs/). Después:
 
 ```bash
 cargo install aegisq-cli --locked
 aegisq --version
 ```
 
-El paquete se llama `aegisq-cli` y el comando, `aegisq`. Para actualizarlo, ejecute otra vez la primera línea.
+El paquete se llama `aegisq-cli` y el comando, `aegisq`. No hace falta tener Python. Para actualizarlo, ejecute otra vez la primera línea.
 
 ## Cifrar su Primer Archivo
 
@@ -53,7 +33,7 @@ aegisq keygen -o ana
 ```
 
 ```text
-New password for ana.key, shown only once:
+Password for ana.key, shown only once:
 
     •••••-•••••-•••••-•••••-•••••-•••••
 
@@ -118,46 +98,15 @@ complete. Not verified: that needs the key
 
 Es una descripción, no una comprobación: alguien pudo modificar el archivo. Solo `decrypt` lo verifica. Si al archivo le falta el final, `inspect` dice `INCOMPLETE`, o no lo reconoce cuando queda muy poco.
 
-## Cambiar la Contraseña
-
-`passwd` protege la misma clave secreta con otra contraseña. La clave pública no cambia, y Ana puede seguir abriendo lo que se cifró para ella:
-
-```bash
-aegisq passwd -k ana.key
-```
-
-```text
-Password for ana.key:
-New password for ana.key, shown only once:
-
-    •••••-•••••-•••••-•••••-•••••-•••••
-
-Without it the key is useless. Save it in a password manager.
-ana.key: password changed, fingerprint 190d2884ffa5668a. Older copies keep the old password
-```
-
-Crea la contraseña nueva, igual que `keygen`. Para usar una propia, añada `--new-password-file`. Si algo falla, `ana.key` queda como estaba.
-
-:::caution[Las copias conservan la contraseña anterior]
-Quien tenga una copia del archivo y la contraseña anterior podrá seguir abriéndolo. Si eso pudo ocurrir, cree claves nuevas.
-:::
-
-### Claves Guardadas con Versiones Anteriores
-
-El comando 0.2 y AegisQ 1.9 guardan las claves secretas en un formato que hace lento cada intento de adivinar la contraseña. Siguen abriendo las antiguas, e `inspect` indica cuáles son. `passwd` las actualiza. Importa sobre todo si eligió usted la contraseña: las que crea `keygen` no se pueden adivinar.
-
-Al revés no funciona: **el comando 0.1 y AegisQ 1.8 o anterior no abren las claves guardadas en el formato nuevo.** Actualícelos antes.
-
 ## Opciones
 
 | Opción | Qué hace |
 |---|---|
 | `-o` | Nombre del resultado. En `keygen` es obligatoria y va sin extensión. En `decrypt` también, si el archivo no termina en `.aegisq` |
 | `-r` | En `encrypt`, la clave pública de quien recibirá el archivo |
-| `-k` | En `decrypt` y `passwd`, la clave secreta |
+| `-k` | En `decrypt`, la clave secreta que abre el archivo |
 | `--level` | En `keygen`, `512`, `768` o `1024`. Sin ella, `768`. Vea los [niveles de seguridad](/es/api-reference/security-levels/) |
-| `--password-file` | En `keygen`, `decrypt` y `passwd`, lee la contraseña de un archivo |
-| `--new-password-file` | En `passwd`, lee la contraseña nueva de un archivo |
+| `--password-file` | En `keygen` y `decrypt`, lee la contraseña de un archivo |
 | `--force` | Reemplaza archivos que ya existen |
 | `--json` | Escribe el resultado como un objeto JSON |
 
@@ -192,7 +141,7 @@ aegisq decrypt -k ana.key --password-file clave.txt --json informe.pdf.aegisq
 
 Proteja ese archivo para que solo pueda leerlo la cuenta que ejecuta el script. No hay una opción para escribir la contraseña en el propio comando, porque quedaría en el historial de la terminal.
 
-Si usa una contraseña propia, que sea larga y aleatoria. El formato frena a quien prueba muchas contraseñas, pero una fácil de adivinar sigue protegiendo poco. Por eso abrir o guardar una clave secreta usa 64 MiB de memoria y tarda una fracción de segundo.
+Si usa una contraseña propia, que sea larga y aleatoria. El formato no frena a quien prueba muchas contraseñas, así que una fácil de recordar protege poco.
 
 El código de salida indica qué pasó. Los errores se escriben en la salida de error, nunca mezclados con el resultado. `inspect` puede terminar con `0` aunque al archivo le falte el final: mire `complete` en su JSON.
 
@@ -201,7 +150,7 @@ El código de salida indica qué pasó. Los errores se escriben en la salida de 
 | `0` | Terminó bien |
 | `1` | Error del sistema o de un archivo, también si el resultado ya existe |
 | `2` | El comando está mal escrito, o falta la contraseña |
-| `3` | La contraseña es incorrecta, o `decrypt` no pudo abrir el archivo: es para otra clave, está modificado o incompleto, o no es de AegisQ |
+| `3` | `decrypt` no pudo abrir el archivo: contraseña o clave incorrecta, datos modificados o incompletos, o no es un archivo de AegisQ |
 | `4` | La clave no es válida o está dañada, o `inspect` no reconoce el archivo |
 
 ## Junto con Python
