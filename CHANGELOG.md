@@ -9,6 +9,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.9.1] - 2026-12-27
+
+Corrige el guardado de claves privadas en Python. No cambian los formatos ni la API. El código
+de Rust es el mismo de la 1.9.0.
+
 ### Fixed
 - **`save_secret_key` ya no pierde la clave anterior si falla al guardar** — Hasta 1.9.0
   vaciaba el archivo antes de escribir: un corte de luz o un disco lleno en ese momento
@@ -474,7 +481,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...v1.7.0
