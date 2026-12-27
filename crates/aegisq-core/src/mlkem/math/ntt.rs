@@ -446,7 +446,7 @@ mod tests {
     fn test_zetas_table_correctness() {
         let zeta = FieldElement::new(crate::mlkem::params::ZETA);
 
-        for i in 0..128usize {
+        for (i, &table_zeta) in ZETAS.iter().enumerate() {
             // Compute BitRev_7(i)
             let mut br = 0usize;
             let mut x = i;
@@ -462,11 +462,11 @@ mod tests {
             }
 
             assert_eq!(
-                ZETAS[i],
+                table_zeta,
                 power.value(),
                 "ZETAS[{i}] should be zeta^{br} = {} but got {}",
                 power.value(),
-                ZETAS[i]
+                table_zeta
             );
         }
     }
@@ -529,22 +529,22 @@ mod tests {
 
         // Schoolbook multiplication mod X^256 + 1
         let mut schoolbook = [0u32; 256];
-        for i in 0..256 {
-            if f_coeffs[i] == 0 {
+        for (i, &f_coeff) in f_coeffs.iter().enumerate() {
+            if f_coeff == 0 {
                 continue;
             }
-            for j in 0..256 {
-                if g_coeffs[j] == 0 {
+            for (j, &g_coeff) in g_coeffs.iter().enumerate() {
+                if g_coeff == 0 {
                     continue;
                 }
                 let idx = i + j;
                 if idx < 256 {
-                    schoolbook[idx] += f_coeffs[i] as u32 * g_coeffs[j] as u32;
+                    schoolbook[idx] += f_coeff as u32 * g_coeff as u32;
                 } else {
                     // X^256 = -1, so X^(256+k) = -X^k
                     let wrap_idx = idx - 256;
                     schoolbook[wrap_idx] += 3329 * 3329; // add enough to avoid underflow
-                    schoolbook[wrap_idx] -= f_coeffs[i] as u32 * g_coeffs[j] as u32;
+                    schoolbook[wrap_idx] -= f_coeff as u32 * g_coeff as u32;
                 }
             }
         }

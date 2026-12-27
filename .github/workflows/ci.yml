@@ -103,6 +103,10 @@ jobs:
       - name: Run Python tests
         run: uv run pytest tests/python/ -v
 
+      - name: Test release gate
+        if: runner.os == 'Linux'
+        run: uv run --with pyyaml==6.0.3 python .github/scripts/test_verify_release_artifacts.py
+
       - name: Lint with Ruff
         run: uv run ruff check aegisq/
 
