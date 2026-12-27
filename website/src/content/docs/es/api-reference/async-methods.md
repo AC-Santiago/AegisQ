@@ -35,7 +35,7 @@ asyncio.run(main())
 
 ## Referencia de la API
 
-### `encrypt_async(plaintext, recipient_public_key)` {#encrypt_async}
+### `encrypt_async(plaintext, recipient_public_key)`
 
 ```python
 async def encrypt_async(self, plaintext: bytes, recipient_public_key: bytes) -> bytes
@@ -43,7 +43,7 @@ async def encrypt_async(self, plaintext: bytes, recipient_public_key: bytes) -> 
 
 Cifra el plaintext usando el esquema híbrido. Corre en un thread pool.
 
-### `decrypt_async(encrypted_package, secret_key)` {#decrypt_async}
+### `decrypt_async(encrypted_package, secret_key)`
 
 ```python
 async def decrypt_async(self, encrypted_package: bytes, secret_key: bytes) -> bytes
