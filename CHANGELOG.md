@@ -11,14 +11,28 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
-## [1.5.1]
+## [1.5.1] - 2026-12-27
+
+Versión de mantenimiento. No cambia la API en ejecución, los parámetros ni los
+formatos de cifrado.
+
+### Security
+- **Dependencias actualizadas** — `ctutils` pasa de 0.4.2 a 0.4.4 por el aviso
+  público RUSTSEC-2026-0385. Llega a través de `aes-gcm` y está incluida en
+  los paquetes de 1.5.0. Se recomienda actualizar.
 
 ### Fixed
-- The native Python stub now lists `AegisQError` as the only base of
-  `InvalidParameterError`, matching the runtime. Typed code that used it as a
-  `ValueError` must update its annotations. To catch this error, use
-  `except InvalidParameterError:` (specific) or `except AegisQError:` (package
-  errors). The runtime exception hierarchy is unchanged.
+- **Tipos de excepciones en Python** — El stub ya no declara
+  `InvalidParameterError` como subclase de `ValueError`. En ejecución siempre
+  ha heredado solo de `AegisQError`. El código tipado que lo capturaba con
+  `except ValueError` debe usar `except InvalidParameterError` o
+  `except AegisQError`.
+- **Compilación en ARM** — `target-cpu=x86-64-v3` se limita a destinos x86-64.
+  Con versiones recientes de Rust, ese valor impedía compilar en macOS con
+  Apple Silicon.
+
+### Changed
+- PyO3 pasa de 0.29.2 a 0.29.3.
 
 ## [1.5.0] - 2026-08-21
 
