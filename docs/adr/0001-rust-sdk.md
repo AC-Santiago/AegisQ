@@ -54,8 +54,8 @@ Encapsulado KEM directo, exportar la clave secreta sin cifrar, JSON, tamaño de 
 - **Limpieza de memoria.** Los secretos de ML-KEM, las claves derivadas, el estado de SHA3 y SHAKE y las claves de AES se limpian al soltarlos, mediante `Drop` o `Zeroizing`. No es un borrado completo: quedan copias en la pila, sobre todo de las claves expandidas de AES, que `aes-gcm` mueve al construirse, y el texto descifrado no se limpia.
 - **Clave privada dañada.** Al cargarla y al desencapsular se comprueba H(ek) (FIPS 203 §7.3), y si falla da `InvalidParameter`. Un daño en `s` o en `z` no se detecta: con `s` dañada, descifrar da `DecryptionFailed`.
 - **Canales laterales.** Ya no hay divisiones por q ni ramas sobre secretos en las funciones revisadas del core. En WebAssembly, el compilador convierte la máscara de `ct_reduce_once` en un `select` que depende de un valor secreto, y no se ha comprobado qué hace cada motor con él. Nada de esto demuestra tiempo constante.
-- **Dependencias.** Quien instale el crate no usa nuestro `Cargo.lock` y recibe las versiones compatibles más recientes. Hace falta un job de CI que las pruebe.
+- **Dependencias.** Quien instale el crate no usa nuestro `Cargo.lock` y recibe las versiones compatibles más recientes. `latest-dependencies.yml` las prueba cada semana.
 
 ## Antes de publicar
 
-Renombrar, incluir README y licencia en el crate, quitar `publish = false`, añadir los dos jobs de CI y obtener una revisión R3/R4 independiente.
+Renombrar, incluir README y licencia en el crate, quitar `publish = false`, añadir un job de CI para la MSRV y obtener una revisión R3/R4 independiente.
