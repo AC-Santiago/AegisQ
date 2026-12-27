@@ -34,7 +34,11 @@ Encrypts an iterable of plaintext chunks and yields ciphertext chunks.
 | `plaintext_chunks` | `Iterable[bytes]` | — | Any iterable producing plaintext chunks (typically a file iterator). |
 | `chunk_size` | `int` | `65536` (64 KiB) | Maximum plaintext/ciphertext payload per data frame, excluding its 4-byte length and 16-byte tag. Range: `1..=16 MiB`. |
 
-**Yields:** a header, data frames, and an EOF frame, as `bytes`. Exhaust the generator to emit EOF. Do not yield empty plaintext chunks: a zero-length frame is interpreted as EOF. An empty iterable represents an empty payload.
+**Yields:** a header, data frames, and an EOF frame, as `bytes`. Exhaust the generator to emit EOF. Empty plaintext chunks are skipped since 1.5.1. An empty iterable represents an empty payload.
+
+:::caution[Streams encrypted with 1.5.0]
+Version 1.5.0 encrypted an empty chunk as an EOF frame, so `decrypt_stream` stops there and omits the rest without an error. Reading files with `iter(lambda: f.read(65536), b"")` does not produce empty chunks. Do not delete affected files: the remaining data is still encrypted in them and can be recovered with the secret key.
+:::
 
 **Raises:** `InvalidParameterError` if a plaintext chunk exceeds `chunk_size` or `chunk_size` is out of range; `RngError` if the OS CSPRNG is unavailable.
 

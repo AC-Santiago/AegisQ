@@ -15,13 +15,24 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   una tupla inmutable en el mismo orden (512, 768, 1024). El nivel predeterminado
   sigue siendo ML-KEM-768.
 
+### Changed
+- **Publicación** — Toda versión valida sus cinco wheels y el sdist en su
+  plataforma antes de subirse. Una final exige que la última RC de TestPyPI
+  tenga el mismo contenido.
+
+---
+
+## [1.5.1] - 2026-12-27
+
+Versión de mantenimiento. No cambia la API, los parámetros ni los formatos de
+cifrado.
+
+### Security
+- **Dependencias actualizadas** — `ctutils` pasa de 0.4.2 a 0.4.4 por el aviso
+  público RUSTSEC-2026-0385. Llega a través de `aes-gcm` y está incluida en
+  los paquetes de 1.5.0. Se recomienda actualizar.
+
 ### Fixed
-- **Compatibilidad de compilación con Rust 1.99 y macOS ARM** — El lockfile
-  actualiza PyO3 a 0.29.3 para corregir `clippy::clone_on_copy` generado por
-  `#[pyclass(from_py_object)]`. La opción `target-cpu=x86-64-v3` se limita a
-  destinos x86-64; ARM conserva los valores predeterminados del compilador.
-  Se mantienen `abi3-py311`, las comprobaciones de overflow en release y la
-  política de Clippy sin supresiones.
 - **Datos truncados al cifrar en streaming** — `encrypt_stream` cifraba un bloque
   vacío como si fuera el final del stream. `decrypt_stream` paraba ahí y omitía,
   sin ningún error, todo lo que venía después. Ahora los bloques vacíos se
@@ -30,26 +41,22 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   produce. **No borres los archivos afectados:** los datos siguen cifrados en
   ellos y se pueden recuperar con la clave secreta. Si conservas el original,
   compara y vuelve a cifrar.
-- **Docstrings** — `EphemeralSession` ya no promete borrar la clave en memoria ni
-  forward secrecy, y se corrigen el error documentado de `MlKem.decapsulate` y
-  el ejemplo de `aegisq.keys`. El comportamiento no cambia.
 - **Tipos de excepciones en Python** — El stub ya no declara
-  `InvalidParameterError` como subclase de `ValueError`. El comportamiento
-  en ejecución no cambia. Si capturabas este error con `except ValueError`,
-  usá `except InvalidParameterError` o `except AegisQError`.
+  `InvalidParameterError` como subclase de `ValueError`. En ejecución siempre
+  ha heredado solo de `AegisQError`. El código tipado que lo capturaba con
+  `except ValueError` debe usar `except InvalidParameterError` o
+  `except AegisQError`.
+- **Compilación en ARM** — `target-cpu=x86-64-v3` se limita a destinos x86-64.
+  Con versiones recientes de Rust, ese valor impedía compilar en macOS con
+  Apple Silicon.
 
 ### Changed
-- **Version bump en `develop` a `1.6.0-rc1`** — Después de publicar `v1.5.0`
-  a PyPI, `develop` debe estar en la prerelease de la siguiente versión
-  para que los tags `vX.Y.ZrcN` desde `develop` funcionen con `release.yml`
-  (publican en TestPyPI) sin que la metadata choque con la versión ya
-  publicada. Ver `AGENTS.md §12.7` para la convención completa.
-
-  Nota: en `Cargo.toml` y `pyproject.toml` se usa `1.6.0-rc1` (forma
-  SemVer con guión, requerida por Cargo). PEP 440 normaliza esa
-  forma a `1.6.0rc1` para mostrar en `pip` y en `__version__`.
-
----
+- PyO3 pasa de 0.29.2 a 0.29.3.
+- **README y docstrings** — Describen con precisión los límites de seguridad: la
+  limpieza de memoria no cubre todas las claves ni las copias de Python, y
+  `EphemeralSession` no garantiza forward secrecy. También corrigen el ejemplo
+  de `aegisq.keys` y los errores que lanzan las funciones deterministas. Estas
+  aclaraciones no cambian el comportamiento.
 
 ## [1.5.0] - 2026-08-21
 
@@ -310,7 +317,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0-rc1...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.0...v1.3.1
