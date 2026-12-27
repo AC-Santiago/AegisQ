@@ -18,6 +18,7 @@ use crate::mlkem::math::poly::{Poly, PolyVec};
 use crate::mlkem::params::{MlKemParams, N, params_for_level};
 use crate::mlkem::sampling::{hash_g, hash_j};
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 // ---------------------------------------------------------------------------
 // K-PKE.Decrypt — FIPS 203 Algorithm 14
@@ -35,7 +36,7 @@ use subtle::ConstantTimeEq;
 /// 5. w = v' - NTT⁻¹(ŝ^T · NTT(u'))
 /// 6. m = ByteEncode₁(Compress₁(w))
 /// 7. Return m
-fn k_pke_decrypt(dk_pke: &[u8], c: &[u8], params: &MlKemParams) -> [u8; 32] {
+fn k_pke_decrypt(dk_pke: &[u8], c: &[u8], params: &MlKemParams) -> Zeroizing<[u8; 32]> {
     let k = params.k;
     let du = params.du;
     let dv = params.dv;
@@ -107,7 +108,7 @@ pub fn ml_kem_decaps(
     c: &[u8],
     dk: &[u8],
     level: SecurityLevel,
-) -> Result<alloc::vec::Vec<u8>, AegisQError> {
+) -> Result<Zeroizing<alloc::vec::Vec<u8>>, AegisQError> {
     let params = params_for_level(level);
     let k = params.k;
 
@@ -125,53 +126,34 @@ pub fn ml_kem_decaps(
 
     let dk_pke = &dk[..dk_pke_len];
     let ek = &dk[dk_pke_len..dk_pke_len + ek_len];
-    let h: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&dk[dk_pke_len + ek_len..dk_pke_len + ek_len + 32]);
-        buf
-    };
-    let z: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&dk[dk_pke_len + ek_len + 32..dk_pke_len + ek_len + 64]);
-        buf
-    };
+    let (h, z) = dk[dk_pke_len + ek_len..].split_at(32);
 
     // Step 2: m' = K-PKE.Decrypt(dk_pke, c)
     let m_prime = k_pke_decrypt(dk_pke, c, &params);
 
     // Step 3: (K̄', r') = G(m' || h)
-    let mut g_input = [0u8; 64];
-    g_input[..32].copy_from_slice(&m_prime);
-    g_input[32..].copy_from_slice(&h);
-    let g_output = hash_g(&g_input);
-
-    let k_bar_prime: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&g_output[..32]);
-        buf
-    };
-    let r_prime: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&g_output[32..64]);
-        buf
-    };
+    let mut g_input = Zeroizing::new([0u8; 64]);
+    g_input[..32].copy_from_slice(&*m_prime);
+    g_input[32..].copy_from_slice(h);
+    let g_output = hash_g(&*g_input);
+    let (k_bar_prime, r_prime) = g_output.split_at(32);
 
     // Step 4: K̄_reject = J(z || c)
     // J is SHAKE-256, producing 32 bytes
-    let mut j_input = alloc::vec::Vec::with_capacity(32 + c.len());
-    j_input.extend_from_slice(&z);
+    let mut j_input = Zeroizing::new(alloc::vec::Vec::with_capacity(32 + c.len()));
+    j_input.extend_from_slice(z);
     j_input.extend_from_slice(c);
     let k_bar_reject = hash_j(&j_input);
 
     // Step 5: c' = K-PKE.Encrypt(ek, m', r')
-    let c_prime = k_pke_encrypt(ek, &m_prime, &r_prime, &params);
+    let c_prime = Zeroizing::new(k_pke_encrypt(ek, &m_prime, r_prime, &params));
 
     // Step 6: Constant-time comparison and selection
     // FIPS 203 §7.3: MUST be constant-time to prevent CCA2 attacks
-    let capsules_match: subtle::Choice = c.ct_eq(&c_prime);
+    let capsules_match: subtle::Choice = c.ct_eq(c_prime.as_slice());
 
     // Constant-time selection: if match → k_bar_prime, else → k_bar_reject
-    let mut shared_secret = [0u8; 32];
+    let mut shared_secret = Zeroizing::new(alloc::vec![0u8; 32]);
     for i in 0..32 {
         // ct_select: if capsules_match then k_bar_prime[i] else k_bar_reject[i]
         shared_secret[i] = subtle::ConditionallySelectable::conditional_select(
@@ -181,7 +163,7 @@ pub fn ml_kem_decaps(
         );
     }
 
-    Ok(shared_secret.to_vec())
+    Ok(shared_secret)
 }
 
 // ---------------------------------------------------------------------------

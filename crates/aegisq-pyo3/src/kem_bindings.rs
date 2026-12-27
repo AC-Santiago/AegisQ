@@ -10,30 +10,6 @@ use crate::error::core_error_to_pyerr;
 use crate::types::{KeyPair, SecurityLevel};
 use aegisq_core::hazmat::kem::{public_key_from_b64, public_key_to_b64};
 
-/// Resultado de encapsulacion determinista.
-#[allow(dead_code)]
-#[derive(Clone)]
-pub struct DeterministicEncapsulationResult {
-    /// Capsula (ciphertext).
-    pub capsule: Vec<u8>,
-    /// Shared secret (32 bytes).
-    pub shared_secret: Vec<u8>,
-    /// Mensaje `m` usado (32 bytes).
-    pub m: [u8; 32],
-}
-
-impl From<aegisq_core::hazmat::kem::DeterministicEncapsulationResult>
-    for DeterministicEncapsulationResult
-{
-    fn from(core_result: aegisq_core::hazmat::kem::DeterministicEncapsulationResult) -> Self {
-        DeterministicEncapsulationResult {
-            capsule: core_result.capsule,
-            shared_secret: core_result.shared_secret,
-            m: core_result.m,
-        }
-    }
-}
-
 /// Genera un par de claves ML-KEM para el nivel de seguridad dado.
 ///
 /// Args:
@@ -53,7 +29,7 @@ pub fn generate_keypair(py: Python<'_>, level: SecurityLevel) -> PyResult<KeyPai
     let result = py.detach(|| aegisq_core::hazmat::kem::generate_keypair(core_level));
 
     match result {
-        Ok(kp) => Ok(KeyPair::new(kp.public_key, kp.secret_key, level)),
+        Ok(kp) => Ok(KeyPair::new(kp)),
         Err(e) => Err(core_error_to_pyerr(e)),
     }
 }
@@ -163,7 +139,7 @@ pub fn generate_keypair_deterministic(
         aegisq_core::hazmat::kem::generate_keypair_deterministic(&d_array, &z_array, core_level)
     });
 
-    Ok(KeyPair::new(result.public_key, result.secret_key, level))
+    Ok(KeyPair::new(result))
 }
 
 /// Encapsula un shared secret usando un mensaje especifico.

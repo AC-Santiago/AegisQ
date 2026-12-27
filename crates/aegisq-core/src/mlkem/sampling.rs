@@ -16,6 +16,7 @@ use sha3::{Digest, Sha3_256, Sha3_512};
 // Ver https://github.com/RustCrypto/hashes/pull/869.
 use shake::digest::{ExtendableOutput, Update, XofReader};
 use shake::{Shake128, Shake256};
+use zeroize::Zeroizing;
 
 // ---------------------------------------------------------------------------
 // Hash functions (FIPS 203 §4.1)
@@ -24,12 +25,11 @@ use shake::{Shake128, Shake256};
 /// G: SHA3-512. Used for seed expansion in KeyGen.
 ///
 /// FIPS 203: G(input) = SHA3-512(input) → 64 bytes, split as (32 || 32).
-pub fn hash_g(input: &[u8]) -> [u8; 64] {
+pub fn hash_g(input: &[u8]) -> Zeroizing<[u8; 64]> {
     let mut hasher = Sha3_512::new();
     Digest::update(&mut hasher, input);
-    let result = hasher.finalize();
-    let mut output = [0u8; 64];
-    output.copy_from_slice(&result);
+    let mut output = Zeroizing::new([0u8; 64]);
+    Digest::finalize_into_reset(&mut hasher, (&mut *output).into());
     output
 }
 
@@ -37,23 +37,17 @@ pub fn hash_g(input: &[u8]) -> [u8; 64] {
 ///
 /// FIPS 203: H(input) = SHA3-256(input) → 32 bytes.
 pub fn hash_h(input: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha3_256::new();
-    Digest::update(&mut hasher, input);
-    let result = hasher.finalize();
-    let mut output = [0u8; 32];
-    output.copy_from_slice(&result);
-    output
+    Sha3_256::digest(input).into()
 }
 
 /// J: SHAKE-256. Used for implicit rejection in Decaps.
 ///
 /// FIPS 203: J(input) = SHAKE-256(input) → 32 bytes.
-pub fn hash_j(input: &[u8]) -> [u8; 32] {
+pub fn hash_j(input: &[u8]) -> Zeroizing<[u8; 32]> {
     let mut hasher = Shake256::default();
     Update::update(&mut hasher, input);
-    let mut reader = hasher.finalize_xof();
-    let mut output = [0u8; 32];
-    reader.read(&mut output);
+    let mut output = Zeroizing::new([0u8; 32]);
+    hasher.finalize_xof().read(&mut *output);
     output
 }
 
@@ -67,7 +61,7 @@ pub fn hash_j(input: &[u8]) -> [u8; 32] {
 /// Note the order: j is appended before i.
 ///
 /// Returns a SHAKE-128 XOF reader that can produce arbitrary-length output.
-pub fn xof(rho: &[u8; 32], i: u8, j: u8) -> impl XofReader {
+pub fn xof(rho: &[u8], i: u8, j: u8) -> impl XofReader {
     let mut hasher = Shake128::default();
     Update::update(&mut hasher, rho);
     Update::update(&mut hasher, &[j, i]); // FIPS 203: j before i
@@ -77,7 +71,7 @@ pub fn xof(rho: &[u8; 32], i: u8, j: u8) -> impl XofReader {
 /// PRF: SHAKE-256 based pseudorandom function.
 ///
 /// FIPS 203: PRF_eta(s, b) = SHAKE-256(s || b) → 64*eta bytes.
-pub fn prf(seed: &[u8; 32], nonce: u8, output: &mut [u8]) {
+pub fn prf(seed: &[u8], nonce: u8, output: &mut [u8]) {
     let mut hasher = Shake256::default();
     Update::update(&mut hasher, seed);
     Update::update(&mut hasher, &[nonce]);
@@ -101,7 +95,7 @@ pub fn prf(seed: &[u8; 32], nonce: u8, output: &mut [u8]) {
 ///   d1 = b0 + 256*(b1 mod 16)
 ///   d2 = floor(b1/16) + 16*b2
 /// Candidates < Q are accepted as coefficients.
-pub fn sample_ntt(rho: &[u8; 32], i: u8, j: u8) -> Poly {
+pub fn sample_ntt(rho: &[u8], i: u8, j: u8) -> Poly {
     let mut reader = xof(rho, i, j);
     let mut poly = Poly::zero();
     let mut count = 0usize;
@@ -229,9 +223,9 @@ fn field_sub_small(x: u8, y: u8) -> FieldElement {
 /// Equivalent to:
 ///   bytes = PRF_eta(sigma, nonce)
 ///   poly  = SamplePolyCBD_eta(bytes)
-pub fn sample_noise_poly(sigma: &[u8; 32], nonce: u8, eta: usize) -> Poly {
+pub fn sample_noise_poly(sigma: &[u8], nonce: u8, eta: usize) -> Poly {
     let prf_len = 64 * eta;
-    let mut bytes = alloc::vec![0u8; prf_len];
+    let mut bytes = Zeroizing::new(alloc::vec![0u8; prf_len]);
     prf(sigma, nonce, &mut bytes);
     sample_poly_cbd(&bytes, eta)
 }
@@ -243,6 +237,17 @@ pub fn sample_noise_poly(sigma: &[u8; 32], nonce: u8, eta: usize) -> Poly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stops compiling if the `zeroize` feature of `sha3` or `shake`, or the cleanup of
+    /// `Poly`, is lost. `tests/zeroize.rs` checks the memory.
+    #[test]
+    fn secret_types_are_zeroized_on_drop() {
+        fn requires<T: zeroize::ZeroizeOnDrop>() {}
+        requires::<Poly>();
+        requires::<Sha3_256>();
+        requires::<Sha3_512>();
+        requires::<Shake256>();
+    }
 
     #[test]
     fn test_field_sub_small_matches_branching_version_for_every_pair() {

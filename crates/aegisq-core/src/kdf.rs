@@ -15,11 +15,22 @@
 #![allow(dead_code)] // sera usado por key_wrap.rs en el mismo milestone
 
 use sha3::{Digest, Sha3_256};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// Block size para HMAC-SHA3-256 = rate del sponge = 136 bytes (1088 bits).
 /// NIST SP 800-185 §4.2.
 const SHA3_256_BLOCK_SIZE: usize = 136;
+
+/// SHA3-256 de la concatenacion de `parts`.
+fn sha3_256(parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
+    let mut hasher = Sha3_256::new();
+    for part in parts {
+        Digest::update(&mut hasher, part);
+    }
+    let mut out = Zeroizing::new([0u8; 32]);
+    Digest::finalize_into_reset(&mut hasher, (&mut *out).into());
+    out
+}
 
 /// HMAC-SHA3-256: implementacion manual con patron ipad/opad.
 ///
@@ -29,47 +40,31 @@ const SHA3_256_BLOCK_SIZE: usize = 136;
 ///
 /// # Returns
 /// 32 bytes de tag de autenticacion.
-pub(crate) fn hmac_sha3_256(key: &[u8], data: &[u8]) -> [u8; 32] {
+pub(crate) fn hmac_sha3_256(key: &[u8], data: &[u8]) -> Zeroizing<[u8; 32]> {
     // Step 1: normalizar la clave a B bytes (136).
     // - Si key.len() > B: K' = Hash(key) padded to B.
     // - Si key.len() <= B: K' = key || zeros to B.
-    let mut key_block = [0u8; SHA3_256_BLOCK_SIZE];
+    let mut key_block = Zeroizing::new([0u8; SHA3_256_BLOCK_SIZE]);
     if key.len() > SHA3_256_BLOCK_SIZE {
-        let hashed = Sha3_256::digest(key);
-        key_block[..32].copy_from_slice(&hashed);
+        key_block[..32].copy_from_slice(&*sha3_256(&[key]));
         // resto ya esta en zeros
     } else {
         key_block[..key.len()].copy_from_slice(key);
     }
 
     // Step 2: construir ipad y opad (K' XOR constantes, ambos de B bytes)
-    let mut ipad = [0x36u8; SHA3_256_BLOCK_SIZE];
-    let mut opad = [0x5Cu8; SHA3_256_BLOCK_SIZE];
+    let mut ipad = Zeroizing::new([0x36u8; SHA3_256_BLOCK_SIZE]);
+    let mut opad = Zeroizing::new([0x5Cu8; SHA3_256_BLOCK_SIZE]);
     for i in 0..SHA3_256_BLOCK_SIZE {
         ipad[i] ^= key_block[i];
         opad[i] ^= key_block[i];
     }
 
     // Step 3: inner hash = SHA3-256(ipad || data)
-    let mut inner_hasher = Sha3_256::new();
-    Digest::update(&mut inner_hasher, ipad);
-    Digest::update(&mut inner_hasher, data);
-    let inner = inner_hasher.finalize();
+    let inner = sha3_256(&[&*ipad, data]);
 
     // Step 4: outer hash = SHA3-256(opad || inner)
-    let mut outer_hasher = Sha3_256::new();
-    Digest::update(&mut outer_hasher, opad);
-    Digest::update(&mut outer_hasher, inner);
-    let result = outer_hasher.finalize();
-
-    // Zeroizar temporales (defense in depth)
-    key_block.zeroize();
-    ipad.zeroize();
-    opad.zeroize();
-
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&result);
-    out
+    sha3_256(&[&*opad, &*inner])
 }
 
 /// HKDF-SHA3-256: Extract + Expand (un solo bloque, 32 bytes de salida).
@@ -84,9 +79,9 @@ pub(crate) fn hmac_sha3_256(key: &[u8], data: &[u8]) -> [u8; 32] {
 ///
 /// # Returns
 /// 32 bytes de output keying material (OKM).
-pub(crate) fn hkdf_sha3_256(password: &[u8], salt: &[u8; 16], info: &[u8]) -> [u8; 32] {
+pub(crate) fn hkdf_sha3_256(password: &[u8], salt: &[u8; 16], info: &[u8]) -> Zeroizing<[u8; 32]> {
     // Extract: PRK = HMAC-Hash(salt, IKM)
-    let mut prk = hmac_sha3_256(salt, password);
+    let prk = hmac_sha3_256(salt, password);
 
     // Expand: OKM = T(1) = HMAC-Hash(PRK, info || 0x01)
     // Queremos exactamente 32 bytes = HashLen, un solo bloque T alcanza.
@@ -98,10 +93,7 @@ pub(crate) fn hkdf_sha3_256(password: &[u8], salt: &[u8; 16], info: &[u8]) -> [u
         expand_input[expand_len] = 0x01;
         expand_len += 1;
     }
-    let okm = hmac_sha3_256(&prk, &expand_input[..expand_len]);
-
-    prk.zeroize();
-    okm
+    hmac_sha3_256(&*prk, &expand_input[..expand_len])
 }
 
 #[cfg(test)]

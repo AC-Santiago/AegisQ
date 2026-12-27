@@ -90,7 +90,7 @@ fn main() {
             secret(&message);
             let (key, _) = key_wrap::unwrap_secret_key(&blob, &message).unwrap();
             public(&key);
-            assert!(*key == sk);
+            assert!(key.as_slice() == sk.as_slice());
         }
         _ => panic!("unknown operation"),
     }

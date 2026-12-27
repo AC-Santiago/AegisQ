@@ -1,0 +1,165 @@
+//! Every heap block is searched for known secrets when it is freed.
+//!
+//! Only the heap: copies left on the stack or in registers are not covered. The only
+//! test in this file, because the allocator is shared by the whole process.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use aegisq_core::SecurityLevel;
+use aegisq_core::hazmat::{hybrid, kem, key_wrap, mlkem::math::poly::Poly};
+use sha3::{Digest, Sha3_256, Sha3_512};
+use shake::Shake256;
+use shake::digest::{ExtendableOutput, Update, XofReader};
+
+type Needle = (&'static str, [u8; 16]);
+
+static NEEDLES: OnceLock<Vec<Needle>> = OnceLock::new();
+/// One bit for each needle found in a freed block.
+static FOUND: AtomicUsize = AtomicUsize::new(0);
+
+struct SearchOnFree;
+
+// SAFETY: forwards to `System`, and reads each block only while it is still allocated.
+// The default `realloc` calls `dealloc`, so blocks that move are searched too.
+unsafe impl GlobalAlloc for SearchOnFree {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // Zeroed, so that the search never reads uninitialized memory.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        if let Some(needles) = NEEDLES.get() {
+            let bytes = unsafe { std::slice::from_raw_parts(block, layout.size()) };
+            for window in bytes.windows(16) {
+                for (bit, (_, needle)) in needles.iter().enumerate() {
+                    if window == needle {
+                        FOUND.fetch_or(1 << bit, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+        unsafe { System.dealloc(block, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: SearchOnFree = SearchOnFree;
+
+fn found() -> Vec<&'static str> {
+    let bits = FOUND.swap(0, Ordering::Relaxed);
+    let needles = NEEDLES.get().unwrap().iter().enumerate();
+    needles
+        .filter(|(bit, _)| bits >> bit & 1 == 1)
+        .map(|(_, (name, _))| *name)
+        .collect()
+}
+
+fn first_16(bytes: &[u8]) -> [u8; 16] {
+    bytes[..16].try_into().unwrap()
+}
+
+/// First 8 coefficients as they are stored in memory.
+fn coefficients(values: impl Iterator<Item = u16>) -> [u8; 16] {
+    let bytes: Vec<u8> = values.take(8).flat_map(u16::to_ne_bytes).collect();
+    first_16(&bytes)
+}
+
+fn prf(seed: &[u8], nonce: u8) -> [u8; 128] {
+    let mut hasher = Shake256::default();
+    hasher.update(seed);
+    hasher.update(&[nonce]);
+    let mut out = [0; 128];
+    hasher.finalize_xof().read(&mut out);
+    out
+}
+
+/// SamplePolyCBD with eta = 2.
+fn noise(bytes: &[u8]) -> impl Iterator<Item = u16> {
+    let nibbles = bytes.iter().flat_map(|b| [b & 15, b >> 4]);
+    nibbles.map(|n| {
+        let (x, y) = ((n & 3).count_ones(), (n >> 2).count_ones());
+        ((3329 + x - y) % 3329) as u16
+    })
+}
+
+#[test]
+fn secrets_are_cleared_before_their_memory_is_freed() {
+    let level = SecurityLevel::MlKem768;
+    let k = 3;
+    let d: [u8; 32] = std::array::from_fn(|i| 101 + i as u8);
+    let z: [u8; 32] = std::array::from_fn(|i| 161 + i as u8);
+    let m: [u8; 32] = std::array::from_fn(|i| 211 + i as u8);
+    let password = b"a password longer than 16 bytes";
+
+    let keys = kem::generate_keypair_deterministic(&d, &z, level);
+    let (pk, sk) = (&keys.public_key, &keys.secret_key);
+    let capsule = {
+        let result = kem::encapsulate_deterministic(pk, &m, level).unwrap();
+        let sigma = Sha3_512::digest([&d[..], &[k]].concat());
+        let k_and_r = Sha3_512::digest([&m[..], &Sha3_256::digest(pk)].concat());
+        let r = &k_and_r[32..];
+        let s_hat = Poly::from_bytes(sk[..384].try_into().unwrap());
+        let mut altered = result.capsule.clone();
+        altered[0] ^= 1;
+        let rejected = kem::decapsulate(&altered, sk, level).unwrap();
+        let needles: Vec<Needle> = vec![
+            ("control", *b"not a real value"),
+            ("d", first_16(&d)),
+            ("z", first_16(&z)),
+            ("m", first_16(&m)),
+            ("sigma", first_16(&sigma[32..])),
+            ("PRF output in KeyGen", first_16(&prf(&sigma[32..], 0))),
+            ("s, encoded", first_16(sk)),
+            (
+                "s, polynomial",
+                coefficients(s_hat.coeffs().iter().map(|c| c.value())),
+            ),
+            ("shared secret", first_16(&k_and_r)),
+            ("r", first_16(r)),
+            ("PRF output in Encrypt", first_16(&prf(r, 0))),
+            ("e1", coefficients(noise(&prf(r, k)))),
+            ("rejection secret", first_16(&rejected)),
+        ];
+        assert!(NEEDLES.set(needles).is_ok());
+        result.capsule
+    };
+
+    drop(NEEDLES.get().unwrap()[0].1.to_vec());
+    assert_eq!(found(), ["control"], "the search must detect a dirty block");
+
+    drop(kem::generate_keypair_deterministic(&d, &z, level));
+    assert_eq!(found(), [""; 0], "KeyGen");
+
+    drop(kem::encapsulate_deterministic(pk, &m, level).unwrap());
+    assert_eq!(found(), [""; 0], "Encaps");
+
+    drop(kem::decapsulate(&capsule, sk, level).unwrap());
+    assert_eq!(found(), [""; 0], "Decaps");
+
+    let mut altered = capsule.clone();
+    altered[0] ^= 1;
+    drop(kem::decapsulate(&altered, sk, level).unwrap());
+    assert_eq!(found(), [""; 0], "implicit rejection");
+
+    let package = [&capsule[..], &[0; 28]].concat();
+    assert!(hybrid::decrypt(&package, sk, level).is_err());
+    assert_eq!(found(), [""; 0], "decrypt with a wrong tag");
+
+    let blob = key_wrap::wrap_secret_key(sk, password, level).unwrap();
+    drop(key_wrap::unwrap_secret_key(&blob, password).unwrap());
+    assert_eq!(found(), [""; 0], "key wrap");
+
+    let mut damaged = sk.to_vec();
+    let hash_start = damaged.len() - 64;
+    damaged[hash_start] ^= 1;
+    let blob = key_wrap::wrap_secret_key(&damaged, password, level).unwrap();
+    damaged.fill(0);
+    drop(std::hint::black_box(damaged));
+    assert!(key_wrap::unwrap_secret_key(&blob, password).is_err());
+    assert_eq!(found(), [""; 0], "unwrap of a damaged key");
+
+    drop(keys);
+    assert_eq!(found(), [""; 0], "KeyPair");
+}

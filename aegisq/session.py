@@ -130,8 +130,9 @@ class EphemeralSession:
 
         Este metodo es seguro llamarlo multiples veces.
 
-        Nota: no garantiza el borrado de la clave secreta en memoria. Ni el
-        par de claves nativo ni las copias en ``bytes`` se zeroizan.
+        Nota: no garantiza el borrado de la clave secreta en memoria. El par de
+        claves nativo se limpia cuando Python lo destruye, pero las copias en
+        ``bytes`` no se pueden limpiar.
         """
         if self._closed:
             return

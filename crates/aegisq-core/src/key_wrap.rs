@@ -22,7 +22,7 @@
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use alloc::vec::Vec;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::error::AegisQError;
 use crate::kdf::hkdf_sha3_256;
@@ -108,7 +108,7 @@ fn wrap_secret_key_with(
     }
 
     // 2. Derivar la clave de cifrado via HKDF-SHA3-256 (32 bytes para AES-256)
-    let mut wrap_key = Zeroizing::new(hkdf_sha3_256(password, &rng_salt, HKDF_INFO));
+    let wrap_key = hkdf_sha3_256(password, &rng_salt, HKDF_INFO);
 
     // 3. AES-256-GCM encrypt
     let cipher = Aes256Gcm::new_from_slice(&*wrap_key)
@@ -129,9 +129,6 @@ fn wrap_secret_key_with(
     blob.extend_from_slice(&rng_salt);
     blob.extend_from_slice(&rng_nonce);
     blob.extend_from_slice(&ct_with_tag);
-
-    // 5. Zeroizar la clave derivada explicitamente (Zeroizing tambien lo haria en drop)
-    wrap_key.zeroize();
 
     Ok(blob)
 }
@@ -192,7 +189,7 @@ pub fn unwrap_secret_key(
     let ct_with_tag = &blob[HEADER_SIZE + SALT_SIZE + NONCE_SIZE..];
 
     // 7. Derivar la clave de descifrado
-    let mut wrap_key = Zeroizing::new(hkdf_sha3_256(password, &salt, HKDF_INFO));
+    let wrap_key = hkdf_sha3_256(password, &salt, HKDF_INFO);
 
     // 8. AES-256-GCM decrypt — CRITICO: tag failure -> DecryptionFailed (no KeySerializationError)
     let cipher = Aes256Gcm::new_from_slice(&*wrap_key)
@@ -215,7 +212,6 @@ pub fn unwrap_secret_key(
     // El blob es autentico: si falla, la llave ya estaba danada al guardarla.
     validate_secret_key(&plaintext, level)?;
 
-    wrap_key.zeroize();
     Ok((plaintext, level))
 }
 

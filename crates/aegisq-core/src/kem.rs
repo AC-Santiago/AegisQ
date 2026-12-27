@@ -12,6 +12,7 @@ use crate::mlkem::params::Q;
 use crate::mlkem::sampling::hash_h;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 /// Nivel de seguridad ML-KEM segun FIPS 203.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,7 +70,7 @@ pub struct KeyPair {
     /// Clave publica (encryption key).
     pub public_key: alloc::vec::Vec<u8>,
     /// Clave secreta (decapsulation key).
-    pub secret_key: alloc::vec::Vec<u8>,
+    pub secret_key: Zeroizing<alloc::vec::Vec<u8>>,
     /// Nivel de seguridad con el que se genero.
     pub level: SecurityLevel,
 }
@@ -79,7 +80,7 @@ pub struct EncapsulationResult {
     /// Capsula (ciphertext KEM) para enviar al receptor.
     pub capsule: alloc::vec::Vec<u8>,
     /// Shared secret de 32 bytes.
-    pub shared_secret: alloc::vec::Vec<u8>,
+    pub shared_secret: Zeroizing<alloc::vec::Vec<u8>>,
 }
 
 /// Resultado de una encapsulacion determinista (para KAT vector validation).
@@ -87,7 +88,7 @@ pub struct DeterministicEncapsulationResult {
     /// Capsula (ciphertext KEM) para enviar al receptor.
     pub capsule: alloc::vec::Vec<u8>,
     /// Shared secret de 32 bytes.
-    pub shared_secret: alloc::vec::Vec<u8>,
+    pub shared_secret: Zeroizing<alloc::vec::Vec<u8>>,
     /// Mensaje `m` usado (32 bytes) — útil para debugging.
     pub m: [u8; 32],
 }
@@ -157,7 +158,7 @@ pub fn decapsulate(
     capsule: &[u8],
     secret_key: &[u8],
     level: SecurityLevel,
-) -> Result<alloc::vec::Vec<u8>, AegisQError> {
+) -> Result<Zeroizing<alloc::vec::Vec<u8>>, AegisQError> {
     ml_kem_decaps(capsule, secret_key, level)
 }
 
