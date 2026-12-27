@@ -197,6 +197,9 @@ pub fn passwd(args: &Args) -> Res<String> {
     let Some(path) = &args.key else {
         return fail(2, "passwd needs -k KEY.key");
     };
+    // Through a link, the key itself changes, and not the link.
+    let dest = fs::canonicalize(path).map_err(at(path))?;
+    check_free(&dest, true)?;
     let key = open_key(path, args.password_file.as_deref())?;
     let (password, show) = password::new(
         args.new_password_file.as_deref(),
@@ -211,15 +214,17 @@ pub fn passwd(args: &Args) -> Res<String> {
     if again.public_key().fingerprint() != fingerprint {
         return fail(1, "the new file does not open. Nothing was changed");
     }
-    // Through a link, the key itself changes, and not the link.
-    let dest = fs::canonicalize(path).map_err(at(path))?;
     let mut output = Output::create(dest, true, true)?;
     output.keep_owner()?;
     output.write(pem.as_bytes())?;
-    if let Some(password) = show {
-        password::show(&password, path)?;
-    }
-    output.publish()?;
+    // Someone who has already seen the new password has to know that it is of no use.
+    show.map_or(Ok(()), |password| password::show(&password, path))
+        .and_then(|()| output.publish())
+        .map_err(|Failure(code, text)| {
+            let text =
+                format!("{text}. Nothing was changed: keep the old password, not the new one");
+            Failure(code, text)
+        })?;
 
     let level = number(key.level());
     Ok(if args.json {
@@ -283,7 +288,8 @@ fn inspect_key(file: &Path) -> Res<Option<(String, String)>> {
 fn is_format_1(text: &str) -> bool {
     const BEGIN: &str = "-----BEGIN ENCRYPTED ML-KEM PRIVATE KEY-----";
     let body = text.split_once(BEGIN).map_or("", |(_, body)| body);
-    body.trim_start().starts_with("QVFQSwE")
+    let body = body.chars().filter(|c| !c.is_whitespace());
+    body.take(7).eq("QVFQSwE".chars())
 }
 
 fn inspect_stream(file: &Path) -> Res<(String, String)> {

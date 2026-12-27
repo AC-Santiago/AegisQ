@@ -169,7 +169,7 @@ fn main() -> ExitCode {
         let mut out = io::stdout();
         out.write_all(text.as_bytes())
             .and_then(|()| out.flush())
-            .map_err(|e| Failure(1, format!("cannot write the result: {e}")))
+            .map_err(|e| Failure(1, format!("done, but the result cannot be written: {e}")))
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,

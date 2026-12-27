@@ -161,7 +161,7 @@ The other way round it does not work: **the command 0.1 and AegisQ 1.8 or earlie
 | `--force` | Replaces files that already exist |
 | `--json` | Writes the result as a JSON object |
 
-Without `--force`, the command never replaces a file.
+Without `--force`, the command never replaces a file, except `passwd`, which changes the key you give it.
 
 :::danger[Take care with `keygen --force`]
 It replaces the previous secret key. What was encrypted for that key can no longer be opened.
@@ -233,7 +233,7 @@ There are two exceptions. The command does not read public keys saved as JSON, w
 - **It does not prove who sent a file.** Anyone with your public key can encrypt for you.
 - **It does not hide the name or the size of the file.** `inspect` shows the exact size without the key.
 - **The fingerprint does not prove whose key it is.** It tells your own keys apart.
-- **If you interrupt a decryption,** for example with Ctrl-C, a file called `.aegisq-incomplete-…` can remain with part of the decrypted data. Delete it.
+- **If you interrupt a decryption,** for example with Ctrl-C, a file called `.aegisq-incomplete-…` can remain with part of the decrypted data. Delete it. With `passwd` one can remain too, but encrypted.
 - **Permissions depend on the system.** On Linux and macOS, only your account can read the secret key and the decrypted files. On Windows they get the permissions of the folder. On drives such as FAT or exFAT, it depends on how they are mounted.
 - **It does not delete the original file,** and it does not guarantee that secrets disappear completely from memory.
 

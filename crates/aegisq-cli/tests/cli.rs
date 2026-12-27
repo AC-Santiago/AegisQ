@@ -319,6 +319,11 @@ fn passwd_changes_the_password_and_updates_an_old_key() {
             .contains("update it with passwd")
     );
 
+    // Whitespace inside the Base64 is valid.
+    folder.write("split.key", OLD_KEY.replacen("QVFQ", "QVFQ\n", 1));
+    let split = folder.ok(&["inspect", "--json", "split.key"]);
+    assert!(split.contains("\"format\":1"), "{split}");
+
     let change = |old, new| {
         folder.ok(&[
             "passwd",
@@ -712,6 +717,7 @@ mod unix {
         for script in [
             r#""$0" inspect ana.pub >&-"#,
             r#""$0" inspect missing 2>&-"#,
+            r#""$0" passwd -k ana.key --password-file pw --new-password-file pw >&-"#,
         ] {
             let output = Command::new("sh")
                 .args(["-c", script, BIN])

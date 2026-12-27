@@ -161,7 +161,7 @@ Al revés no funciona: **el comando 0.1 y AegisQ 1.8 o anterior no abren las cla
 | `--force` | Reemplaza archivos que ya existen |
 | `--json` | Escribe el resultado como un objeto JSON |
 
-Sin `--force`, el comando nunca reemplaza un archivo.
+Sin `--force`, el comando nunca reemplaza un archivo, salvo `passwd`, que cambia la clave que usted le indique.
 
 :::danger[Cuidado con `keygen --force`]
 Reemplaza la clave secreta anterior. Lo que se cifró para ella ya no se podrá abrir.
@@ -233,7 +233,7 @@ Hay dos excepciones. El comando no lee las claves públicas guardadas en JSON, q
 - **No prueba quién envió un archivo.** Cualquiera que tenga su clave pública puede cifrar para usted.
 - **No oculta el nombre ni el tamaño del archivo.** `inspect` muestra el tamaño exacto sin necesitar la clave.
 - **La huella (*fingerprint*) no prueba de quién es una clave.** Sirve para distinguir las suyas.
-- **Si interrumpe un descifrado,** por ejemplo con Ctrl-C, puede quedar un archivo `.aegisq-incomplete-…` con parte de los datos ya descifrados. Bórrelo.
+- **Si interrumpe un descifrado,** por ejemplo con Ctrl-C, puede quedar un archivo `.aegisq-incomplete-…` con parte de los datos ya descifrados. Bórrelo. Con `passwd` también puede quedar uno, pero cifrado.
 - **Los permisos dependen del sistema.** En Linux y macOS, solo su cuenta puede leer la clave secreta y los archivos descifrados. En Windows tienen los permisos de la carpeta. En unidades como FAT o exFAT depende de cómo estén montadas.
 - **No borra el archivo original,** ni garantiza que los secretos desaparezcan por completo de la memoria.
 
