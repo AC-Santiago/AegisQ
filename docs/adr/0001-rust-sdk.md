@@ -1,6 +1,6 @@
 # ADR 0001 · SDK de Rust
 
-- **Estado:** propuesto. El esqueleto está implementado; publicar, nombre y versión los decide Santiago.
+- **Estado:** aceptado el 27 dic 2026. Santiago aprobó el SDK, el nombre `aegisq` y no publicarlo hasta quitar las divisiones por q y tener una revisión independiente, empezando por una candidata. La versión compartida la fijó el PM.
 - **Fecha:** 2026-12-27. Base: `c515551` (1.7.0-rc1).
 
 ## Contexto
@@ -52,6 +52,7 @@ Encapsulado KEM directo, exportar la clave secreta sin cifrar, JSON, tamaño de 
 
 - **Contraseñas.** La clave que protege el archivo sale de HKDF, que no frena los intentos por fuerza bruta. La documentación pide una contraseña larga y aleatoria. Arreglarlo exige otro formato y una dependencia como Argon2.
 - **Limpieza de memoria.** Las claves expandidas de AES no se borran: `aes-gcm` 0.11.0 no propaga la feature `zeroize` a `aes`, y 0.11.1 sí. Tampoco se borran todos los intermedios de ML-KEM (`dk_pke`, `m'`, `z`, semillas y polinomios).
+- **Clave privada dañada.** No se comprueba H(ek) al cargar la clave (FIPS 203 §7.3). Hoy una clave dañada se nota solo al descifrar, como `DecryptionFailed` (`DecryptionError` en Python).
 - **Canales laterales.** Sigue pendiente quitar la división por q en `compress` y `FieldElement::new`. Recomiendo no publicar antes.
 - **Dependencias.** Quien instale el crate no usa nuestro `Cargo.lock` y recibe las versiones compatibles más recientes. Hace falta un job de CI que las pruebe.
 - **`thiserror`** no se usa en el core y se puede retirar.

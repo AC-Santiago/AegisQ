@@ -78,10 +78,8 @@ Unlike ML-KEM's silent rejection, a failed AES-GCM auth tag **always** raises `D
 
 ## Rust Internal API
 
-Internal API, available only with the `hazmat` feature of `aegisq-core`. It has no compatibility promise.
-
 ```rust
-use aegisq_core::{SecurityLevel, hazmat::hybrid};
+use aegisq_core::{hybrid, kem::SecurityLevel};
 
 // Hybrid encrypt: ML-KEM encaps + AES-256-GCM
 let encrypted_package: Vec<u8> = hybrid::encrypt(
