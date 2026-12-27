@@ -98,7 +98,6 @@ fn decode_message(m: &[u8; 32]) -> Poly {
 }
 
 /// m = ByteEncode₁(Compress₁(w)), FIPS 203 Algorithm 14.
-#[allow(dead_code)]
 pub(crate) fn encode_message(p: &Poly) -> Zeroizing<[u8; 32]> {
     use crate::mlkem::math::compress::compress;
     let mut m = Zeroizing::new([0u8; 32]);
