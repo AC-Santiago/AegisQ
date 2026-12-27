@@ -111,4 +111,4 @@ una validación ACVP oficial ni una certificación FIPS 140 de AegisQ.
 No se presenta aquí evidencia de una auditoría independiente de la implementación
 completa. Se recomienda realizarla antes del uso en sistemas de alto riesgo.
 Los mecanismos y límites se detallan en el
-[modelo de seguridad](website/src/content/docs/es/internals/security-model.md).
+[modelo de seguridad](docs/site/es/internals/security-model.md).

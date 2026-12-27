@@ -7,15 +7,13 @@ arquitectura, seguridad y entrega; no es un registro de fases completadas.
 
 - [README.md](README.md): entrada al proyecto y ejemplos básicos.
 - [Documentación pública](https://docs.aegisq.dev/): guías y referencia bilingües.
-  Su fuente canónica es [website/src/content/docs/](website/src/content/docs/).
+  El texto está en [docs/site/](docs/site/); la web que lo publica, en AegisQ-Web.
 - [CHANGELOG.md](CHANGELOG.md): historial de releases; no duplicarlo en las guías.
 - [SECURITY.md](SECURITY.md): reporte privado y compromisos de soporte.
 - `pyproject.toml` y los manifiestos de ambos crates: versión del checkout.
   PyPI identifica las versiones publicadas; no inferirlas desde una rama.
 - `Cargo.toml`, manifiestos de crates y lockfiles: dependencias y configuración
   vigentes. No copiar inventarios antiguos como valores canónicos.
-- [website/README.md](website/README.md): desarrollo, verificaciones y publicación.
-- [PRODUCT.md](PRODUCT.md) y [DESIGN.md](DESIGN.md): contrato de producto y diseño.
 
 AegisQ declara estado Beta. La implementación de algoritmos estandarizados y
 los tests no equivalen a certificación FIPS, validación ACVP oficial o auditoría
@@ -60,9 +58,9 @@ ejecutarlos también en su carpeta, y actualizar su lockfile al cambiar la versi
 - No exponer tipos internos de `mlkem/math/` como API pública del crate.
 - `hybrid.rs` vive al mismo nivel que `kem.rs`, no dentro de `mlkem/`.
 
-Las guías de [arquitectura](website/src/content/docs/internals/architecture.md),
-[híbrido](website/src/content/docs/internals/hybrid-kem-dem.md) y
-[streaming](website/src/content/docs/api-reference/streaming.md) describen los formatos.
+Las guías de [arquitectura](docs/site/internals/architecture.md),
+[híbrido](docs/site/internals/hybrid-kem-dem.md) y
+[streaming](docs/site/api-reference/streaming.md) describen los formatos.
 
 ## 4. Parámetros y formatos inmutables
 
@@ -121,7 +119,7 @@ No exponer el secreto compartido de 32 bytes en el flujo público `AegisCipher`.
 `EphemeralSession.close()` limita el ciclo de vida del objeto, pero no garantiza
 borrado completo ni forward secrecy de un protocolo. Autenticación de identidad,
 gestión de claves y protección contra replay requieren controles de la aplicación.
-Consultar el [modelo de seguridad](website/src/content/docs/internals/security-model.md).
+Consultar el [modelo de seguridad](docs/site/internals/security-model.md).
 
 ## 6. Convenciones del bridge y la API
 
@@ -170,32 +168,22 @@ presentar el cambio. Los tests unitarios Rust viven en los módulos; los tests
 Python y corpus NIST están en `tests/python/`. No retirar fixtures como si fueran
 documentación histórica. Una afirmación de tests pasando exige una ejecución real.
 
-Para la web, seguir `website/README.md`: Astro check, build, contratos y pruebas
-de hosting. La CI web valida; no publica automáticamente.
+## 8. Documentación
 
-## 8. Documentación y diseño
-
-- Mantener fuentes canónicas EN/ES en `website/src/content/docs/` y su carpeta `es/`.
+- El texto de docs.aegisq.dev vive en `docs/site/`: inglés, español en `es/` y, en
+  `_next/`, las páginas que solo valen para la versión en desarrollo.
+- AegisQ-Web, privado, importa esa carpeta de un commit fijado y comprueba enlaces,
+  anclas y ejemplos. Un cambio aquí no se publica hasta actualizar allí ese commit.
+- No renombrar páginas ni títulos sin revisar las direcciones ya publicadas.
 - Actualizar ambas versiones cuando cambia un contrato o ejemplo público.
 - Evitar duplicar referencias completas de API, fases terminadas o tablas de
   versiones del checkout en guías de mantenimiento. El historial va en el changelog.
-- Preservar rutas públicas, búsqueda Pagefind y controles nativos Starlight.
-- Conservar licencias y atribuciones de fuentes; los reportes locales de QA no
-  se sirven ni se versionan como contenido público.
-- Distinguir objetivos de accesibilidad de evidencia verificada. No inventar
-  certificaciones o auditorías para respaldar el diseño.
 
 ## 9. Hosting
 
-`aegisq.dev` aloja la portada y `docs.aegisq.dev` la documentación, mediante dos
-Workers Static Assets con Custom Domains. Cloudflare administra DNS y TLS;
-la VPS no es un origin. No agregar SSR, bindings o servicios de pago al hosting.
-
-La publicación es manual y requiere aprobación independiente: contenido revisado
-en `main`, cuenta/zona correctas, Workers Free y ausencia de conflictos DNS/domains.
-Credenciales fuera de Git; nunca solicitarlas por chat. Publicar docs primero,
-verificar y luego home. Detenerse ante un fallo parcial; consultar el runbook.
-Un merge documental no requiere tags de PyPI ni autoriza un despliegue.
+`aegisq.dev` y `docs.aegisq.dev` se construyen y publican desde AegisQ-Web, a mano y
+con aprobación independiente. Un merge documental aquí no requiere tags de PyPI ni
+autoriza un despliegue. Credenciales fuera de Git; nunca solicitarlas por chat.
 
 ## 10. Cambios que requieren aprobación
 
@@ -266,11 +254,10 @@ tags/publicaciones como efecto secundario de cambios de documentación.
 
 ### 12.6 Mantenimiento de dependencias
 
-`.github/dependabot.yml` cubre Cargo, GitHub Actions, herramientas Python con
-`uv` y la web con pnpm mediante el ecosistema `npm`. Las actualizaciones de
-versión apuntan a `develop`; los cambios de configuración deben llegar también
-a `main`, porque GitHub lee el archivo desde la rama predeterminada. No asumir
-que un merge a `develop` ya activó la configuración.
+`.github/dependabot.yml` cubre Cargo, GitHub Actions y herramientas Python con
+`uv`. Las actualizaciones de versión apuntan a `develop`; los cambios de
+configuración deben llegar también a `main`, porque GitHub lee el archivo desde la
+rama predeterminada. No asumir que un merge a `develop` ya activó la configuración.
 
 1. Clasificar el PR: actualización normal, migración incompatible o corrección
    de vulnerabilidad. Comprobar si el cambio ya está en los manifiestos y
@@ -280,8 +267,7 @@ que un merge a `develop` ya activó la configuración.
    la revisión: criptografía, RNG y bridge requieren revisión manual incluso
    en parches; un incremento menor en una dependencia `0.x` puede ser incompatible.
 3. Validar el cambio contra la base actual con lockfiles respetados: Rust con
-   `--locked`, Python con `uv sync --locked --dev` y web con el comando de
-   instalación `--frozen-lockfile` de `website/README.md`. Ejecutar los checks
+   `--locked` y Python con `uv sync --locked --dev`. Ejecutar los checks
    pertinentes de la sección 7, auditorías y regresiones; si cambia Criterion,
    compilar y ejecutar los benchmarks en modo de prueba. Si cambia una Action,
    revisar todos los workflows afectados, no solo el resultado de CI histórico.
@@ -290,8 +276,7 @@ que un merge a `develop` ya activó la configuración.
    de cerrar el del bot. No aplicar un ignore permanente para limpiar la cola.
 5. Exigir CI actual y aprobación antes del squash merge. No habilitar automerge
    general para criptografía. Llevar las actualizaciones del paquete a producción
-   mediante el flujo RC/release de la sección 12.5; la web mantiene aprobación
-   de despliegue independiente.
+   mediante el flujo RC/release de la sección 12.5.
 
 Las alertas y actualizaciones de seguridad se habilitan en los ajustes de GitHub,
 no por añadir `dependabot.yml`. Los PR de seguridad siempre apuntan a la rama

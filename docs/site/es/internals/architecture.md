@@ -118,7 +118,7 @@ También tiene un coste: pasar datos entre Rust y Python crea copias. Y separar 
 - `crates/aegisq-cli/`: `aegisq`, un comando para cifrar archivos desde la terminal. Es una aplicación de Rust que solo usa la API pública, con versión propia.
 - `aegisq/`: el paquete de Python.
 - `tests/python/`: las pruebas de Python y los vectores del NIST.
-- `website/src/content/docs/`: el texto de esta documentación, en inglés y español. La web que lo publica es un proyecto aparte.
+- `docs/site/`: el texto de esta documentación, en inglés y español. La web que lo publica es un proyecto aparte.
 - `docs/`: decisiones de diseño y la guía para publicar el crate.
 - `.github/`: las comprobaciones automáticas y el proceso de publicación.
 
