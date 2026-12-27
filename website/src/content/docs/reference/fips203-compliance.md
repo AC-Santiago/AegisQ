@@ -40,8 +40,7 @@ Versions are current manifest requirements, not exact lockfile resolutions or an
 | `subtle` | 2.6 | Constant-time comparisons | ✅ |
 | `getrandom` | 0.4 | OS-level randomness for nonces and keygen | ✅ |
 | `base64` | 0.23 | PEM body encoding | ✅ |
-| `thiserror` | 2.0 | Error type definitions | ✅ |
-| `pyo3` | 0.29 | Rust-Python FFI bindings (`abi3-py311`) | — |
+| `pyo3` | 0.30 | Rust-Python FFI bindings (`abi3-py311`) | — |
 | `criterion` (dev) | 0.5 | Benchmarks for NTT and KEM operations | — |
 
 All cryptographic crates are `no_std` compatible. `pyo3` and `criterion` are excluded — they are used only at the FFI and dev-dependency layers respectively.

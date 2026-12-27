@@ -112,7 +112,7 @@ Encrypts plaintext using the recipient's public key. Internally performs ML-KEM 
 **Returns:** `bytes` — The encrypted transit package: `[Capsule | Nonce (12 B) | Auth Tag (16 B) | Ciphertext]`
 
 **Raises:**
-- `InvalidParameterError` — If the public key size doesn't match the security level
+- `InvalidParameterError` — If the public key size doesn't match the security level, or a coefficient is out of range (FIPS 203 §7.2)
 - `RngError` — If the OS CSPRNG is unavailable
 
 ### `decrypt(encrypted_package, secret_key)`
@@ -128,7 +128,7 @@ Decrypts an encrypted transit package using the recipient's secret key. Internal
 
 **Raises:**
 - `DecryptionError` — If the AES-GCM auth tag verification fails (tampered payload or wrong key)
-- `InvalidParameterError` — If the package or key sizes are incorrect
+- `InvalidParameterError` — If the package or key sizes are incorrect, or the secret key is [damaged](/api-reference/key-serialization/#load_secret_key)
 
 ## KeyPair
 

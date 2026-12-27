@@ -9,7 +9,7 @@ sidebar:
 
 [`AegisCipher`](/api-reference/aegiscipher/) implements the Python **context manager protocol** (`__enter__` / `__exit__`). On exit, mutable buffers registered with its private hook are **overwritten with zeros in place**, the list is cleared, and the cipher is marked inactive.
 
-The current public methods do not register buffers with this hook. One-shot shared-secret cleanup is performed explicitly in Rust, independently of `with`; it is not implemented with a `Zeroizing` wrapper in `hybrid.rs`. Streaming generators retain native state while iterating.
+The current public methods do not register buffers with this hook. The Rust core clears its secrets when it releases them, independently of `with`. Streaming generators retain native state while iterating.
 
 :::caution[Not a secret-erasure boundary]
 Leaving the block does not erase a generated `KeyPair`, caller-owned `secret_key` bytes, plaintext, or a suspended streaming generator. It does not close the cipher or prevent later calls. See [Security Model](/internals/security-model/) for cleanup limitations.

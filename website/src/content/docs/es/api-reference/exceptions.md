@@ -11,7 +11,7 @@ AegisQ define una jerarquía de excepciones que se mapean a modos de falla cript
 AegisQError(Exception)                                Excepción base
 ├── DecapsulationError(AegisQError)                   Tipo exportado para errores estructurales de desencapsulación
 ├── DecryptionError(AegisQError)                      Falló el auth tag de AES-GCM (manipulado o clave incorrecta)
-├── InvalidParameterError(AegisQError)                Tamaños de parámetros incorrectos
+├── InvalidParameterError(AegisQError)                Tamaños incorrectos, clave pública inválida o secreta dañada
 ├── KeySerializationError(AegisQError)                PEM / JSON / magic / version malformados
 ├── RngError(AegisQError)                             CSPRNG del OS no disponible
 └── SessionExpiredError(AegisQError)                  Uso de una EphemeralSession cerrada
@@ -36,7 +36,7 @@ Se lanza cuando falla la verificación del authentication tag de AES-GCM. Esto s
 
 ### `InvalidParameterError`
 
-Se lanza cuando los tamaños de los parámetros no coinciden con los valores esperados para el nivel de seguridad (por ejemplo, proporcionar una clave pública de 768 bytes cuando ML-KEM-1024 espera 1568 bytes). Hereda de `AegisQError`, **no** de `ValueError`. Capture esta excepción explícitamente o capture `AegisQError`.
+Se lanza cuando los tamaños de los parámetros no coinciden con los valores esperados para el nivel de seguridad (por ejemplo, proporcionar una clave pública de 768 bytes cuando ML-KEM-1024 espera 1568 bytes). Desde 1.7, también cuando una clave pública del tamaño correcto tiene un coeficiente igual o mayor que q = 3329 (FIPS 203 §7.2), o una clave secreta está [dañada](/es/api-reference/key-serialization/#load_secret_key) en su parte pública o en el hash de esta (§7.3). Hereda de `AegisQError`, **no** de `ValueError`. Capture esta excepción explícitamente o capture `AegisQError`.
 
 ### `KeySerializationError`
 
@@ -74,8 +74,8 @@ except DecryptionError:
     # Falló el auth tag de AES-GCM: payload manipulado o clave incorrecta
     print("Falló el descifrado: el chequeo de integridad de datos falló")
 except InvalidParameterError:
-    # Tamaño de clave/paquete incorrecto para este nivel de seguridad
-    print("Parámetro inválido: verificá los tamaños de clave y paquete")
+    # Tamaño de clave/paquete incorrecto para este nivel, o clave pública inválida
+    print("Parámetro inválido: verificá la clave pública y los tamaños")
 except AegisQError:
     # Catch-all para cualquier otro error de AegisQ
     print("Ocurrió un error criptográfico inesperado")
