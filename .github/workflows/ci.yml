@@ -10,7 +10,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # ── Job 1: Rust — format, lint, test, audit ────────────────────────
   test-rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -60,7 +59,6 @@ jobs:
       - name: Audit dependencies
         run: cargo audit
 
-  # ── Rust mínimo declarado ──────────────────────────────────────────
   msrv:
     name: Rust (MSRV)
     runs-on: ubuntu-latest
@@ -86,7 +84,6 @@ jobs:
       - name: Test with hazmat
         run: cargo test -p aegisq --features hazmat --locked
 
-  # ── Job 2: Python — build, test, lint ──────────────────────────────
   test-python:
     name: Python (${{ matrix.os }})
     needs: test-rust
@@ -142,7 +139,6 @@ jobs:
       - name: Check formatting with Ruff
         run: uv run ruff format --check aegisq/
 
-  # ── Job 3: cargo-deny — licencias, duplicados, fuentes, advisories ──────────
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
@@ -152,8 +148,7 @@ jobs:
           - advisories
           - bans licenses sources
 
-    # Los advisories no deben bloquear el CI: un CVE publicado a las 3am
-    # no debe romper el pipeline de un desarrollador que no puede actuar.
+    # Un CVE recién publicado no debe bloquear a quien no puede actuar.
     # Los checks de bans/licenses/sources SÍ son bloqueantes.
     continue-on-error: ${{ matrix.checks == 'advisories' }}
 

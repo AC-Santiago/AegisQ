@@ -49,7 +49,6 @@ updates:
         update-types:
           - "patch"
 
-  # Python development tools; maturin remains a separate build-tool update.
   - package-ecosystem: "uv"
     directory: "/"
     target-branch: "develop"
@@ -73,7 +72,7 @@ updates:
           - "minor"
           - "patch"
 
-  # pnpm uses the npm ecosystem; major upgrades remain individual PRs.
+  # pnpm uses the npm ecosystem.
   - package-ecosystem: "npm"
     directory: "/website"
     target-branch: "develop"

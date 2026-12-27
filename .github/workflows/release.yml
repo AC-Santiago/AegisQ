@@ -1,21 +1,7 @@
 name: Release to PyPI
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Estrategia de ramas y tags:
-#
-#   develop → tag v*rc*  → TestPyPI   (release candidates, ej: v1.0.0rc1)
-#   main    → tag v*     → PyPI prod  (releases estables,  ej: v1.0.0)
-#
-# El tag debe ser la PUNTA de su rama. Toda versión pasa por validate y
-# verify-bundle con sus propios bytes; una final exige además que el RC más alto
-# publicado en TestPyPI tenga el mismo contenido salvo la versión.
+# Una final exige que el RC más alto de TestPyPI tenga el mismo contenido salvo la versión.
 # 1.5.x se publica con el workflow propio de maintenance/1.5.x.
-#
-# En pull_request solo se compila y valida: publicar exige un tag.
-#
-# Reintentos: cada artefacto se sube con overwrite. Repetir todo sustituye la
-# evidencia; repetir lo fallido reutiliza la de los jobs que ya pasaron.
-# ─────────────────────────────────────────────────────────────────────────────
 on:
   push:
     tags:
@@ -30,9 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  # ── Validar origen del tag ────────────────────────────────────────────────
-  # Expone rama, versión y herramientas, y guarda el verificador del commit
-  # etiquetado. Aquí nunca se ejecuta código de artefactos ni de dependencias.
+  # Aquí nunca se ejecuta código de artefactos ni de dependencias.
   check-branch:
     name: Check tag origin branch
     runs-on: ubuntu-latest
@@ -85,7 +69,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # ── Build wheels: Linux (manylinux) ──────────────────────────────────────
   build-linux:
     name: Build • Linux (${{ matrix.target }})
     runs-on: ubuntu-latest
@@ -114,7 +97,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # ── Build wheels: Windows ─────────────────────────────────────────────────
   build-windows:
     name: Build • Windows (x86_64)
     runs-on: windows-latest
@@ -136,7 +118,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # ── Build wheels: macOS (Intel + Apple Silicon) ───────────────────────────
   build-macos:
     name: Build • macOS (${{ matrix.target }})
     runs-on: macos-latest
@@ -162,7 +143,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # ── Build source distribution (sdist) ────────────────────────────────────
   build-sdist:
     name: Build • sdist
     runs-on: ubuntu-latest
@@ -184,13 +164,9 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Gate for every release and rehearsal. No environment, secrets, or OIDC here.
-  # Native labels must exist for this repository; no emulation fallback.
-  # Evidence authenticity relies on trusted tagged code/actions, hosted runners,
-  # and download-artifact's authenticated current-run scope (no cross-run token).
-  # This is not independent build/host attestation. Failed-job reruns reuse
-  # successful validations from earlier attempts of this same run. Bytes and
-  # manifest share one artifact, so overwriting always replaces them together.
+  # No environment, secrets, or OIDC here. The evidence relies on trusted tagged code, hosted
+  # runners and same-run artifacts; it is not independent attestation. Bytes and manifest share
+  # one artifact, so a rerun replaces them together.
   validate:
     name: Validate • ${{ matrix.target }}
     needs: [check-branch, build-linux, build-windows, build-macos, build-sdist]
@@ -273,8 +249,7 @@ jobs:
           fi
           printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release/release-notes.md"
 
-      # Re-upload only the original bytes plus successful validation evidence.
-      # The sdist-built diagnostic wheel stays in system scratch, never here.
+      # Only the original bytes and their evidence: the diagnostic wheel built from the sdist stays out.
       - uses: actions/upload-artifact@v7
         with:
           name: validated-${{ matrix.target }}
@@ -282,8 +257,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Unprivileged rehearsal of the exact steps that publish jobs repeat (YAML
-  # aliases), plus the comparison of a final release with its published RC.
+  # Unprivileged rehearsal of the exact steps that the publish jobs repeat (YAML aliases).
   verify-bundle:
     name: Verify complete bundle
     runs-on: ubuntu-latest
@@ -333,7 +307,6 @@ jobs:
           python "$RUNNER_TEMP/verifier/verify-release-artifacts.py" verify-rc \
             --dist "$GITHUB_WORKSPACE/release/dist" --version "$RELEASE_VERSION"
 
-  # ── Publish to TestPyPI (tags v*rc* en la punta de develop) ──────────────
   publish-testpypi:
     name: Publish to TestPyPI
     runs-on: ubuntu-latest
@@ -358,11 +331,9 @@ jobs:
         with:
           repository-url: https://test.pypi.org/legacy/
           packages-dir: release/dist/
-          # Autenticación via OIDC Trusted Publisher (sin usuario/contraseña).
-          # Configurar en: https://test.pypi.org/manage/account/publishing/
-          # Environment name: testpypi | Workflow: release.yml
+          # Trusted Publisher en https://test.pypi.org/manage/account/publishing/:
+          # environment testpypi, workflow release.yml.
 
-  # ── Publish to PyPI prod (tags v* sin rc en la punta de main) ────────────
   publish:
     name: Publish to PyPI
     runs-on: ubuntu-latest
@@ -386,11 +357,9 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:
           packages-dir: release/dist/
-        # Autenticación via OIDC Trusted Publisher (sin usuario/contraseña).
-        # Configurar en: https://pypi.org/manage/account/publishing/
-        # Environment name: pypi | Workflow: release.yml
+        # Trusted Publisher en https://pypi.org/manage/account/publishing/:
+        # environment pypi, workflow release.yml.
 
-  # ── Crear GitHub Release con notas del CHANGELOG ─────────────────────────
   github-release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
