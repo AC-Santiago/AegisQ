@@ -22,13 +22,14 @@ cifrado.
   los paquetes de 1.5.0. Se recomienda actualizar.
 
 ### Fixed
-- **Pérdida de datos al cifrar en streaming** — `encrypt_stream` cifraba un
-  bloque vacío como si fuera el final del stream. Al descifrar se perdía, sin
-  ningún error, todo lo que venía después. Ahora los bloques vacíos se omiten.
-  Afecta a 1.5.0 y solo a iterables que producen bloques vacíos. El patrón
-  documentado, `iter(lambda: f.read(65536), b"")`, no los produce. Si cifraste
-  datos con otro tipo de iterable, comprueba que se descifran completos y, si
-  no, vuelve a cifrarlos desde el original.
+- **Datos truncados al cifrar en streaming** — `encrypt_stream` cifraba un bloque
+  vacío como si fuera el final del stream. `decrypt_stream` paraba ahí y omitía,
+  sin ningún error, todo lo que venía después. Ahora los bloques vacíos se
+  omiten al cifrar. Afecta a 1.5.0 y solo a iterables que producen bloques
+  vacíos. El patrón documentado, `iter(lambda: f.read(65536), b"")`, no los
+  produce. **No borres los archivos afectados:** los datos siguen cifrados en
+  ellos y se pueden recuperar con la clave secreta. Si conservas el original,
+  compara y vuelve a cifrar.
 - **Tipos de excepciones en Python** — El stub ya no declara
   `InvalidParameterError` como subclase de `ValueError`. En ejecución siempre
   ha heredado solo de `AegisQError`. El código tipado que lo capturaba con

@@ -106,6 +106,14 @@ class TestStreamRoundtrip:
         decrypted = b"".join(cipher.decrypt_stream(kp.secret_key, [encrypted]))
         assert decrypted == b"".join(chunks)
 
+    @pytest.mark.parametrize("chunk", ["", [], None, bytearray(), memoryview(b"")])
+    def test_empty_chunks_of_other_types_still_fail(self, chunk: object) -> None:
+        cipher = AegisCipher()
+        kp = cipher.generate_keypair()
+
+        with pytest.raises(TypeError):
+            list(cipher.encrypt_stream(kp.public_key, [chunk]))
+
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_roundtrip_large_plaintext(self, level: SecurityLevel) -> None:
         """Stream con plaintext > 64 KiB: cubre el counter en multiples chunks."""

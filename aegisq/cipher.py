@@ -278,7 +278,7 @@ class AegisCipher:
         for chunk in plaintext_chunks:
             # Un frame de longitud 0 es el EOF marker: cifrar un chunk vacio
             # cortaria el stream y se perderia el resto al descifrar.
-            if len(chunk) == 0:
+            if isinstance(chunk, bytes) and not chunk:
                 continue
             yield bytes(enc.encrypt_chunk(chunk))
 
