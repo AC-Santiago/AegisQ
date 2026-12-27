@@ -1,3 +1,4 @@
+import errno
 import os
 import stat
 from collections.abc import Iterator
@@ -74,21 +75,73 @@ def test_existing_file_is_private_before_the_key_is_written(
     assert "x" * 100 not in path.read_text()
 
 
+def _drive_that_rejects_permissions(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    def fchmod(*_: object) -> None:
+        raise OSError(code, os.strerror(code))
+
+    fstat = os.fstat
+
+    def fstat_0755(fd: int) -> os.stat_result:
+        info = fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return info
+        return os.stat_result((stat.S_IFREG | 0o755, *info[1:]))
+
+    monkeypatch.setattr(os, "fchmod", fchmod)
+    monkeypatch.setattr(os, "fstat", fstat_0755)
+
+
 @posix_only
-def test_previous_key_survives_if_permissions_cannot_be_corrected(
-    tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("exists", [True, False])
+@pytest.mark.parametrize("code", [errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP])
+def test_own_file_is_written_on_a_drive_without_permissions(
+    tmp_path: Path,
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+    code: int,
+    exists: bool,
 ) -> None:
     path = tmp_path / "private.key"
-    path.write_text("previous key")
-    path.chmod(0o644)
+    if exists:
+        path.write_text("x" * 100_000)
+    _drive_that_rejects_permissions(monkeypatch, code)
+    save_secret_key(keypair, path, password=PASSWORD)
+    assert _loads(path, keypair)
+    assert "x" * 100 not in path.read_text()
 
-    def deny(*_: object) -> None:
-        raise PermissionError
 
-    monkeypatch.setattr(os, "fchmod", deny)
-    with pytest.raises(PermissionError):
-        save_secret_key(keypair, path, password=PASSWORD)
-    assert path.read_text() == "previous key"
+@posix_only
+@pytest.mark.parametrize(
+    ("code", "own"),
+    [(errno.EPERM, False), (errno.EIO, True)],
+    ids=["other-owner", "io-error"],
+)
+@pytest.mark.parametrize("through_link", [True, False])
+def test_failed_correction_changes_nothing(
+    tmp_path: Path,
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+    code: int,
+    own: bool,
+    through_link: bool,
+) -> None:
+    old, new = tmp_path / "old.key", tmp_path / "new.key"
+    old.write_text("previous key")
+    paths = [old, new]
+    if through_link:
+        paths = [tmp_path / "old.link", tmp_path / "new.link"]
+        paths[0].symlink_to(old)
+        paths[1].symlink_to(new)
+    _drive_that_rejects_permissions(monkeypatch, code)
+    if not own:
+        other = os.geteuid() + 1
+        monkeypatch.setattr(os, "geteuid", lambda: other)
+    for path in paths:
+        with pytest.raises(OSError) as error:
+            save_secret_key(keypair, path, password=PASSWORD)
+        assert error.value.errno == code
+    assert old.read_text() == "previous key"
+    assert not new.exists()
 
 
 @posix_only

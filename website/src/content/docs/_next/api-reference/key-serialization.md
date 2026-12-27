@@ -123,7 +123,7 @@ The blob contains `magic || version || level_id || salt (16 B) || nonce (12 B) |
 If the file already exists, it is overwritten without warning.
 
 :::caution[File permissions]
-**Since 1.8**, on Linux and macOS only the owner can read and write the file (`0600`). A new file is created that way. If the file exists, its permissions are corrected before the key is written. A program that already had it open can still read it.
+**Since 1.8**, on Linux and macOS only the owner can read and write the file (`0600`). A new file is created that way. If the file exists, its permissions are corrected before the key is written. A program that already had it open can still read it. On drives without permissions, such as FAT or exFAT, the way the drive is mounted decides who can read the file.
 
 **Up to 1.7**, the permissions depend on the `umask`, and other users of the computer can usually read the file. It is still encrypted with your password. Correct the files that you already have, and any file that you save with those versions:
 

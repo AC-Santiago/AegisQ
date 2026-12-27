@@ -123,7 +123,7 @@ El blob contiene `magic || version || level_id || salt (16 B) || nonce (12 B) ||
 Si el archivo ya existe, se sobrescribe sin avisar.
 
 :::caution[Permisos del archivo]
-**Desde 1.8**, en Linux y macOS solo el dueño puede leer y escribir el archivo (`0600`). Un archivo nuevo se crea así. Si ya existe, se corrigen sus permisos antes de escribir la clave. Un programa que ya lo tuviera abierto puede seguir leyéndolo.
+**Desde 1.8**, en Linux y macOS solo el dueño puede leer y escribir el archivo (`0600`). Un archivo nuevo se crea así. Si ya existe, se corrigen sus permisos antes de escribir la clave. Un programa que ya lo tuviera abierto puede seguir leyéndolo. En unidades sin permisos, como FAT o exFAT, la forma en que está montada la unidad decide quién puede leer el archivo.
 
 **Hasta 1.7**, los permisos dependen del `umask`, y otros usuarios del equipo suelen poder leer el archivo. Sigue cifrado con tu contraseña. Corrige los archivos que ya tengas y los que guardes con esas versiones:
 
