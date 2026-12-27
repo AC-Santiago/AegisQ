@@ -29,8 +29,20 @@ pub fn ask(key: &Path) -> Res<Vec<u8>> {
     }
 }
 
-/// 30 symbols of 5 bits. HKDF does not slow down guesses, so 150 random bits have to.
-pub fn random() -> Res<String> {
+/// A new password: the one in `path`, or a random one that must also be shown.
+pub fn new(path: Option<&Path>, command: &str, option: &str) -> Res<(Vec<u8>, Option<String>)> {
+    if let Some(path) = path {
+        return Ok((from_file(path)?, None));
+    }
+    if !io::stderr().is_terminal() {
+        return fail(2, format!("without a terminal, {command} needs {option}"));
+    }
+    let password = random()?;
+    Ok((password.clone().into_bytes(), Some(password)))
+}
+
+/// 30 symbols of 5 bits: with 150 random bits, guessing is hopeless.
+fn random() -> Res<String> {
     const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
     let mut bytes = [0; 30];
     getrandom::fill(&mut bytes)
@@ -45,14 +57,10 @@ pub fn random() -> Res<String> {
     Ok(groups.join("-"))
 }
 
-pub fn can_show() -> bool {
-    io::stderr().is_terminal()
-}
-
 pub fn show(password: &str, key: &Path) -> Res<()> {
     write!(
         io::stderr(),
-        "Password for {}, shown only once:\n\n    {password}\n\n\
+        "New password for {}, shown only once:\n\n    {password}\n\n\
          Without it the key is useless. Save it in a password manager.\n",
         key.display()
     )

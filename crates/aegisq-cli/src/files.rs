@@ -79,6 +79,20 @@ impl Output {
         self.temporary.write_all(data).map_err(at(&self.dest))
     }
 
+    /// For a file that exists: if root replaces it, its owner must still be able to read it.
+    pub fn keep_owner(&self) -> Res<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, fchown};
+            let old = fs::metadata(&self.dest).map_err(at(&self.dest))?;
+            let new = self.temporary.as_file();
+            if new.metadata().map_err(at(&self.dest))?.uid() != old.uid() {
+                fchown(new, Some(old.uid()), Some(old.gid())).map_err(at(&self.dest))?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn publish(self) -> Res<()> {
         let Self {
             temporary,

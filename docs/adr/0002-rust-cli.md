@@ -14,6 +14,7 @@ aegisq keygen  -o ana [--level 768]     ana.key (protegida con contraseña) y an
 aegisq encrypt -r ana.pub video.mp4     video.mp4.aegisq
 aegisq decrypt -k ana.key video.mp4.aegisq
 aegisq inspect ARCHIVO                  tipo, nivel, tamaño y si está completo
+aegisq passwd  -k ana.key               desde 0.2, otra contraseña y el formato del ADR 0003
 ```
 
 Opciones comunes: `-o`, `--force`, `--json` y `--password-file`. `inspect` no pide clave, así que avisa de que lo que muestra no está verificado.

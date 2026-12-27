@@ -22,6 +22,10 @@ claves públicas no cambian.
 - **Error por falta de memoria** — `AegisQError::OutOfMemory` en Rust y `MemoryError` en
   Python, si no hay memoria para abrir o guardar una clave privada. Si el sistema mata el
   proceso antes, como hace Linux al pasar el límite de un contenedor, no hay error.
+- **CLI 0.2.0: `aegisq passwd` y descargas sin tener Rust** — `passwd` cambia la contraseña
+  de una clave y pasa las antiguas al formato nuevo. `inspect` dice cuáles son, con el campo
+  `format` en su JSON. Hay descargas para Linux, macOS y Windows. La ayuda explica mejor los
+  códigos de salida 3 y 4, que no cambian.
 
 ### Security
 - **Las claves privadas guardadas frenan a quien prueba contraseñas** — La clave que las
