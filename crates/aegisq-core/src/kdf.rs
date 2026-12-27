@@ -1,7 +1,5 @@
 //! HMAC y HKDF (RFC 5869) con SHA3-256, escritos aqui para no agregar dependencias.
 
-#![allow(dead_code)]
-
 use sha3::{Digest, Sha3_256};
 use zeroize::Zeroizing;
 

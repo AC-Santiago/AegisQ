@@ -1,4 +1,4 @@
-//! Polinomios en R_q = Z_q[X]/(X^256 + 1).
+//! Polinomios en `R_q = Z_q[X]/(X^256 + 1)`.
 
 use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::math::ntt;

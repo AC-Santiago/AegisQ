@@ -62,14 +62,6 @@ impl FieldElement {
         Self(value.wrapping_sub(quotient.wrapping_mul(Q)))
     }
 
-    /// The caller MUST guarantee `value < Q`: otherwise the cryptographic results are wrong.
-    #[allow(dead_code)]
-    #[inline]
-    pub(crate) const fn from_reduced(value: u16) -> Self {
-        debug_assert!(value < Q);
-        Self(value)
-    }
-
     /// Returns the inner value as `u16`. Always in [0, Q).
     #[inline]
     pub const fn value(self) -> u16 {

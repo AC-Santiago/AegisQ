@@ -212,8 +212,3 @@ pub fn stream_decryptor_from_header<'py>(
         Err(e) => Err(core_error_to_pyerr(e)),
     }
 }
-
-#[allow(dead_code)]
-pub(crate) fn _header_size_smoke(level: CoreSecurityLevel) -> usize {
-    aegisq::hazmat::stream::stream_header_size(level)
-}
