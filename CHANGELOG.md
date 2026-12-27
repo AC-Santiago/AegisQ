@@ -9,6 +9,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Fixed
+- **`save_secret_key` ya no pierde la clave anterior si falla al guardar** — Hasta 1.9
+  vaciaba el archivo antes de escribir: un corte de luz o un disco lleno en ese momento
+  perdía la clave que había. Ahora escribe la nueva al lado, la comprueba y sustituye el
+  archivo de una vez. Si no se puede sustituir, porque la carpeta no deja crear archivos,
+  está montado aparte o en Windows lo tiene abierto otro programa, escribe encima como
+  antes. Un archivo de solo lectura se sigue rechazando.
+
 ---
 
 ## [1.9.0] - 2026-12-27

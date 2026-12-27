@@ -173,6 +173,40 @@ def _open_owner_only(path: str, flags: int) -> int:
     return fd
 
 
+def _replace_file(target: str, content: str) -> None:
+    # mkstemp lo crea con 0600. En la misma carpeta, os.replace es atomico.
+    fd, temporary = tempfile.mkstemp(prefix=".aegisq-", dir=os.path.dirname(target))
+    try:
+        with open(fd, "w", encoding="utf-8") as file:
+            if os.name == "posix" and os.path.exists(target):
+                info = os.stat(target)
+                if info.st_uid != os.geteuid():
+                    # Si no, root dejaria al dueno sin acceso a su llave.
+                    os.fchown(fd, info.st_uid, info.st_gid)
+            file.write(content)
+            file.flush()
+            os.fsync(fd)
+        if Path(temporary).read_text(encoding="utf-8") != content:
+            raise OSError(errno.EIO, "the new key file was not written correctly")
+        os.replace(temporary, target)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+        raise
+
+
+# La carpeta no deja crear o cambiar archivos, o el archivo esta montado aparte.
+# Falta de espacio no esta aqui: escribir encima perderia la llave anterior.
+_CANNOT_REPLACE = (
+    errno.EACCES,
+    errno.EPERM,
+    errno.EROFS,
+    errno.EBUSY,
+    errno.ENOENT,
+    errno.ENOTDIR,
+)
+
+
 def save_secret_key(
     keypair: KeyPair,
     path: str | Path,
@@ -185,11 +219,15 @@ def save_secret_key(
     AES-256-GCM y una clave derivada de ``password`` con Argon2id. Las versiones
     hasta 1.8 no abren las llaves guardadas desde 1.9.
 
-    Si el archivo ya existe, lo sobrescribe sin avisar. Desde 1.8, en Linux y
-    macOS solo su dueno puede leerlo y escribirlo (``0600``): un archivo nuevo se
-    crea asi, y los permisos de uno que ya existe se corrigen antes de escribir la
-    llave. En unidades sin permisos, como FAT o exFAT, decide como esta montada
-    la unidad. En Windows los permisos son los de la carpeta.
+    Si el archivo ya existe, lo sustituye sin avisar. Desde 1.10, la llave nueva se
+    escribe al lado, se comprueba y ocupa su lugar de una vez: si algo falla, la
+    anterior queda como estaba. Si no se puede sustituir, porque la carpeta no deja
+    crear archivos o en Windows otro programa lo tiene abierto, escribe encima: un
+    corte en ese momento puede perder la anterior.
+
+    Desde 1.8, en Linux y macOS solo su dueno puede leerlo y escribirlo
+    (``0600``). En unidades sin permisos, como FAT o exFAT, decide como esta
+    montada la unidad. En Windows los permisos son los de la carpeta.
 
     Args:
         keypair: El ``KeyPair`` del cual exportar la llave privada.
@@ -202,6 +240,17 @@ def save_secret_key(
         OSError: Si no se puede escribir el archivo o corregir sus permisos.
     """
     content = keypair.export_secret_key_pem(password)
+    target = os.path.realpath(Path(path))
+    # Sustituir no pide permiso de escritura sobre el archivo: uno de solo lectura
+    # se rechaza abajo. Un dispositivo no se sustituye.
+    replaceable = os.path.isfile(target) and os.access(target, os.W_OK)
+    if replaceable or not os.path.lexists(target):
+        try:
+            _replace_file(target, content)
+            return
+        except OSError as error:
+            if error.errno not in _CANNOT_REPLACE:
+                raise
     opener = _open_owner_only if os.name == "posix" else None
     with open(Path(path), "w", encoding="utf-8", opener=opener) as file:
         file.write(content)
@@ -272,25 +321,7 @@ def change_secret_key_password(
     content = change_secret_key_password_pem(
         Path(target).read_text(encoding="utf-8"), password, new_password
     )
-    # mkstemp lo crea con 0600. En la misma carpeta, os.replace es atomico.
-    fd, temporary = tempfile.mkstemp(prefix=".aegisq-", dir=os.path.dirname(target))
-    try:
-        with open(fd, "w", encoding="utf-8") as file:
-            if os.name == "posix":
-                info = os.stat(target)
-                if info.st_uid != os.geteuid():
-                    # Si no, root dejaria al dueno sin acceso a su llave.
-                    os.fchown(fd, info.st_uid, info.st_gid)
-            file.write(content)
-            file.flush()
-            os.fsync(fd)
-        if Path(temporary).read_text(encoding="utf-8") != content:
-            raise OSError(errno.EIO, "the new key file was not written correctly")
-        os.replace(temporary, target)
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(temporary)
-        raise
+    _replace_file(target, content)
 
 
 def public_key_to_pem(keypair: KeyPair) -> str:

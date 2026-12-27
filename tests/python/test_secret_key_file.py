@@ -1,7 +1,8 @@
 import errno
 import os
 import stat
-from collections.abc import Iterator
+import tempfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,19 @@ def umask(request: pytest.FixtureRequest) -> Iterator[None]:
     os.umask(previous)
 
 
+def _refuse(code: int) -> Callable[..., None]:
+    def call(*_: object, **__: object) -> None:
+        raise OSError(code, os.strerror(code))
+
+    return call
+
+
+@pytest.fixture
+def in_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La carpeta no deja crear archivos: se escribe sobre el que ya existe."""
+    monkeypatch.setattr(tempfile, "mkstemp", _refuse(errno.EACCES))
+
+
 def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
@@ -52,7 +66,7 @@ def test_new_file_is_private_from_its_creation(
 
 
 @posix_only
-@pytest.mark.usefixtures("umask")
+@pytest.mark.usefixtures("umask", "in_place")
 def test_existing_file_is_private_before_the_key_is_written(
     tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -76,9 +90,6 @@ def test_existing_file_is_private_before_the_key_is_written(
 
 
 def _drive_that_rejects_permissions(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
-    def fchmod(*_: object) -> None:
-        raise OSError(code, os.strerror(code))
-
     fstat = os.fstat
 
     def fstat_0755(fd: int) -> os.stat_result:
@@ -87,11 +98,12 @@ def _drive_that_rejects_permissions(monkeypatch: pytest.MonkeyPatch, code: int) 
             return info
         return os.stat_result((stat.S_IFREG | 0o755, *info[1:]))
 
-    monkeypatch.setattr(os, "fchmod", fchmod)
+    monkeypatch.setattr(os, "fchmod", _refuse(code))
     monkeypatch.setattr(os, "fstat", fstat_0755)
 
 
 @posix_only
+@pytest.mark.usefixtures("in_place")
 @pytest.mark.parametrize("exists", [True, False])
 @pytest.mark.parametrize("code", [errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP])
 def test_own_file_is_written_on_a_drive_without_permissions(
@@ -111,6 +123,7 @@ def test_own_file_is_written_on_a_drive_without_permissions(
 
 
 @posix_only
+@pytest.mark.usefixtures("in_place")
 @pytest.mark.parametrize(
     ("code", "own"),
     [(errno.EPERM, False), (errno.EIO, True)],
@@ -144,6 +157,102 @@ def test_failed_correction_changes_nothing(
     assert not new.exists()
 
 
+def _interrupted(*_: object) -> None:
+    raise KeyboardInterrupt
+
+
+def _damaged_write(fd: int) -> None:
+    os.write(fd, b"x")
+
+
+@pytest.mark.parametrize(
+    ("name", "function", "error"),
+    [
+        ("fsync", _refuse(errno.ENOSPC), OSError),
+        ("fsync", _refuse(errno.EIO), OSError),
+        ("fsync", _damaged_write, OSError),
+        ("fsync", _interrupted, KeyboardInterrupt),
+        ("replace", _interrupted, KeyboardInterrupt),
+    ],
+    ids=[
+        "disk-full",
+        "io-error",
+        "damaged",
+        "interrupted-write",
+        "interrupted-replace",
+    ],
+)
+@pytest.mark.parametrize("exists", [True, False])
+def test_failed_write_changes_nothing(
+    tmp_path: Path,
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    function: Callable[..., None],
+    error: type[BaseException],
+    exists: bool,
+) -> None:
+    path = tmp_path / "private.key"
+    if exists:
+        path.write_text("previous key")
+    monkeypatch.setattr(os, name, function)
+    with pytest.raises(error):
+        save_secret_key(keypair, path, password=PASSWORD)
+    if exists:
+        assert path.read_text() == "previous key"
+    assert os.listdir(tmp_path) == (["private.key"] if exists else [])
+
+
+def test_full_disk_is_never_written_in_place(
+    tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "private.key"
+    path.write_text("previous key")
+    monkeypatch.setattr(tempfile, "mkstemp", _refuse(errno.ENOSPC))
+    with pytest.raises(OSError) as error:
+        save_secret_key(keypair, path, password=PASSWORD)
+    assert error.value.errno == errno.ENOSPC
+    assert path.read_text() == "previous key"
+
+
+def test_file_that_cannot_be_replaced_is_written_in_place(
+    tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EBUSY: un archivo montado aparte, como los de un contenedor.
+    path = tmp_path / "private.key"
+    path.write_text("x" * 100_000)
+    monkeypatch.setattr(os, "replace", _refuse(errno.EBUSY))
+    save_secret_key(keypair, path, password=PASSWORD)
+    assert _loads(path, keypair)
+    assert os.listdir(tmp_path) == ["private.key"]
+
+
+@posix_only
+@pytest.mark.skipif(
+    os.name == "posix" and os.geteuid() == 0, reason="root ignora los permisos"
+)
+def test_folder_and_file_permissions_still_count(
+    tmp_path: Path, keypair: KeyPair
+) -> None:
+    folder = tmp_path / "keys"
+    folder.mkdir()
+    path = folder / "private.key"
+    path.write_text("previous key")
+    path.chmod(0o400)
+    with pytest.raises(PermissionError):
+        save_secret_key(keypair, path, password=PASSWORD)
+    assert path.read_text() == "previous key"
+
+    path.chmod(0o644)
+    folder.chmod(0o555)
+    try:
+        save_secret_key(keypair, path, password=PASSWORD)
+    finally:
+        folder.chmod(0o755)
+    assert _loads(path, keypair)
+    assert _mode(path) == 0o600
+
+
 @posix_only
 @pytest.mark.parametrize("exists", [True, False])
 def test_symbolic_link_is_followed(
@@ -156,6 +265,7 @@ def test_symbolic_link_is_followed(
     link.symlink_to(target)
     save_secret_key(keypair, link, password=PASSWORD)
     assert link.is_symlink()
+    assert sorted(os.listdir(tmp_path)) == ["link.key", "target.key"]
     assert _mode(target) == 0o600
     assert _loads(target, keypair)
 
