@@ -42,9 +42,9 @@ Como **context manager** (zeroizacion proactiva al salir)::
         # registrado durante la sesion.
 
 Nota sobre zeroizacion:
-    Hoy ``encrypt()`` y ``decrypt()`` son one-shot: el shared secret se
-    deriva y zeroiza dentro de Rust (via wrappers ``Zeroizing``) en cada
-    llamada, sin retencion Python-side. El context manager se
+    Hoy ``encrypt()`` y ``decrypt()`` son one-shot: Rust zeroiza el buffer
+    del shared secret tras cada llamada, pero no todas las copias
+    intermedias. No hay retencion Python-side. El context manager se
     proporciona como contrato forward-compatible: si una API futura
     mantiene material criptografico Python-side, ese material se
     registra con ``_register_session_buffer`` y se zeroiza
@@ -242,7 +242,8 @@ class AegisCipher:
         Args:
             recipient_public_key: clave publica ML-KEM del receptor.
             plaintext_chunks: iterable que produce plaintext chunks. El
-                caller controla el chunking (recomendado: 64 KiB).
+                caller controla el chunking (recomendado: 64 KiB). Los
+                chunks vacios se omiten.
             chunk_size: tamano maximo del ciphertext por chunk (1..=16 MiB).
                 Default 64 KiB.
 
@@ -275,6 +276,10 @@ class AegisCipher:
         yield bytes(header)
 
         for chunk in plaintext_chunks:
+            # Un frame de longitud 0 es el EOF marker: cifrar un chunk vacio
+            # cortaria el stream y se perderia el resto al descifrar.
+            if isinstance(chunk, bytes) and not chunk:
+                continue
             yield bytes(enc.encrypt_chunk(chunk))
 
         # EOF marker: cierra el stream unicamente si se genero al menos

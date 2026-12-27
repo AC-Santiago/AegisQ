@@ -1,11 +1,10 @@
-"""Clase EphemeralSession — Sesiones efimeras con forward secrecy.
+"""Clase EphemeralSession — Sesiones con un par de claves propio.
 
-Proporciona un mecanismo de cifrado donde la clave privada efimera es
-generada internamente y destruida automaticamente al cerrar la sesion.
+Genera internamente el par de claves de la sesion. Al cerrarla, descarta su
+referencia a las claves e impide seguir usandola.
 
-Esto provee **forward secrecy**: si alguien roba la clave privada guardada,
-no puede descifrar mensajes anteriores porque las claves efimeras fueron
-destruidas.
+Cerrar la sesion no garantiza el borrado de la clave en memoria ni forward
+secrecy: esta depende tambien del protocolo y de como se eliminen las claves.
 
 Ejemplo::
 
@@ -20,7 +19,7 @@ Ejemplo::
         # descifrar mensajes destinados a esta sesion
         plaintext = session.decrypt(package)
 
-    # Al salir del context manager, la clave privada es destruida
+    # Al salir del context manager, la sesion se cierra y descarta sus claves
 """
 
 from __future__ import annotations
@@ -40,9 +39,9 @@ from aegisq.exceptions import SessionExpiredError
 class EphemeralSession:
     """Sesion efimera con clave privada autogestionada.
 
-    Genera internamente un par de claves efimero y destruye la clave
-    secreta automaticamente al cerrar la sesion (via ``close()`` o
-    context manager).
+    Genera internamente un par de claves efimero y descarta su referencia
+    al cerrar la sesion (via ``close()`` o context manager). No garantiza
+    el borrado de la clave en memoria.
 
     Args:
         level: Nivel de seguridad ML-KEM. Por defecto
@@ -126,12 +125,12 @@ class EphemeralSession:
         )
 
     def close(self) -> None:
-        """Cierra la sesion y destruye la clave secreta efimera.
+        """Cierra la sesion y descarta la referencia a sus claves.
 
         Este metodo es seguro llamarlo multiples veces.
 
-        Nota: la zeroizacion de la clave secreta en memoria es responsabilidad
-        de la capa Rust. Ver Issue #10 para tracking de esta mejora.
+        Nota: no garantiza el borrado de la clave secreta en memoria. Ni el
+        par de claves nativo ni las copias en ``bytes`` se zeroizan.
         """
         if self._closed:
             return
@@ -150,11 +149,11 @@ class EphemeralSession:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        """Exit del context manager - destruye la clave secreta."""
+        """Exit del context manager - cierra la sesion."""
         self.close()
 
     def __del__(self) -> None:
-        """Destructor - asegura destruccion de clave en lo posible.
+        """Destructor - cierra la sesion si seguia abierta.
 
         Protegido contra objetos parcialmente inicializados si __init__ fallo.
         """
