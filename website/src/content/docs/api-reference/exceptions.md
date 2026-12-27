@@ -11,7 +11,7 @@ AegisQ defines a hierarchy of exceptions that map to specific cryptographic fail
 AegisQError(Exception)                                Base exception
 ├── DecapsulationError(AegisQError)                   Exported structural decapsulation error type
 ├── DecryptionError(AegisQError)                      AES-GCM auth tag failed (tampered or wrong key)
-├── InvalidParameterError(AegisQError)                Incorrect parameter sizes
+├── InvalidParameterError(AegisQError)                Incorrect sizes, invalid public key or damaged secret key
 ├── KeySerializationError(AegisQError)                Malformed PEM / JSON / magic / version
 ├── RngError(AegisQError)                             OS CSPRNG unavailable
 └── SessionExpiredError(AegisQError)                  Use of a closed EphemeralSession
@@ -36,7 +36,7 @@ Raised when AES-GCM authentication tag verification fails. This means either:
 
 ### `InvalidParameterError`
 
-Raised when parameter sizes don't match the expected values for the security level (e.g., providing a 768-byte public key when ML-KEM-1024 expects 1568 bytes). Inherits from `AegisQError`, **not** `ValueError`. Catch it explicitly or catch `AegisQError`.
+Raised when parameter sizes don't match the expected values for the security level (e.g., providing a 768-byte public key when ML-KEM-1024 expects 1568 bytes). Since 1.7, also raised when a public key of the right size has a coefficient equal to or greater than q = 3329 (FIPS 203 §7.2), or a secret key is [damaged](/api-reference/key-serialization/#load_secret_key) in its public part or the hash of that part (§7.3). Inherits from `AegisQError`, **not** `ValueError`. Catch it explicitly or catch `AegisQError`.
 
 ### `KeySerializationError`
 
@@ -74,8 +74,8 @@ except DecryptionError:
     # AES-GCM auth tag failed: payload was tampered with or wrong key
     print("Decryption failed: data integrity check failed")
 except InvalidParameterError:
-    # Wrong key/package size for this security level
-    print("Invalid parameter: check key and package sizes")
+    # Wrong key/package size for this security level, or invalid public key
+    print("Invalid parameter: check the public key and the sizes")
 except AegisQError:
     # Catch-all for any other AegisQ error
     print("An unexpected cryptographic error occurred")

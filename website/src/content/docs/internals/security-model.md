@@ -12,7 +12,7 @@ AegisQ implements ML-KEM and AES-256-GCM. Their security depends on cryptographi
 | Key encapsulation | ML-KEM with implicit rejection | No universal attack-probability bound is asserted |
 | Payload confidentiality and integrity | AES-256-GCM with a 128-bit tag | Does not authenticate the sender's identity |
 | Timing defenses | Constant-time capsule comparison and key selection; Barrett reduction | Not an end-to-end side-channel audit |
-| Memory cleanup | Explicit shared-secret cleanup after one-shot AES operations; `Zeroizing` in selected Rust paths | Not all copies or error paths are covered |
+| Memory cleanup | Rust buffers that hold ML-KEM secrets, derived keys and AES keys are cleared when released | Not complete erasure: copies on the stack and in Python remain |
 | Integer overflow | `overflow-checks = true` in release builds | Intentional wrapping operations remain explicit exceptions |
 | One-shot nonces | Fresh random 96-bit nonce from the OS per encryption | Random sampling is not a guarantee of uniqueness |
 
@@ -26,9 +26,21 @@ ML-KEM is designed for **IND-CCA2** security (Indistinguishability under Adaptiv
 
 ## Memory Zeroization
 
-`hybrid.rs` explicitly zeroizes its shared-secret buffer after AES-GCM returns, including authentication failure. Some other Rust paths use `Zeroizing`. This is not complete secret-erasure coverage: for example, nonce-generation failure in one-shot encryption occurs before that explicit cleanup.
+Since 1.7, the Rust core clears the memory that holds these secrets when it releases it, on error paths too:
 
-The Python-facing `KeyPair` stores its secret in a Rust `Vec<u8>` without destruction-time zeroization in the current bridge. Its `secret_key` getter creates an immutable Python `bytes` copy. Neither deleting that copy nor leaving `with AegisCipher()` guarantees its erasure. ML-KEM intermediate buffers and copies also require separate lifecycle review.
+- **ML-KEM:** seeds, noise, the message, every polynomial, the encoded secret key, the shared secret and the rejection secret.
+- **Derived keys:** the HKDF and HMAC intermediates, and the key that protects a stored secret key.
+- **Hash and cipher objects:** the state of SHA3 and SHAKE, and the expanded AES keys.
+- **`KeyPair`:** its native copy of the secret key, when Python destroys the object.
+
+**This is not complete erasure.** The following can remain in memory until something else overwrites it:
+
+- **Python `bytes`:** they are immutable and cannot be cleared. This includes every value returned by `KeyPair.secret_key`, `load_secret_key` and `MlKem`, and your passwords.
+- **Stack and registers:** the compiler can leave copies when it moves a value. In our tests on x86-64, copies of the AES keys, the first of which is the shared secret, remained on the stack after decrypting.
+- **Plaintext:** the core does not clear the buffers that hold it.
+- **Outside the process:** swap, core dumps and hibernation images.
+
+Deleting a `bytes` object or leaving `with AegisCipher()` does not guarantee its erasure.
 
 The cipher context manager only overwrites mutable buffers registered with its private hook. It does not erase caller-owned keys, plaintext, or a suspended streaming generator's Rust state. See [Context Manager](/api-reference/context-manager/).
 

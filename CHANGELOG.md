@@ -9,10 +9,17 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.7.0] - 2026-12-27
+
+Versión compatible con 1.6.x en formatos: los paquetes, streams y claves íntegras se
+leen en ambos sentidos. **Cambian algunos errores**: ver «Changed».
+
 ### Added
 - **Crate de Rust `aegisq`, sin publicar todavía** — Ofrece `PublicKey`,
   `SecretKey`, `StreamEncryptor` y `StreamDecryptor`. Lee y escribe los mismos
-  paquetes, streams y archivos de claves que Python. El paquete se llamaba
+  paquetes, streams y claves PEM que Python; no lee claves en JSON. El paquete se llamaba
   `aegisq-core` y nunca se publicó con ese nombre. Tiene su propio README. Diseño en
   `docs/adr/0001-rust-sdk.md`.
 
@@ -393,7 +400,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.4.0...v1.5.0
