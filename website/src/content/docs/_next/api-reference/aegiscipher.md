@@ -128,7 +128,7 @@ Decrypts an encrypted transit package using the recipient's secret key. Internal
 
 **Raises:**
 - `DecryptionError` — If the AES-GCM auth tag verification fails (tampered payload or wrong key)
-- `InvalidParameterError` — If the package or key sizes are incorrect
+- `InvalidParameterError` — If the package or key sizes are incorrect, or the secret key is [damaged](/api-reference/key-serialization/#load_secret_key)
 
 ## KeyPair
 

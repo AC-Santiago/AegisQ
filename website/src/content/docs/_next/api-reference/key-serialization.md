@@ -139,6 +139,7 @@ Reads an Encrypted PEM file, verifies the auth tag, and returns the secret key a
 **Raises:**
 - `DecryptionError` — wrong password or tampered file
 - `KeySerializationError` — invalid PEM header, Base64, or magic/version
+- `InvalidParameterError` — the key was already damaged when it was saved (see below)
 - `OSError` — file not readable
 
 ```python
@@ -150,6 +151,12 @@ plaintext = cipher.decrypt(encrypted_package, sk)
 
 :::note[Wrong password vs. tampered file]
 For a structurally valid blob, a wrong password or tampered authenticated ciphertext/tag surfaces as `DecryptionError`. Malformed envelopes or headers can instead raise `KeySerializationError`; not every corrupted file reaches authentication.
+:::
+
+:::caution[Damaged secret keys]
+Since 1.7, loading, decrypting and decapsulating check that the public key stored inside the secret key matches its stored hash (FIPS 203 §7.3). A mismatch raises `InvalidParameterError`. When loading, this check runs after the password is verified, so a wrong password still raises `DecryptionError`.
+
+The check **only detects damage to the public part or to its hash**. It does not detect damage to the other parts, `s` and `z`: a key with a damaged `s` loads without an error and fails later with `DecryptionError`, and `MlKem.decapsulate` returns a wrong secret without an error. To verify a stored key, load it and decrypt a test message.
 :::
 
 ## String-Only Convenience Functions

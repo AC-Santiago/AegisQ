@@ -103,7 +103,8 @@ class MlKem:
 
         Raises:
             InvalidParameterError: Si la capsula o la clave secreta tienen
-                tamano incorrecto.
+                tamano incorrecto, o si la clave publica incluida en la secreta
+                no coincide con su hash (FIPS 203 §7.3).
         """
         return bytes(_decapsulate(capsule, secret_key, self._level))
 

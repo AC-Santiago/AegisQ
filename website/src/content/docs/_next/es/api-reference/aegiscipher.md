@@ -129,7 +129,7 @@ Descifra un Transit Package cifrado usando la clave secreta del receptor. Intern
 
 **Lanza:**
 - `DecryptionError` — Si la verificación del Auth Tag de AES-GCM falla (payload manipulado o clave incorrecta)
-- `InvalidParameterError` — Si los tamaños del paquete o de la clave son incorrectos
+- `InvalidParameterError` — Si los tamaños del paquete o de la clave son incorrectos, o la clave secreta está [dañada](/es/api-reference/key-serialization/#load_secret_key)
 
 ## KeyPair
 

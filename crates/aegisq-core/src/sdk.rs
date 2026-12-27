@@ -158,7 +158,9 @@ impl SecretKey {
     ///
     /// # Errors
     /// - [`AegisQError::KeySerializationError`] if the text is not an encrypted key.
-    /// - [`AegisQError::DecryptionFailed`] if the password is wrong or the key was altered.
+    /// - [`AegisQError::DecryptionFailed`] if the password is wrong or the text was altered.
+    /// - [`AegisQError::InvalidParameter`] if the key was already damaged when it was
+    ///   saved. Only damage to its public part or the hash of that part is detected.
     pub fn from_encrypted_pem(text: &str, password: &[u8]) -> Result<Self, AegisQError> {
         let blob = pem::decode(pem::ENCRYPTED_SECRET_KEY, text)?;
         let (bytes, level) = key_wrap::unwrap_secret_key(&blob, password)?;

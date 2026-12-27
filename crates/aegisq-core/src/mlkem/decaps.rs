@@ -11,7 +11,7 @@
 //! Fase 9 de la hoja de ruta.
 
 use crate::error::AegisQError;
-use crate::kem::SecurityLevel;
+use crate::kem::{SecurityLevel, validate_secret_key};
 use crate::mlkem::encaps::{encode_message, k_pke_encrypt};
 use crate::mlkem::math::compress::decompress_poly;
 use crate::mlkem::math::poly::{Poly, PolyVec};
@@ -100,7 +100,8 @@ fn k_pke_decrypt(dk_pke: &[u8], c: &[u8], params: &MlKemParams) -> [u8; 32] {
 /// A 32-byte shared secret — always succeeds (implicit rejection on invalid input)
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` if `dk` or `c` have the wrong size
+/// - `AegisQError::InvalidParameter` if `dk` or `c` have the wrong size, or `dk`
+///   does not match its stored H(ek)
 ///   (structural errors only — NOT for invalid ciphertext content)
 pub fn ml_kem_decaps(
     c: &[u8],
@@ -110,13 +111,8 @@ pub fn ml_kem_decaps(
     let params = params_for_level(level);
     let k = params.k;
 
-    // Validate sizes (structural check only)
-    let expected_dk_len = k * 384 + (k * 384 + 32) + 32 + 32;
-    if dk.len() != expected_dk_len {
-        return Err(AegisQError::InvalidParameter(
-            "decapsulation key has incorrect size",
-        ));
-    }
+    // Structural checks only: they do not depend on the content of `c`.
+    validate_secret_key(dk, level)?;
 
     let expected_c_len = level.capsule_size();
     if c.len() != expected_c_len {

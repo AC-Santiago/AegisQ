@@ -120,7 +120,7 @@ pub fn encrypt(
 /// Plaintext descifrado como `Vec<u8>`.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` si el package o secret_key tienen tamano incorrecto
+/// - `AegisQError::InvalidParameter` si el package tiene tamano incorrecto o secret_key no es valida
 /// - `AegisQError::DecryptionFailed` si el Auth Tag de AES-GCM es invalido
 ///   (indica payload manipulado o clave incorrecta)
 ///

@@ -144,6 +144,7 @@ extern crate alloc;
 /// Raises:
 ///     DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
 ///     KeySerializationError: Si magic/version son invalidos o el blob esta truncado.
+///     InvalidParameterError: Si la llave ya estaba danada al guardarla.
 #[pyfunction]
 pub fn load_secret_key_raw<'py>(
     py: Python<'py>,
@@ -169,6 +170,7 @@ pub fn load_secret_key_raw<'py>(
 /// Raises:
 ///     DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
 ///     KeySerializationError: Si el PEM/Base64/magic son invalidos.
+///     InvalidParameterError: Si la llave ya estaba danada al guardarla.
 #[pyfunction]
 pub fn load_secret_key_pem<'py>(
     py: Python<'py>,
