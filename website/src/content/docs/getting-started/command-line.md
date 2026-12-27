@@ -92,22 +92,23 @@ aegisq inspect report.pdf.aegisq
 ```
 
 ```text
-report.pdf.aegisq: encrypted stream for an ML-KEM-768 key, 26 bytes of data, complete. Not verified: that needs the key
+report.pdf.aegisq: encrypted stream for an ML-KEM-768 key, 26 bytes of data,
+complete. Not verified: that needs the key
 ```
 
-This is a description, not a check: someone could have altered the file. Only `decrypt` verifies it. If a file is cut short, `inspect` says `INCOMPLETE`.
+This is a description, not a check: someone could have altered the file. Only `decrypt` verifies it. If the end of the file is missing, `inspect` says `INCOMPLETE`, or does not recognize it when little is left.
 
 ## Options
 
-| Option | Used with | What it does |
-|---|---|---|
-| `-o` | `keygen`, `encrypt`, `decrypt` | Chooses the name of the result. `keygen` requires it, without an extension. So does `decrypt` if the file does not end in `.aegisq` |
-| `-r` | `encrypt` | The public key of whoever will receive the file |
-| `-k` | `decrypt` | The secret key that opens the file |
-| `--level` | `keygen` | `512`, `768` or `1024`. `768` if you leave it out. See the [security levels](/api-reference/security-levels/) |
-| `--password-file` | `keygen`, `decrypt` | Reads the password from a file |
-| `--force` | `keygen`, `encrypt`, `decrypt` | Replaces files that already exist |
-| `--json` | All | Writes the result as a JSON object |
+| Option | What it does |
+|---|---|
+| `-o` | Name of the result. `keygen` requires it, without an extension. So does `decrypt`, if the file does not end in `.aegisq` |
+| `-r` | In `encrypt`, the public key of whoever will receive the file |
+| `-k` | In `decrypt`, the secret key that opens the file |
+| `--level` | In `keygen`, `512`, `768` or `1024`. `768` if you leave it out. See the [security levels](/api-reference/security-levels/) |
+| `--password-file` | In `keygen` and `decrypt`, reads the password from a file |
+| `--force` | Replaces files that already exist |
+| `--json` | Writes the result as a JSON object |
 
 Without `--force`, the command never replaces a file.
 
@@ -142,7 +143,7 @@ Protect that file so that only the account that runs the script can read it. The
 
 If you use a password of your own, make it long and random. The format does not slow down someone who tries many passwords, so one that is easy to remember protects little.
 
-The exit code says what happened. Errors go to the error output, never mixed with the result. `inspect` also ends with `0` when a file is cut short: look at `complete` in its JSON.
+The exit code says what happened. Errors go to the error output, never mixed with the result. `inspect` can end with `0` even if the end of the file is missing: look at `complete` in its JSON.
 
 | Code | Meaning |
 |---|---|

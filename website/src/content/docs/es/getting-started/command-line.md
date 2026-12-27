@@ -92,22 +92,23 @@ aegisq inspect informe.pdf.aegisq
 ```
 
 ```text
-informe.pdf.aegisq: encrypted stream for an ML-KEM-768 key, 26 bytes of data, complete. Not verified: that needs the key
+informe.pdf.aegisq: encrypted stream for an ML-KEM-768 key, 26 bytes of data,
+complete. Not verified: that needs the key
 ```
 
-Es una descripción, no una comprobación: alguien pudo modificar el archivo. Solo `decrypt` lo verifica. Si a un archivo le falta el final, `inspect` dice `INCOMPLETE`.
+Es una descripción, no una comprobación: alguien pudo modificar el archivo. Solo `decrypt` lo verifica. Si al archivo le falta el final, `inspect` dice `INCOMPLETE`, o no lo reconoce cuando queda muy poco.
 
 ## Opciones
 
-| Opción | Se usa con | Qué hace |
-|---|---|---|
-| `-o` | `keygen`, `encrypt`, `decrypt` | Elige el nombre del resultado. En `keygen` es obligatoria y va sin extensión. En `decrypt` también es obligatoria si el archivo no termina en `.aegisq` |
-| `-r` | `encrypt` | La clave pública de quien recibirá el archivo |
-| `-k` | `decrypt` | La clave secreta que abre el archivo |
-| `--level` | `keygen` | `512`, `768` o `1024`. Sin ella, `768`. Vea los [niveles de seguridad](/es/api-reference/security-levels/) |
-| `--password-file` | `keygen`, `decrypt` | Lee la contraseña de un archivo |
-| `--force` | `keygen`, `encrypt`, `decrypt` | Reemplaza archivos que ya existen |
-| `--json` | Todos | Escribe el resultado como un objeto JSON |
+| Opción | Qué hace |
+|---|---|
+| `-o` | Nombre del resultado. En `keygen` es obligatoria y va sin extensión. En `decrypt` también, si el archivo no termina en `.aegisq` |
+| `-r` | En `encrypt`, la clave pública de quien recibirá el archivo |
+| `-k` | En `decrypt`, la clave secreta que abre el archivo |
+| `--level` | En `keygen`, `512`, `768` o `1024`. Sin ella, `768`. Vea los [niveles de seguridad](/es/api-reference/security-levels/) |
+| `--password-file` | En `keygen` y `decrypt`, lee la contraseña de un archivo |
+| `--force` | Reemplaza archivos que ya existen |
+| `--json` | Escribe el resultado como un objeto JSON |
 
 Sin `--force`, el comando nunca reemplaza un archivo.
 
@@ -142,7 +143,7 @@ Proteja ese archivo para que solo pueda leerlo la cuenta que ejecuta el script. 
 
 Si usa una contraseña propia, que sea larga y aleatoria. El formato no frena a quien prueba muchas contraseñas, así que una fácil de recordar protege poco.
 
-El código de salida indica qué pasó. Los errores se escriben en la salida de error, nunca mezclados con el resultado. `inspect` también termina con `0` si a un archivo le falta el final: mire `complete` en su JSON.
+El código de salida indica qué pasó. Los errores se escriben en la salida de error, nunca mezclados con el resultado. `inspect` puede terminar con `0` aunque al archivo le falte el final: mire `complete` en su JSON.
 
 | Código | Significado |
 |---|---|
