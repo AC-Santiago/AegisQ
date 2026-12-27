@@ -184,9 +184,8 @@ impl Poly {
         for coeff in &self.coeffs {
             let val = coeff.value() as u32;
             for bit in 0..d {
-                if (val >> bit) & 1 == 1 {
-                    buf[bit_pos / 8] |= 1 << (bit_pos % 8);
-                }
+                // The bit may be secret (re-encryption in Decaps): do not branch on it.
+                buf[bit_pos / 8] |= (((val >> bit) & 1) as u8) << (bit_pos % 8);
                 bit_pos += 1;
             }
         }
@@ -335,6 +334,37 @@ impl PolyVec {
 mod tests {
     use super::*;
     use crate::mlkem::params::Q;
+
+    /// `encode_d` before removing its branch.
+    fn encode_d_branching(p: &Poly, d: usize) -> alloc::vec::Vec<u8> {
+        let mut buf = alloc::vec![0u8; N * d / 8];
+        let mut bit_pos = 0usize;
+        for coeff in &p.coeffs {
+            for bit in 0..d {
+                if (coeff.value() >> bit) & 1 == 1 {
+                    buf[bit_pos / 8] |= 1 << (bit_pos % 8);
+                }
+                bit_pos += 1;
+            }
+        }
+        buf
+    }
+
+    #[test]
+    fn test_encode_d_matches_branching_version_for_every_value() {
+        for d in [1usize, 4, 5, 10, 11] {
+            let values = 1usize << d;
+            // Bit alignment repeats every 8 coefficients: shift each value through all.
+            for start in (0..values).step_by(N) {
+                for shift in 0..8 {
+                    let p = Poly::from_coeffs(core::array::from_fn(|i| {
+                        FieldElement::new(((start + i + shift) % values) as u16)
+                    }));
+                    assert_eq!(p.encode_d(d), encode_d_branching(&p, d), "d={d}");
+                }
+            }
+        }
+    }
 
     // --- Poly construction ---
 

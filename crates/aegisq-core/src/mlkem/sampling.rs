@@ -212,14 +212,12 @@ fn sample_poly_cbd_3(bytes: &[u8]) -> Poly {
 /// Helper: compute (x - y) mod Q for small unsigned values.
 ///
 /// x, y are in [0, eta] where eta <= 3. Result is in [0, Q).
+///
+/// Both are secret noise: do not branch on them. Q + x - y stays positive for any
+/// `u8` and `FieldElement::new` reduces it.
 #[inline]
 fn field_sub_small(x: u8, y: u8) -> FieldElement {
-    if x >= y {
-        FieldElement::new((x - y) as u16)
-    } else {
-        // (x - y) mod Q = Q - (y - x)
-        FieldElement::new(Q - (y - x) as u16)
-    }
+    FieldElement::new(Q + x as u16 - y as u16)
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +243,20 @@ pub fn sample_noise_poly(sigma: &[u8; 32], nonce: u8, eta: usize) -> Poly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_field_sub_small_matches_branching_version_for_every_pair() {
+        for x in 0..=u8::MAX {
+            for y in 0..=u8::MAX {
+                let expected = if x >= y {
+                    (x - y) as u16
+                } else {
+                    Q - (y - x) as u16
+                };
+                assert_eq!(field_sub_small(x, y).value(), expected, "x={x}, y={y}");
+            }
+        }
+    }
 
     // --- Hash function basic tests ---
 
