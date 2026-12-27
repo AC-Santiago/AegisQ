@@ -33,8 +33,8 @@ formatos de cifrado.
 
 ### Changed
 - PyO3 pasa de 0.29.2 a 0.29.3.
-- **README** — Describe con precisión los límites de seguridad: la limpieza de
-  memoria no cubre todas las claves ni las copias de Python, y
+- **README y docstrings** — Describen con precisión los límites de seguridad: la
+  limpieza de memoria no cubre todas las claves ni las copias de Python, y
   `EphemeralSession` no garantiza forward secrecy. El comportamiento es el
   mismo que en 1.5.0.
 
