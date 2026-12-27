@@ -11,6 +11,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ### Added
 - **Crate de Rust `aegisq` en crates.io** — Publicado desde 1.7.0: `cargo add aegisq`.
+- **Consultas sin clave en el crate de Rust** — `PublicKey::fingerprint`,
+  `SecretKey::encrypted_pem_level`, `StreamInspector` y `SecurityLevel::name`. Lo que se
+  lee de un stream o de una clave cifrada no está autenticado, y la huella, de 64 bits,
+  no prueba de quién es una clave. Los formatos no cambian.
 
 ---
 

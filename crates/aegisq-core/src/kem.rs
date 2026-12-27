@@ -26,6 +26,16 @@ impl SecurityLevel {
         &[Self::MlKem512, Self::MlKem768, Self::MlKem1024]
     }
 
+    /// FIPS 203 name: `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`. It will not change, so
+    /// it can be stored or compared. The text of `Debug` can.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::MlKem512 => "ML-KEM-512",
+            Self::MlKem768 => "ML-KEM-768",
+            Self::MlKem1024 => "ML-KEM-1024",
+        }
+    }
+
     /// Tamano de la clave publica en bytes.
     pub const fn public_key_size(&self) -> usize {
         match self {

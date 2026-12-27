@@ -95,6 +95,23 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
+## Look at data without a key
+
+Since 1.8. These functions help to show what a file is or to choose the right key.
+
+| To know | Use |
+|---|---|
+| Which key this is | `PublicKey::fingerprint` |
+| The level of an encrypted secret key | `SecretKey::encrypted_pem_level` |
+| Whether data is a stream, its level, its size and whether it is complete | `StreamInspector` |
+| The name of a level, such as `ML-KEM-768` | `SecurityLevel::name` |
+
+**They prove nothing.** What they read from a stream or an encrypted key is not
+authenticated: anyone could have changed it. A fingerprint has 64 bits. It tells your own
+keys apart, but it does not prove whose key it is.
+
+Packages made with `PublicKey::encrypt` cannot be recognized: they look like random data.
+
 ## Compatibility
 
 - **Python:** encrypted data, streams and PEM keys are the ones that

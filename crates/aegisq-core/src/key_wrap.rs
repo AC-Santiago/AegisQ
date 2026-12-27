@@ -106,17 +106,8 @@ fn wrap_secret_key_with(
     Ok(blob)
 }
 
-/// Descifra un blob y retorna la llave secreta en `Zeroizing<Vec<u8>>`.
-///
-/// # Errors
-/// - `AegisQError::KeySerializationError` si magic/version son invalidos o el blob esta truncado.
-/// - `AegisQError::DecryptionFailed` si la contrasena es incorrecta o el tag AES-GCM no verifica.
-///   (El error es INDISTINGUIBLE entre "contrasena incorrecta" y "blob corrupto".)
-/// - `AegisQError::InvalidParameter` si la llave ya estaba danada al guardarla.
-pub fn unwrap_secret_key(
-    blob: &[u8],
-    password: &[u8],
-) -> Result<(Zeroizing<Vec<u8>>, SecurityLevel), AegisQError> {
+/// Nivel escrito en el header, que solo queda autenticado al descifrar el blob.
+fn read_level(blob: &[u8]) -> Result<SecurityLevel, AegisQError> {
     if blob.len() < HEADER_SIZE + SALT_SIZE + NONCE_SIZE + TAG_SIZE {
         return Err(AegisQError::KeySerializationError(
             "wrapped blob is too short to contain a valid header",
@@ -135,7 +126,36 @@ pub fn unwrap_secret_key(
         ));
     }
 
-    let level = id_to_level(blob[5])?;
+    id_to_level(blob[5])
+}
+
+/// Nivel de un blob sin su contrasena. No esta autenticado: solo se comprueba que el
+/// tamano corresponda.
+///
+/// # Errors
+/// - `AegisQError::KeySerializationError` si el header o el tamano no son validos.
+pub fn wrapped_level(blob: &[u8]) -> Result<SecurityLevel, AegisQError> {
+    let level = read_level(blob)?;
+    if blob.len() != HEADER_SIZE + SALT_SIZE + NONCE_SIZE + level.secret_key_size() + TAG_SIZE {
+        return Err(AegisQError::KeySerializationError(
+            "wrapped blob size does not match its security level",
+        ));
+    }
+    Ok(level)
+}
+
+/// Descifra un blob y retorna la llave secreta en `Zeroizing<Vec<u8>>`.
+///
+/// # Errors
+/// - `AegisQError::KeySerializationError` si magic/version son invalidos o el blob esta truncado.
+/// - `AegisQError::DecryptionFailed` si la contrasena es incorrecta o el tag AES-GCM no verifica.
+///   (El error es INDISTINGUIBLE entre "contrasena incorrecta" y "blob corrupto".)
+/// - `AegisQError::InvalidParameter` si la llave ya estaba danada al guardarla.
+pub fn unwrap_secret_key(
+    blob: &[u8],
+    password: &[u8],
+) -> Result<(Zeroizing<Vec<u8>>, SecurityLevel), AegisQError> {
+    let level = read_level(blob)?;
 
     let salt: [u8; SALT_SIZE] = blob[HEADER_SIZE..HEADER_SIZE + SALT_SIZE]
         .try_into()

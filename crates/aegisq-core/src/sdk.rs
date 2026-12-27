@@ -11,10 +11,15 @@ use crate::hybrid;
 use crate::kem::{self, SecurityLevel};
 use crate::key_wrap;
 use crate::pem;
-use crate::stream::{self as frames, STREAM_OVERHEAD_PER_CHUNK, stream_header_size};
+use crate::stream::{
+    self as frames, MAX_CHUNK_SIZE, STREAM_OVERHEAD_PER_CHUNK, stream_header_size,
+};
 
 /// Plaintext bytes per frame. Same default as the Python package.
 const CHUNK_SIZE: usize = 64 * 1024;
+
+const NOT_A_STREAM: AegisQError =
+    AegisQError::InvalidParameter("the data does not look like an AegisQ stream");
 
 /// Size of the matrix seed that ends every encoded public key.
 const RHO_SIZE: usize = 32;
@@ -71,6 +76,15 @@ impl PublicKey {
         self.level
     }
 
+    /// Short identifier of the key: 16 hexadecimal digits, the same ones that Python shows.
+    ///
+    /// It tells your own keys apart. **It does not prove whose key it is**: 64 bits are too
+    /// few to stop someone who looks for another key with the same fingerprint. To check a
+    /// key that you received, compare the whole key over a channel that you trust.
+    pub fn fingerprint(&self) -> String {
+        kem::public_key_fingerprint(&self.bytes)
+    }
+
     /// Encrypts `plaintext`, held whole in memory, for the owner of this key.
     ///
     /// # Errors
@@ -84,7 +98,7 @@ impl fmt::Debug for PublicKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PublicKey")
             .field("level", &self.level)
-            .field("fingerprint", &kem::public_key_fingerprint(&self.bytes))
+            .field("fingerprint", &self.fingerprint())
             .finish()
     }
 }
@@ -165,6 +179,18 @@ impl SecretKey {
         let blob = pem::decode(pem::ENCRYPTED_SECRET_KEY, text)?;
         let (bytes, level) = key_wrap::unwrap_secret_key(&blob, password)?;
         Ok(Self { bytes, level })
+    }
+
+    /// Security level that an encrypted key declares, without its password.
+    ///
+    /// **It is not authenticated**: anyone who can write the text can change it. Only
+    /// [`from_encrypted_pem`](Self::from_encrypted_pem) proves that the key is intact.
+    ///
+    /// # Errors
+    /// [`AegisQError::KeySerializationError`] if the text is not an encrypted key or its
+    /// size does not match the level.
+    pub fn encrypted_pem_level(text: &str) -> Result<SecurityLevel, AegisQError> {
+        key_wrap::wrapped_level(&pem::decode(pem::ENCRYPTED_SECRET_KEY, text)?)
     }
 }
 
@@ -347,5 +373,152 @@ impl<'k> StreamDecryptor<'k> {
             Some(frames) if !self.failed => frames.finalize(),
             _ => Err(AegisQError::DecryptionFailed),
         }
+    }
+}
+
+/// What a [`StreamInspector`] read from the structure of a stream. **Not authenticated.**
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StreamInfo {
+    /// Security level of the key that decrypts the stream.
+    pub level: SecurityLevel,
+    /// Plaintext bytes in the frames that arrived whole.
+    pub plaintext_len: u64,
+    /// Whether the data finishes with the end of the stream.
+    pub complete: bool,
+}
+
+/// Recognizes a stream and reads its level without a key.
+///
+/// A stream has no signature: it is recognized because its frame lengths fit together.
+/// **Nothing is authenticated.** Anyone can make data that looks like a stream, and other
+/// data can look like one by chance, though rarely. Use the result to inform a person or
+/// to choose a key; only [`StreamDecryptor`] proves that the content is intact.
+///
+/// It reads all the data but does not store it.
+#[derive(Debug, Clone)]
+pub struct StreamInspector {
+    candidates: Vec<Candidate>,
+}
+
+/// The data read as a stream of one level.
+#[derive(Debug, Clone)]
+struct Candidate {
+    level: SecurityLevel,
+    /// Bytes to ignore before the next length.
+    skip: u64,
+    word: [u8; 4],
+    word_len: usize,
+    /// Limit of each frame. 0 until it is read.
+    chunk_size: u32,
+    /// Plaintext of the frame that `skip` is crossing.
+    current: u32,
+    plaintext_len: u64,
+    last: bool,
+}
+
+impl Candidate {
+    fn new(level: SecurityLevel) -> Self {
+        Self {
+            level,
+            skip: (stream_header_size(level) - 4) as u64,
+            word: [0; 4],
+            word_len: 0,
+            chunk_size: 0,
+            current: 0,
+            plaintext_len: 0,
+            last: false,
+        }
+    }
+
+    /// Returns whether the data can still be a stream of this level.
+    fn update(&mut self, mut data: &[u8]) -> bool {
+        loop {
+            let skipped = usize::try_from(self.skip).map_or(data.len(), |n| n.min(data.len()));
+            data = &data[skipped..];
+            self.skip -= skipped as u64;
+            if self.skip > 0 {
+                return true;
+            }
+            self.plaintext_len += u64::from(core::mem::take(&mut self.current));
+            if self.last || data.is_empty() {
+                return data.is_empty();
+            }
+
+            let (head, tail) = data.split_at(data.len().min(4 - self.word_len));
+            self.word[self.word_len..self.word_len + head.len()].copy_from_slice(head);
+            self.word_len += head.len();
+            data = tail;
+            if self.word_len < 4 {
+                return true;
+            }
+            self.word_len = 0;
+            let value = u32::from_be_bytes(self.word);
+            if self.chunk_size == 0 {
+                if value == 0 || value > MAX_CHUNK_SIZE {
+                    return false;
+                }
+                self.chunk_size = value;
+            } else {
+                if value > self.chunk_size {
+                    return false;
+                }
+                self.current = value;
+                self.last = value == 0;
+                self.skip = u64::from(value) + (STREAM_OVERHEAD_PER_CHUNK - 4) as u64;
+            }
+        }
+    }
+
+    fn info(&self) -> StreamInfo {
+        StreamInfo {
+            level: self.level,
+            plaintext_len: self.plaintext_len,
+            complete: self.last && self.skip == 0,
+        }
+    }
+}
+
+impl StreamInspector {
+    /// Starts inspecting data from its first byte.
+    pub fn new() -> Self {
+        Self {
+            candidates: SecurityLevel::all()
+                .iter()
+                .map(|&level| Candidate::new(level))
+                .collect(),
+        }
+    }
+
+    /// Adds data, in pieces of any size.
+    ///
+    /// # Errors
+    /// [`AegisQError::InvalidParameter`] as soon as the data cannot be a stream, and on
+    /// every call after that. There is no need to read the rest.
+    pub fn update(&mut self, data: &[u8]) -> Result<(), AegisQError> {
+        self.candidates.retain_mut(|c| c.update(data));
+        if self.candidates.is_empty() {
+            return Err(NOT_A_STREAM);
+        }
+        Ok(())
+    }
+
+    /// Ends the data and returns what it looks like.
+    ///
+    /// # Errors
+    /// [`AegisQError::InvalidParameter`] if it does not look like a stream, or if it was
+    /// cut before the end of its first frame, which is too little to recognize it.
+    pub fn finalize(self) -> Result<StreamInfo, AegisQError> {
+        let found = || self.candidates.iter().map(Candidate::info);
+        found()
+            .find(|info| info.complete)
+            .or_else(|| found().find(|info| info.plaintext_len > 0))
+            .ok_or(NOT_A_STREAM)
+    }
+}
+
+impl Default for StreamInspector {
+    fn default() -> Self {
+        Self::new()
     }
 }
