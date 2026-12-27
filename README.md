@@ -263,7 +263,7 @@ class KeyPair:
 AegisQError(Exception)                          Base exception
 ├── DecapsulationError(AegisQError)             Exported structural error type
 ├── DecryptionError(AegisQError)               AES-GCM auth tag failed (tampered or wrong key)
-├── InvalidParameterError(AegisQError)          Incorrect parameter sizes
+├── InvalidParameterError(AegisQError)          Incorrect sizes, invalid public key or damaged secret key
 ├── KeySerializationError(AegisQError)          Malformed key serialization
 ├── RngError(AegisQError)                      OS CSPRNG unavailable
 └── SessionExpiredError(AegisQError)           Attempted operation on closed EphemeralSession
@@ -279,27 +279,24 @@ from aegisq import AegisQError, DecryptionError
 
 ## Architecture
 
-AegisQ is structured in three hermetic layers. Each layer only depends on the one below it:
+All the cryptography is in one Rust core. Python applications reach it through a thin bridge, and Rust applications use it directly.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Layer 3: Python API  (aegisq/)                             │
-│  AegisCipher, MlKem, SecurityLevel, exception hierarchy     │
-│  Type hints, docstrings, developer-facing abstractions       │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 2: FFI Bridge  (crates/aegisq-pyo3/)                 │
-│  PyO3 bindings, GIL release, borrowed byte-slice inputs      │
-│  No cryptographic logic — pure translation layer             │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 1: Rust Core   (crates/aegisq-core/)                 │
-│  ML-KEM (FIPS 203), AES-256-GCM, Transit Package assembly   │
-│  #![no_std] compatible, timing defenses, scoped zeroize      │
-└─────────────────────────────────────────────────────────────┘
-```
+![Map of AegisQ. A Python application uses the aegisq package, then the bridge, then the Rust core through hazmat. A Rust application uses the core's public API. The website examples use the core compiled to WebAssembly. Inside the core are ML-KEM, AES-256-GCM and the message and file formats.](https://raw.githubusercontent.com/AC-Santiago/AegisQ/develop/docs/diagrams/architecture.svg)
 
-- **Layer 1** implements all cryptographic math in pure Rust with `no_std` compatibility. It has no knowledge of Python.
-- **Layer 2** translates Rust types to Python types via PyO3 and releases the GIL during expensive operations.
-- **Layer 3** provides the ergonomic Python classes that end users interact with.
+- **Python package** (`aegisq/`): the classes and functions that Python applications import.
+- **Bridge** (`crates/aegisq-pyo3/`): converts types, turns Rust errors into Python exceptions and releases the GIL. It has no cryptographic logic.
+- **Rust core** (`crates/aegisq-core/`): ML-KEM, AES-256-GCM, streaming and the encryption of stored secret keys. It is `no_std` and knows nothing about Python.
+- **Command line** (`crates/aegisq-cli/`): a Rust application that only uses the public API of the core.
+
+### Encrypting
+
+![Encrypting. The core checks the public key; if it is not valid, it returns InvalidParameterError. ML-KEM creates a new 32-byte secret and a capsule. AES-256-GCM encrypts the message with that secret and a new nonce, and makes the tag. The core joins capsule, nonce, tag and data into the encrypted package, without the secret.](https://raw.githubusercontent.com/AC-Santiago/AegisQ/develop/docs/diagrams/encrypt.svg)
+
+### Decrypting
+
+![Decrypting, in four steps. 1: a package that is too short returns InvalidParameterError. 2: a secret key with a wrong size or hash returns InvalidParameterError. 3: ML-KEM opens the capsule; if it was altered, the result is another secret, with no error. 4: AES-256-GCM verifies the tag; if it does not match, it returns DecryptionError and no data. If it matches, it returns the message.](https://raw.githubusercontent.com/AC-Santiago/AegisQ/develop/docs/diagrams/decrypt.svg)
+
+The [architecture guide](https://docs.aegisq.dev/internals/architecture/) explains each step and the limits.
 
 ---
 
@@ -380,8 +377,10 @@ The table summarizes current manifest requirements, not exact resolved versions 
 | `shake` | 0.1 | SHAKE-128/256 for ML-KEM (no_std) |
 | `zeroize` | 1.9 | Cleanup of selected secret buffers |
 | `subtle` | 2.6 | Constant-time comparisons |
+| `argon2`, `blake2` | 0.6, 0.11 | Argon2id for password-protected secret keys (no_std) |
 | `getrandom` | 0.4 | Cross-platform CSPRNG (no_std) |
-| `pyo3` | 0.29 | Rust-Python FFI bindings (abi3-py311) |
+| `base64` | 0.23 | Text encoding of keys (no_std) |
+| `pyo3` | 0.30 | Rust-Python FFI bindings (abi3-py311) |
 
 ---
 
