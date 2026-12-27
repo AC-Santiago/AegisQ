@@ -38,6 +38,7 @@ required-features = ["hazmat"]
 
 [[example]]
 name = "secret_branches"
+required-features = ["hazmat"]
 
 [[test]]
 name = "zeroize"
