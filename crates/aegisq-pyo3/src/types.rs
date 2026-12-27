@@ -136,11 +136,10 @@ impl KeyPair {
 
     /// Exporta la clave secreta cifrada como blob binario opaco.
     ///
-    /// Layout del blob: magic("AQPK") | version(1) | level_id(1) | salt(16)
-    /// | nonce(12) | ciphertext | tag(16). Se cifra con AES-256-GCM usando
-    /// una clave derivada de `password` via HKDF-SHA3-256.
+    /// Se cifra con AES-256-GCM usando una clave derivada de `password` con Argon2id,
+    /// que necesita 64 MiB. Las versiones hasta 1.8 no leen este formato.
     ///
-    /// Libera el GIL durante HKDF + AES-GCM.
+    /// Libera el GIL mientras deriva la clave y cifra.
     ///
     /// Args:
     ///     password (bytes): Contrasena para derivar la clave de cifrado.
@@ -151,6 +150,7 @@ impl KeyPair {
     /// Raises:
     ///     RngError: Si el CSPRNG no esta disponible.
     ///     InvalidParameterError: Si la llave secreta tiene tamano incorrecto.
+    ///     MemoryError: Si no hay memoria para Argon2id.
     fn export_secret_key_raw<'py>(
         &self,
         py: Python<'py>,
@@ -175,6 +175,9 @@ impl KeyPair {
     ///
     /// Returns:
     ///     str: La clave privada cifrada como PEM.
+    ///
+    /// Raises:
+    ///     Los mismos errores que `export_secret_key_raw`.
     fn export_secret_key_pem<'py>(&self, py: Python<'py>, password: &[u8]) -> PyResult<String> {
         let blob = py
             .detach(|| self.wrap_secret_key_blob(password))

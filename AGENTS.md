@@ -229,6 +229,8 @@ Después de un release, `develop` debe avanzar a la siguiente prerelease mediant
 un PR de bump aislado en `pyproject.toml` y los manifiestos de ambos crates,
 manteniendo los lockfiles coherentes. No mezclar cambios funcionales ni asumir que
 la rama `main` o su versión de checkout siempre coinciden con el último PyPI.
+En otro PR, subir `RUST_VERSION` en `release.yml` a la versión estable de Rust:
+la RC y la final deben usar la misma.
 
 ### 12.5 TestPyPI antes de producción
 
@@ -243,6 +245,10 @@ la rama `main` o su versión de checkout siempre coinciden con el último PyPI.
 5. Llevar diferencias del release a `develop` mediante PR si hay diferencias de
    contenido, y preparar la siguiente prerelease. No crear PRs de sync vacíos
    porque los hashes difieran después de squash; comparar árboles completos.
+
+CLI: tiene versión propia y se publica después del SDK. Con su versión en `main`,
+`cargo publish` y el tag `cli-vX.Y.Z`, que crea las descargas con `cli-release.yml`.
+Cada cosa necesita su permiso.
 
 El tag debe estar en la punta de `develop` (RC) o de `main` (final) cuando corre
 `release.yml`; si la rama avanzó, el workflow falla. No mover tags: publicar otro
