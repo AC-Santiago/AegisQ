@@ -9,6 +9,21 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- **SDK de Rust, sin publicar** — `aegisq-core` ofrece `PublicKey`, `SecretKey`,
+  `StreamEncryptor` y `StreamDecryptor`. Lee y escribe los mismos paquetes,
+  streams y archivos de claves que Python. Diseño en `docs/adr/0001-rust-sdk.md`.
+
+### Changed
+- **Módulos internos de Rust** — `kem`, `hybrid`, `stream`, `key_wrap` y `mlkem`
+  solo son accesibles con la feature `hazmat`. La API de Python no cambia.
+
+### Fixed
+- **Bloque vacío en el core** — `encrypt_chunk` lo rechaza en vez de emitir un
+  final de stream válido. `encrypt_stream` de Python ya los omitía desde 1.5.1.
+- **Límite de bloques** — Un stream admite 2^32 - 1 bloques de datos. Al llegar
+  al límite devuelve un error en vez de abortar.
+
 ---
 
 ## [1.6.0] - 2026-12-27

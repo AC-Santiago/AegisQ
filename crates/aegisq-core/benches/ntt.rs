@@ -13,9 +13,9 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 
-use aegisq_core::mlkem::math::field::FieldElement;
-use aegisq_core::mlkem::math::ntt::{ntt, ntt_inverse, ntt_multiply};
-use aegisq_core::mlkem::params::N;
+use aegisq_core::hazmat::mlkem::math::field::FieldElement;
+use aegisq_core::hazmat::mlkem::math::ntt::{ntt, ntt_inverse, ntt_multiply};
+use aegisq_core::hazmat::mlkem::params::N;
 
 /// Construye un polinomio de test con coeficientes 0..N.
 fn make_test_poly() -> [FieldElement; N] {

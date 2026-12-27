@@ -4,12 +4,11 @@
 //! - SecurityLevel: enum con los 3 niveles de seguridad
 //! - KeyPair: par de claves (public_key, secret_key)
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyTuple};
 
-use aegisq_core::kem::SecurityLevel as CoreSecurityLevel;
-use aegisq_core::key_wrap;
+use aegisq_core::hazmat::kem::SecurityLevel as CoreSecurityLevel;
+use aegisq_core::hazmat::{key_wrap, pem};
 
 use crate::error::core_error_to_pyerr;
 
@@ -32,12 +31,12 @@ pub enum SecurityLevel {
     MlKem1024 = 1024,
 }
 
-impl From<SecurityLevel> for aegisq_core::kem::SecurityLevel {
+impl From<SecurityLevel> for aegisq_core::hazmat::kem::SecurityLevel {
     fn from(level: SecurityLevel) -> Self {
         match level {
-            SecurityLevel::MlKem512 => aegisq_core::kem::SecurityLevel::MlKem512,
-            SecurityLevel::MlKem768 => aegisq_core::kem::SecurityLevel::MlKem768,
-            SecurityLevel::MlKem1024 => aegisq_core::kem::SecurityLevel::MlKem1024,
+            SecurityLevel::MlKem512 => aegisq_core::hazmat::kem::SecurityLevel::MlKem512,
+            SecurityLevel::MlKem768 => aegisq_core::hazmat::kem::SecurityLevel::MlKem768,
+            SecurityLevel::MlKem1024 => aegisq_core::hazmat::kem::SecurityLevel::MlKem1024,
         }
     }
 }
@@ -98,8 +97,8 @@ impl KeyPair {
         // la clave (primeros 8 bytes de SHA3-256(public_key) en hex).
         // Nunca expone bytes crudos de la clave secreta, y la clave
         // publica solo se identifica via su fingerprint truncado.
-        // Detalles: ver `aegisq_core::kem::public_key_fingerprint`.
-        let fp = aegisq_core::kem::public_key_fingerprint(&self.public_key_bytes);
+        // Detalles: ver `aegisq_core::hazmat::kem::public_key_fingerprint`.
+        let fp = aegisq_core::hazmat::kem::public_key_fingerprint(&self.public_key_bytes);
         alloc::format!("KeyPair(level={:?}, fp={})", self.level, fp)
     }
 
@@ -108,7 +107,7 @@ impl KeyPair {
     /// Returns:
     ///     str: La clave publica en formato Base64 URL-safe sin padding `=`.
     fn public_key_b64(&self) -> String {
-        aegisq_core::kem::public_key_to_b64(&self.public_key_bytes)
+        aegisq_core::hazmat::kem::public_key_to_b64(&self.public_key_bytes)
     }
 
     // ── Serializacion v1.3.0 ────────────────────────────────────────
@@ -126,10 +125,7 @@ impl KeyPair {
     /// Returns:
     ///     str: La clave publica en formato PEM.
     fn public_key_pem(&self) -> String {
-        const HEADER: &str = "-----BEGIN ML-KEM PUBLIC KEY-----";
-        const FOOTER: &str = "-----END ML-KEM PUBLIC KEY-----";
-        let body = wrap_pem_lines(&STANDARD.encode(&self.public_key_bytes), 64);
-        alloc::format!("{HEADER}\n{body}\n{FOOTER}\n")
+        pem::encode(pem::PUBLIC_KEY, &self.public_key_bytes)
     }
 
     /// Exporta la clave publica en formato JSON.
@@ -145,7 +141,7 @@ impl KeyPair {
             SecurityLevel::MlKem768 => "ML_KEM_768",
             SecurityLevel::MlKem1024 => "ML_KEM_1024",
         };
-        let pk_b64 = aegisq_core::kem::public_key_to_b64(&self.public_key_bytes);
+        let pk_b64 = aegisq_core::hazmat::kem::public_key_to_b64(&self.public_key_bytes);
         alloc::format!(
             "{{\"algorithm\":\"ML-KEM\",\"level\":\"{}\",\"public_key\":\"{}\"}}",
             level_name,
@@ -198,10 +194,7 @@ impl KeyPair {
         let blob = py
             .detach(|| self.wrap_secret_key_blob(password))
             .map_err(core_error_to_pyerr)?;
-        const HEADER: &str = "-----BEGIN ENCRYPTED ML-KEM PRIVATE KEY-----";
-        const FOOTER: &str = "-----END ENCRYPTED ML-KEM PRIVATE KEY-----";
-        let body = wrap_pem_lines(&STANDARD.encode(&blob), 64);
-        Ok(alloc::format!("{HEADER}\n{body}\n{FOOTER}\n"))
+        Ok(pem::encode(pem::ENCRYPTED_SECRET_KEY, &blob))
     }
 }
 
@@ -220,33 +213,11 @@ impl KeyPair {
     /// Helper privado: cifra la secret_key con la contrasena y retorna el blob binario.
     /// Usado tanto por `export_secret_key_raw` como por `export_secret_key_pem`.
     ///
-    /// Genera salt y nonce con `getrandom`, luego delega a `aegisq_core::key_wrap`.
     /// Esta funcion NO toca el GIL — el caller debe usar `py.detach(...)`.
     fn wrap_secret_key_blob(
         &self,
         password: &[u8],
-    ) -> Result<alloc::vec::Vec<u8>, aegisq_core::error::AegisQError> {
-        let core_level: CoreSecurityLevel = self.level.into();
-
-        // Generar salt + nonce en Capa 2 (NO en Capa 1 — se mantiene pura).
-        let mut salt = [0u8; key_wrap::SALT_SIZE];
-        let mut nonce = [0u8; key_wrap::NONCE_SIZE];
-        getrandom::fill(&mut salt).map_err(|_| aegisq_core::error::AegisQError::RngError)?;
-        getrandom::fill(&mut nonce).map_err(|_| aegisq_core::error::AegisQError::RngError)?;
-
-        key_wrap::wrap_secret_key(&self.secret_key_bytes, password, core_level, salt, nonce)
+    ) -> Result<alloc::vec::Vec<u8>, aegisq_core::AegisQError> {
+        key_wrap::wrap_secret_key(&self.secret_key_bytes, password, self.level.into())
     }
-}
-
-/// Helper privado: divide un string Base64 en lineas de longitud `width`.
-/// Usado por los metodos que generan PEM.
-fn wrap_pem_lines(b64: &str, width: usize) -> alloc::string::String {
-    let mut out = alloc::string::String::with_capacity(b64.len() + b64.len() / width);
-    for (i, ch) in b64.chars().enumerate() {
-        if i > 0 && i % width == 0 {
-            out.push('\n');
-        }
-        out.push(ch);
-    }
-    out
 }

@@ -32,10 +32,7 @@ name = "aegisq-pyo3"
 version = "1.7.0-rc1"
 dependencies = [
  "aegisq-core",
- "base64",
- "getrandom",
  "pyo3",
- "zeroize",
 ]
 
 [[package]]

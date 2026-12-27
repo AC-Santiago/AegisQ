@@ -7,44 +7,13 @@
 //! Estas funciones operan sobre bytes/strings y NO dependen de la clase KeyPair.
 //! La Capa 3 (Python) las envuelve con la API de alto nivel (save_/load_).
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::error::core_error_to_pyerr;
 use crate::types::SecurityLevel;
-use aegisq_core::kem::{self, SecurityLevel as CoreSecurityLevel};
-use aegisq_core::key_wrap;
-
-// ── Constantes de formato PEM ────────────────────────────────────────────
-
-const PEM_PUBLIC_HEADER: &str = "-----BEGIN ML-KEM PUBLIC KEY-----";
-const PEM_PUBLIC_FOOTER: &str = "-----END ML-KEM PUBLIC KEY-----";
-const PEM_ENCRYPTED_HEADER: &str = "-----BEGIN ENCRYPTED ML-KEM PRIVATE KEY-----";
-const PEM_ENCRYPTED_FOOTER: &str = "-----END ENCRYPTED ML-KEM PRIVATE KEY-----";
-
-/// Une las lineas de un cuerpo PEM en un solo string sin saltos de linea.
-fn unwrap_pem_body(body: &str) -> String {
-    body.chars().filter(|c| !c.is_whitespace()).collect()
-}
-
-/// Extrae el cuerpo entre header y footer. Retorna error si falta alguno.
-fn extract_pem_body<'a>(
-    pem: &'a str,
-    header: &str,
-    footer: &str,
-) -> Result<&'a str, aegisq_core::error::AegisQError> {
-    let after_header =
-        pem.find(header)
-            .ok_or(aegisq_core::error::AegisQError::KeySerializationError(
-                "PEM header not found",
-            ))?;
-    let body_start = after_header + header.len();
-    let after_footer = pem[body_start..].find(footer).ok_or(
-        aegisq_core::error::AegisQError::KeySerializationError("PEM footer not found"),
-    )?;
-    Ok(&pem[body_start..body_start + after_footer])
-}
+use aegisq_core::hazmat::kem::{self, SecurityLevel as CoreSecurityLevel};
+use aegisq_core::hazmat::{key_wrap, pem as core_pem};
 
 // ── Funciones de carga de llave PUBLICA ──────────────────────────────────
 
@@ -69,18 +38,7 @@ pub fn load_public_key_pem<'py>(
 ) -> PyResult<Bound<'py, PyBytes>> {
     let core_level: CoreSecurityLevel = level.into();
 
-    let body =
-        extract_pem_body(pem, PEM_PUBLIC_HEADER, PEM_PUBLIC_FOOTER).map_err(core_error_to_pyerr)?;
-
-    let b64 = unwrap_pem_body(body);
-    let bytes = STANDARD
-        .decode(&b64)
-        .map_err(|_| {
-            aegisq_core::error::AegisQError::KeySerializationError(
-                "PEM body is not valid Base64 STANDARD",
-            )
-        })
-        .map_err(core_error_to_pyerr)?;
+    let bytes = core_pem::decode(core_pem::PUBLIC_KEY, pem).map_err(core_error_to_pyerr)?;
 
     // Validar tamano para el nivel — AegisQError::InvalidParameter se mapea solo
     kem::validate_public_key_size(&bytes, core_level).map_err(core_error_to_pyerr)?;
@@ -114,7 +72,7 @@ pub fn load_public_key_json<'py>(
 
     if algorithm != "ML-KEM" {
         return Err(core_error_to_pyerr(
-            aegisq_core::error::AegisQError::KeySerializationError(
+            aegisq_core::AegisQError::KeySerializationError(
                 "unsupported algorithm (expected 'ML-KEM')",
             ),
         ));
@@ -126,7 +84,7 @@ pub fn load_public_key_json<'py>(
         "ML_KEM_1024" => CoreSecurityLevel::MlKem1024,
         _ => {
             return Err(core_error_to_pyerr(
-                aegisq_core::error::AegisQError::KeySerializationError(
+                aegisq_core::AegisQError::KeySerializationError(
                     "unsupported level in JSON (expected ML_KEM_512/768/1024)",
                 ),
             ));
@@ -145,26 +103,26 @@ pub fn load_public_key_json<'py>(
 fn extract_json_string(
     json: &str,
     key: &str,
-) -> Result<alloc::string::String, aegisq_core::error::AegisQError> {
+) -> Result<alloc::string::String, aegisq_core::AegisQError> {
     let needle = alloc::format!("\"{}\":", key);
-    let key_pos =
-        json.find(&needle)
-            .ok_or(aegisq_core::error::AegisQError::KeySerializationError(
-                "missing JSON field",
-            ))?;
+    let key_pos = json
+        .find(&needle)
+        .ok_or(aegisq_core::AegisQError::KeySerializationError(
+            "missing JSON field",
+        ))?;
     let after_key = key_pos + needle.len();
     let rest = &json[after_key..];
     let rest = rest.trim_start();
 
     // Esperamos string que empieza con "
-    let rest =
-        rest.strip_prefix('"')
-            .ok_or(aegisq_core::error::AegisQError::KeySerializationError(
-                "JSON field value is not a string",
-            ))?;
+    let rest = rest
+        .strip_prefix('"')
+        .ok_or(aegisq_core::AegisQError::KeySerializationError(
+            "JSON field value is not a string",
+        ))?;
     let end = rest
         .find('"')
-        .ok_or(aegisq_core::error::AegisQError::KeySerializationError(
+        .ok_or(aegisq_core::AegisQError::KeySerializationError(
             "unterminated JSON string value",
         ))?;
     Ok(alloc::string::String::from(&rest[..end]))
@@ -217,17 +175,8 @@ pub fn load_secret_key_pem<'py>(
     pem: &str,
     password: &[u8],
 ) -> PyResult<(Bound<'py, PyBytes>, SecurityLevel)> {
-    let body = extract_pem_body(pem, PEM_ENCRYPTED_HEADER, PEM_ENCRYPTED_FOOTER)
-        .map_err(core_error_to_pyerr)?;
-    let b64 = unwrap_pem_body(body);
-    let blob = STANDARD
-        .decode(&b64)
-        .map_err(|_| {
-            aegisq_core::error::AegisQError::KeySerializationError(
-                "PEM ENCRYPTED body is not valid Base64 STANDARD",
-            )
-        })
-        .map_err(core_error_to_pyerr)?;
+    let blob =
+        core_pem::decode(core_pem::ENCRYPTED_SECRET_KEY, pem).map_err(core_error_to_pyerr)?;
 
     let result = py.detach(|| key_wrap::unwrap_secret_key(&blob, password));
     match result {
