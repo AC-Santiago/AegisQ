@@ -34,6 +34,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   pública se rechazan los coeficientes iguales o mayores que q (FIPS 203 §7.2)
   con `InvalidParameterError`, como ya ocurría con un tamaño incorrecto. Las
   claves generadas por AegisQ no se ven afectadas.
+- **Claves privadas dañadas** — Al cargar una clave privada, descifrar o
+  desencapsular se comprueba que su parte pública coincide con el hash guardado
+  (FIPS 203 §7.3). Si no coincide, el error es `InvalidParameterError`. Antes,
+  descifrar daba `DecryptionError` y `decapsulate` devolvía un secreto incorrecto
+  sin avisar. **Si capturas solo `DecryptionError` al descifrar, revisa tu
+  código.** No detecta daños en el resto de la clave (`s` y `z`). Las claves
+  íntegras de versiones anteriores siguen cargando.
 
 ### Fixed
 - **Bloque vacío en el core** — `encrypt_chunk` lo rechaza en vez de emitir un

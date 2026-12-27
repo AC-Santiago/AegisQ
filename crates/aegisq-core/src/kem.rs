@@ -9,7 +9,9 @@ use crate::mlkem::decaps::ml_kem_decaps;
 use crate::mlkem::encaps::{ml_kem_encaps, ml_kem_encaps_deterministic};
 use crate::mlkem::keygen::{ml_kem_keygen, ml_kem_keygen_deterministic};
 use crate::mlkem::params::Q;
+use crate::mlkem::sampling::hash_h;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use subtle::ConstantTimeEq;
 
 /// Nivel de seguridad ML-KEM segun FIPS 203.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -149,8 +151,8 @@ pub fn encapsulate(
 /// A 32-byte shared secret.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` if `capsule` or `secret_key` have wrong sizes
-///   (structural errors only — NOT for invalid ciphertext content)
+/// - `AegisQError::InvalidParameter` if `capsule` has the wrong size or `secret_key`
+///   is not valid (NOT for invalid ciphertext content)
 pub fn decapsulate(
     capsule: &[u8],
     secret_key: &[u8],
@@ -319,15 +321,23 @@ pub fn validate_public_key(pk: &[u8], level: SecurityLevel) -> Result<(), AegisQ
     Ok(())
 }
 
-/// Valida que los bytes corresponden al tamano esperado de una llave secreta para el nivel dado.
+/// Comprueba una llave secreta antes de usarla (FIPS 203 §7.3): tamano del nivel y
+/// H(ek) guardado igual al calculado. No detecta danos en `dk_pke` ni en `z`.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` si el tamano no coincide.
-pub fn validate_secret_key_size(sk: &[u8], level: SecurityLevel) -> Result<(), AegisQError> {
-    let expected = level.secret_key_size();
-    if sk.len() != expected {
+/// - `AegisQError::InvalidParameter` si alguna de las dos comprobaciones falla.
+pub fn validate_secret_key(sk: &[u8], level: SecurityLevel) -> Result<(), AegisQError> {
+    if sk.len() != level.secret_key_size() {
         return Err(AegisQError::InvalidParameter(
             "secret key size does not match the specified security level",
+        ));
+    }
+    // dk = dk_pke || ek || H(ek) || z, y dk_pke mide lo que ek sin su semilla.
+    let ek_size = level.public_key_size();
+    let (ek, rest) = sk[ek_size - 32..].split_at(ek_size);
+    if !bool::from(hash_h(ek).ct_eq(&rest[..32])) {
+        return Err(AegisQError::InvalidParameter(
+            "secret key is damaged: its public key does not match the stored hash",
         ));
     }
     Ok(())
@@ -451,25 +461,38 @@ mod validation_tests {
     }
 
     #[test]
-    fn validate_secret_key_size_accepts_correct_sizes() {
-        for level in [
-            SecurityLevel::MlKem512,
-            SecurityLevel::MlKem768,
-            SecurityLevel::MlKem1024,
-        ] {
-            let sk = alloc::vec![0u8; level.secret_key_size()];
-            assert!(
-                validate_secret_key_size(&sk, level).is_ok(),
-                "valid size for {level:?} must be accepted"
-            );
+    fn secret_key_check_covers_public_key_and_hash_only() {
+        for &level in SecurityLevel::all() {
+            let valid = generate_keypair(level).unwrap().secret_key;
+            let ek_start = level.public_key_size() - 32;
+            let z_start = valid.len() - 32;
+            assert!(validate_secret_key(&valid, level).is_ok());
+            for at in [
+                0,
+                ek_start - 1,
+                ek_start,
+                z_start - 33,
+                z_start - 32,
+                z_start - 1,
+                z_start,
+            ] {
+                let mut sk = valid.clone();
+                sk[at] ^= 1;
+                let covered = (ek_start..z_start).contains(&at);
+                assert_eq!(
+                    validate_secret_key(&sk, level).is_err(),
+                    covered,
+                    "{level:?} {at}"
+                );
+            }
         }
     }
 
     #[test]
-    fn validate_secret_key_size_rejects_wrong_sizes() {
+    fn validate_secret_key_rejects_wrong_sizes() {
         let sk = alloc::vec![0u8; 100];
         assert!(matches!(
-            validate_secret_key_size(&sk, SecurityLevel::MlKem768),
+            validate_secret_key(&sk, SecurityLevel::MlKem768),
             Err(AegisQError::InvalidParameter(_))
         ));
     }

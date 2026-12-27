@@ -70,6 +70,19 @@ fn public_key_rejects_wrong_sizes_and_unreduced_coefficients() {
 }
 
 #[test]
+fn damaged_secret_key_is_rejected_only_with_the_right_password() {
+    let pem = include_str!("data/damaged-secret-key-512.pem");
+    assert!(matches!(
+        SecretKey::from_encrypted_pem(pem, b"fixture"),
+        Err(AegisQError::InvalidParameter(_))
+    ));
+    assert_eq!(
+        SecretKey::from_encrypted_pem(pem, b"wrong").unwrap_err(),
+        AegisQError::DecryptionFailed
+    );
+}
+
+#[test]
 fn empty_password_is_rejected() {
     let secret = SecretKey::generate(SecurityLevel::MlKem512).unwrap();
     assert!(matches!(

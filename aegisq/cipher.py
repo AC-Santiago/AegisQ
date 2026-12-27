@@ -216,7 +216,8 @@ class AegisCipher:
         Raises:
             DecryptionError: Si el Auth Tag de AES-GCM es invalido
                 (payload manipulado o clave incorrecta).
-            InvalidParameterError: Si el paquete tiene tamano incorrecto.
+            InvalidParameterError: Si el paquete tiene tamano incorrecto o la
+                clave secreta no es valida o esta danada.
         """
         return bytes(decrypt_hybrid(encrypted_package, secret_key, self._level))
 
@@ -321,7 +322,7 @@ class AegisCipher:
                 marker falta o es invalido, o si hay datos despues de el
                 en el mismo bloque.
             InvalidParameterError: Si el header esta malformado o la
-                clave secreta tiene tamano incorrecto.
+                clave secreta no es valida o esta danada.
         """
         iterator = iter(ciphertext_chunks)
 
@@ -487,7 +488,8 @@ class AegisCipher:
         Raises:
             DecryptionError: Si el Auth Tag de AES-GCM es invalido
                 (payload manipulado o clave incorrecta).
-            InvalidParameterError: Si el paquete tiene tamano incorrecto.
+            InvalidParameterError: Si el paquete tiene tamano incorrecto o la
+                clave secreta no es valida o esta danada.
         """
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(

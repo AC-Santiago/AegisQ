@@ -65,7 +65,7 @@ Decrypts an iterable of ciphertext chunks and yields plaintext chunks.
 An early stop can miss a later authentication or truncation error. Stage output and publish it only after full iteration succeeds. Since 1.7, data that arrives in the same block as the authenticated EOF, after it, raises `DecryptionError`. That data is never yielded. Data in later blocks is not read and **not detected**: see [Data after the end](#data-after-the-end).
 :::
 
-**Raises:** `DecryptionError` if an AES-GCM tag does not verify, if the EOF marker is missing or invalid, if there is data after it in the same block, or if the stream header is truncated; `InvalidParameterError` if the header is malformed or the secret key has the wrong size.
+**Raises:** `DecryptionError` if an AES-GCM tag does not verify, if the EOF marker is missing or invalid, if there is data after it in the same block, or if the stream header is truncated; `InvalidParameterError` if the header is malformed or the secret key has the wrong size or is [damaged](/api-reference/key-serialization/#load_secret_key).
 
 ### Data after the end
 

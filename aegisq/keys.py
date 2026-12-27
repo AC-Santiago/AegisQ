@@ -179,6 +179,8 @@ def load_secret_key(
     Raises:
         DecryptionError: Si la contrasena es incorrecta o el archivo esta corrupto.
         KeySerializationError: Si el PEM/Base64/magic son invalidos.
+        InvalidParameterError: Si la llave ya estaba danada al guardarla. Solo se
+            detectan danos en su parte publica o en el hash de esta.
         OSError: Si no se puede leer el archivo.
     """
     text = Path(path).read_text(encoding="utf-8")

@@ -139,6 +139,7 @@ Lee un archivo PEM cifrado, verifica el auth tag y retorna la clave secreta como
 **Lanza:**
 - `DecryptionError` — contraseña incorrecta o archivo corrupto
 - `KeySerializationError` — header PEM, Base64, o magic/version inválidos
+- `InvalidParameterError` — la clave ya estaba dañada al guardarla (véase más abajo)
 - `OSError` — el archivo no se puede leer
 
 ```python
@@ -150,6 +151,12 @@ plaintext = cipher.decrypt(encrypted_package, sk)
 
 :::note[Contraseña incorrecta vs. archivo manipulado]
 En un blob estructuralmente válido, una contraseña incorrecta o un ciphertext/tag autenticado manipulado produce `DecryptionError`. Un sobre o header malformado puede producir `KeySerializationError`; no todo archivo corrupto llega a la autenticación.
+:::
+
+:::caution[Claves secretas dañadas]
+Desde 1.7, al cargar, descifrar y desencapsular se comprueba que la clave pública incluida en la secreta coincide con su hash guardado (FIPS 203 §7.3). Si no coincide, se lanza `InvalidParameterError`. Al cargar, la comprobación va después de verificar la contraseña, así que una contraseña incorrecta sigue lanzando `DecryptionError`.
+
+La comprobación **solo detecta daños en la parte pública o en su hash**. No detecta daños en las otras partes, `s` y `z`: una clave con `s` dañada se carga sin error y falla después con `DecryptionError`, y `MlKem.decapsulate` devuelve un secreto incorrecto sin avisar. Para verificar una clave guardada, cárguela y descifre un mensaje de prueba.
 :::
 
 ## Funciones de Conveniencia Solo-String

@@ -65,7 +65,7 @@ Descifra un iterable de chunks de ciphertext y produce chunks de plaintext.
 Detenerse antes puede ocultar errores posteriores de autenticación o truncado. Guarde la salida provisionalmente y publíquela solo tras completar la iteración sin errores. Desde 1.7, los datos que llegan en el mismo bloque que el EOF autenticado, después de él, lanzan `DecryptionError`. Esos datos nunca se entregan. Los de bloques posteriores no se leen y **no se detectan**: consulte [Datos después del final](#datos-después-del-final).
 :::
 
-**Lanza:** `DecryptionError` si un tag de AES-GCM no verifica, si el marcador EOF falta o es inválido, si hay datos después de él en el mismo bloque, o si el header del stream está truncado; `InvalidParameterError` si el header está malformado o la clave secreta tiene tamaño incorrecto.
+**Lanza:** `DecryptionError` si un tag de AES-GCM no verifica, si el marcador EOF falta o es inválido, si hay datos después de él en el mismo bloque, o si el header del stream está truncado; `InvalidParameterError` si el header está malformado o la clave secreta tiene tamaño incorrecto o está [dañada](/es/api-reference/key-serialization/#load_secret_key).
 
 ### Datos después del final
 

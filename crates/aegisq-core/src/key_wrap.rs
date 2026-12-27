@@ -26,7 +26,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::AegisQError;
 use crate::kdf::hkdf_sha3_256;
-use crate::kem::SecurityLevel;
+use crate::kem::{SecurityLevel, validate_secret_key};
 
 /// Magic bytes que identifican un blob AegisQ.
 pub const MAGIC: &[u8; 4] = b"AQPK";
@@ -150,6 +150,7 @@ fn wrap_secret_key_with(
 /// - `AegisQError::KeySerializationError` si magic/version son invalidos o el blob esta truncado.
 /// - `AegisQError::DecryptionFailed` si la contrasena es incorrecta o el tag AES-GCM no verifica.
 ///   (El error es INDISTINGUIBLE entre "contrasena incorrecta" y "blob corrupto".)
+/// - `AegisQError::InvalidParameter` si la llave ya estaba danada al guardarla.
 pub fn unwrap_secret_key(
     blob: &[u8],
     password: &[u8],
@@ -200,28 +201,48 @@ pub fn unwrap_secret_key(
     // `nonce_bytes` ya fue validado arriba (NONCE_SIZE bytes).
     let nonce = Nonce::try_from(&nonce_bytes[..])
         .map_err(|_| AegisQError::KeySerializationError("invalid nonce length"))?;
-    let plaintext = cipher
-        .decrypt(&nonce, ct_with_tag)
-        .map_err(|_| AegisQError::DecryptionFailed)?;
+    let plaintext = Zeroizing::new(
+        cipher
+            .decrypt(&nonce, ct_with_tag)
+            .map_err(|_| AegisQError::DecryptionFailed)?,
+    );
 
     // 9. Validar que la longitud recuperada coincida con el tamano esperado para el nivel
     if plaintext.len() != level.secret_key_size() {
         // Tratar como fallo de autenticacion (no filtrar que el tamano fue incorrecto)
         return Err(AegisQError::DecryptionFailed);
     }
+    // El blob es autentico: si falla, la llave ya estaba danada al guardarla.
+    validate_secret_key(&plaintext, level)?;
 
     wrap_key.zeroize();
-    Ok((Zeroizing::new(plaintext), level))
+    Ok((plaintext, level))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kem::generate_keypair;
+
+    #[test]
+    fn key_damaged_before_wrapping_is_rejected() {
+        let level = SecurityLevel::MlKem512;
+        let mut sk = generate_keypair(level).unwrap().secret_key;
+        let hash_start = sk.len() - 64;
+        sk[hash_start] ^= 1;
+        let blob = wrap_secret_key(&sk, b"pwd", level).unwrap();
+        assert!(matches!(
+            unwrap_secret_key(&blob, b"pwd"),
+            Err(AegisQError::InvalidParameter(_))
+        ));
+    }
 
     /// Roundtrip basico: wrap -> unwrap con contrasena correcta -> recupera bytes originales.
     #[test]
     fn roundtrip_ml_kem_768() {
-        let sk = alloc::vec![0x42u8; SecurityLevel::MlKem768.secret_key_size()];
+        let sk = generate_keypair(SecurityLevel::MlKem768)
+            .unwrap()
+            .secret_key;
         let salt = [1u8; SALT_SIZE];
         let nonce = [2u8; NONCE_SIZE];
         let blob = wrap_secret_key_with(
@@ -245,7 +266,7 @@ mod tests {
             SecurityLevel::MlKem768,
             SecurityLevel::MlKem1024,
         ] {
-            let sk = alloc::vec![0xABu8; level.secret_key_size()];
+            let sk = generate_keypair(level).unwrap().secret_key;
             let salt = [3u8; SALT_SIZE];
             let nonce = [4u8; NONCE_SIZE];
             let blob =

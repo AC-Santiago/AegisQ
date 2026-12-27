@@ -64,7 +64,7 @@ Performs ML-KEM decapsulation: recovers the 32-byte shared secret from a capsule
 **Returns:** `bytes` — The 32-byte shared secret
 
 :::caution[Implicit Rejection]
-`decapsulate()` does not raise a validity error for invalid **contents of a correctly sized capsule**. It returns `J(z || c)`, a pseudorandom key derived with SHAKE256. Incorrect key or capsule sizes raise `InvalidParameterError`. This distinguishes **implicit rejection** (FIPS 203 Algorithm 17) from structural validation.
+`decapsulate()` does not raise a validity error for invalid **contents of a correctly sized capsule**. It returns `J(z || c)`, a pseudorandom key derived with SHAKE256. Incorrect key or capsule sizes raise `InvalidParameterError`, and so does a [damaged secret key](/api-reference/key-serialization/#load_secret_key). This distinguishes **implicit rejection** (FIPS 203 Algorithm 17) from structural validation.
 
 If you're using `MlKem` directly, you must handle this behavior yourself. `AegisCipher` handles it automatically: an invalid capsule produces a wrong AES-GCM key, which causes `DecryptionError` on tag verification.
 :::
