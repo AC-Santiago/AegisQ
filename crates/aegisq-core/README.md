@@ -103,7 +103,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 - **`no_std`:** the crate needs `alloc`, not `std`. Randomness comes from `getrandom`. A
   target without an operating system must provide a
   [custom backend](https://docs.rs/getrandom/0.4/getrandom/#custom-backend).
-- **Rust:** 1.87 or later. Raising it is a minor release.
+- **Rust:** 1.87 or later. Raising it is a minor release. The newest versions of some
+  dependencies need more than that. Cargo picks compatible ones in projects on edition
+  2024; on earlier editions, set `resolver = "3"` in `Cargo.toml`.
 - **SemVer:** covers the items at the root of the crate, but not the text of the errors
   or the `hazmat` feature.
 

@@ -32,7 +32,7 @@ git status --porcelain            # sin salida
 git describe --exact-match        # el tag que toca
 cargo package -p aegisq --locked  # empaqueta y compila lo empaquetado
 cargo package -p aegisq --list    # solo src, README, LICENSE y archivos de Cargo
-cargo publish -p aegisq --locked --dry-run
+cargo publish -p aegisq --locked --dry-run  # además consulta crates.io
 ```
 
 La CI de ese commit debe estar en verde, incluidos `Rust (MSRV)`, `memcheck` y una
