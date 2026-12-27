@@ -9,6 +9,8 @@ AegisQ implementa ML-KEM para encapsular claves y AES-256-GCM para cifrado auten
 
 :::caution[Implementación no significa certificación]
 FIPS 203 especifica ML-KEM. Implementarlo y ejecutar tests de respuesta conocida no constituye una validación ACVP oficial, certificación FIPS 140 del módulo ni una auditoría independiente de AegisQ. El formato de frames de streaming y los sobres PEM-like de ML-KEM son formatos de AegisQ, no estándares definidos por las referencias siguientes.
+
+**Argon2id no es un algoritmo aprobado por FIPS.** Desde 1.9, AegisQ lo usa para proteger con contraseña las claves secretas guardadas. Si tus normas solo permiten algoritmos aprobados, no uses `save_secret_key` ni los métodos `export_secret_key_*`: guarda la clave con un sistema que las cumpla.
 :::
 
 - [Fundamento matemático](/es/internals/mathematical-foundation/) explica las primitivas y parámetros de ML-KEM.
@@ -23,6 +25,7 @@ FIPS 203 especifica ML-KEM. Implementarlo y ejecutar tests de respuesta conocida
 | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) | ML-KEM — Module-Lattice-Based Key-Encapsulation Mechanism (NIST, 2024) |
 | [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) | AES-GCM — Especificación de Galois/Counter Mode |
 | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) | HMAC-based Extract-and-Expand Key Derivation Function (HKDF) |
+| [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106) | Argon2id, derivación de claves a partir de contraseñas, para las claves secretas guardadas. No aprobado por FIPS |
 | [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) | Encodings Base16, Base32, Base64 (usado para cuerpos PEM y claves Base64 URL-safe) |
 | [RFC 7468](https://www.rfc-editor.org/rfc/rfc7468) | Encodings textuales de estructuras PKIX, PKCS y CMS (formato PEM adaptado para ML-KEM) |
 | [PEP 561](https://peps.python.org/pep-0561/) | Distribución y empaquetado de información de tipos (AegisQ incluye `py.typed` + stubs `.pyi`) |
@@ -36,6 +39,8 @@ Las versiones son requisitos de los manifiestos actuales, no resoluciones exacta
 | `aes-gcm` | 0.11 | AES-256-GCM cifrado autenticado (hardware AES-NI) | ✅ |
 | `sha3` | 0.12 | SHA3-256/512 para ML-KEM | ✅ |
 | `shake` | 0.1 | Variantes XOF movidas fuera de `sha3` upstream (RustCrypto/XOFs split) | ✅ |
+| `argon2` | 0.6 | Argon2id para claves secretas con contraseña | ✅ |
+| `blake2` | 0.11 | Hash que usa `argon2`, declarado para activar su limpieza de memoria | ✅ |
 | `zeroize` | 1.9 | Limpieza de buffers sensibles seleccionados | ✅ |
 | `subtle` | 2.6 | Comparaciones en tiempo constante | ✅ |
 | `getrandom` | 0.4 | Aleatoriedad del SO para nonces y keygen | ✅ |

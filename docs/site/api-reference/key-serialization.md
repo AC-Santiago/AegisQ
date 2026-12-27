@@ -17,16 +17,17 @@ The module is **v1.3.0** and lives in `aegisq/keys.py`. Every function accepts e
 |---|---|---|---|
 | `save_public_key` | KeyPair → file | PEM (default) or JSON | None |
 | `load_public_key` | file → bytes | Auto-detect PEM/JSON | None |
-| `save_secret_key` | KeyPair → file | Encrypted PEM | AES-256-GCM (HKDF-SHA3-256) |
-| `load_secret_key` | file → bytes | Encrypted PEM | AES-256-GCM (HKDF-SHA3-256) |
+| `save_secret_key` | KeyPair → file | Encrypted PEM | AES-256-GCM (Argon2id) |
+| `load_secret_key` | file → bytes | Encrypted PEM | AES-256-GCM (Argon2id) |
+| `change_secret_key_password` | file → file | Encrypted PEM | AES-256-GCM (Argon2id) |
 | `public_key_to_pem` | KeyPair → str | PEM | None |
 | `public_key_to_json` | KeyPair → str | JSON | None |
-| `secret_key_to_pem` | KeyPair → str | Encrypted PEM | AES-256-GCM (HKDF-SHA3-256) |
+| `secret_key_to_pem` | KeyPair → str | Encrypted PEM | AES-256-GCM (Argon2id) |
 
 :::caution[Persistence helpers encrypt; raw keys remain accessible]
 `save_secret_key` and `secret_key_to_pem` encrypt exports; `load_secret_key` returns plaintext `bytes`. All require `password: bytes`, but `KeyPair.secret_key` remains available without a password.
 
-HKDF-SHA3-256 is not password hardening. Use high-entropy secret bytes, not a weak human password, and retain them securely for recovery. The examples use `secrets.token_bytes(32)`; applications must store that secret separately from the encrypted key.
+Since 1.9, the encryption key is derived from the password with **Argon2id**, which makes each guess slow and costly in memory. **A weak password is still weak**: use a long random one, and retain it securely for recovery. The examples use `secrets.token_bytes(32)`; applications must store that secret separately from the encrypted key.
 :::
 
 ## Public-Key Persistence
@@ -106,7 +107,13 @@ pk = load_public_key("recipient.json")
 def save_secret_key(keypair: KeyPair, path: str | Path, *, password: bytes) -> None
 ```
 
-Encrypts the secret key with **AES-256-GCM** (key derived via **HKDF-SHA3-256** from your `password`) and writes it as **Encrypted PEM**.
+Encrypts the secret key with **AES-256-GCM** (key derived via **Argon2id** from your `password`) and writes it as **Encrypted PEM**.
+
+:::caution[Changed in 1.9]
+- **Versions up to 1.8 cannot open the keys saved with 1.9 or later.** They raise `KeySerializationError: unsupported wrapped blob version`. Update every program that reads the file before you save or convert a key.
+- **1.9 opens the keys of all earlier versions.** Opening a key does not change its file. To convert it, see [`change_secret_key_password`](#change_secret_key_password).
+- **Opening or saving a key takes tenths of a second and 64 MiB of memory**: 0.17 s on the server where we measured it. On a server, open the key once at startup, not on every request: each simultaneous call needs its own 64 MiB.
+:::
 
 The file looks like:
 
@@ -116,9 +123,9 @@ The file looks like:
 -----END ENCRYPTED ML-KEM PRIVATE KEY-----
 ```
 
-The blob contains `magic || version || level_id || salt (16 B) || nonce (12 B) || ciphertext || tag (16 B)`. The bridge uses `getrandom::fill` for fresh salt and nonce and propagates RNG failures; repeat exports are randomized, not guaranteed distinct.
+The blob contains `magic || version || level_id || Argon2id cost (6 B) || salt (16 B) || nonce (12 B) || ciphertext || tag (16 B)`. Everything before the nonce is authenticated: a changed cost or level is rejected. The bridge uses `getrandom::fill` for fresh salt and nonce and propagates RNG failures; repeat exports are randomized, not guaranteed distinct.
 
-**Raises:** `RngError` if the OS CSPRNG is unavailable; `OSError` on filesystem failure, or if the permissions of an existing file cannot be corrected.
+**Raises:** `RngError` if the OS CSPRNG is unavailable; `MemoryError` if there is not enough memory; `OSError` on filesystem failure, or if the permissions of an existing file cannot be corrected.
 
 If the file already exists, it is overwritten without warning.
 
@@ -154,6 +161,7 @@ Reads an Encrypted PEM file, verifies the auth tag, and returns the secret key a
 - `DecryptionError` — wrong password or tampered file
 - `KeySerializationError` — invalid PEM header, Base64, or magic/version
 - `InvalidParameterError` — the key was already damaged when it was saved (see below)
+- `MemoryError` — not enough memory to derive the key
 - `OSError` — file not readable
 
 ```python
@@ -171,6 +179,37 @@ For a structurally valid blob, a wrong password or tampered authenticated cipher
 Since 1.7, loading, decrypting and decapsulating check that the public key stored inside the secret key matches its stored hash (FIPS 203 §7.3). A mismatch raises `InvalidParameterError`. When loading, this check runs after the password is verified, so a wrong password still raises `DecryptionError`.
 
 The check **only detects damage to the public part or to its hash**. It does not detect damage to the other parts, `s` and `z`: a key with a damaged `s` loads without an error and fails later with `DecryptionError`, and `MlKem.decapsulate` returns a wrong secret without an error. To verify a stored key, load it and decrypt a test message.
+:::
+
+### `change_secret_key_password`
+
+```python
+def change_secret_key_password(path: str | Path, *, password: bytes, new_password: bytes) -> None
+```
+
+Encrypts a saved secret key again with `new_password`. Available since 1.9. The secret key itself does not change, and its plaintext never becomes a Python object.
+
+The new file is written next to the old one, checked, and put in its place in a single step. **If anything fails, the old file stays as it was.** If the process is killed or the power fails, a temporary file named `.aegisq-…` can remain in the folder; it is encrypted and you can delete it. On Linux and macOS only the owner can read and write the result (`0600`). If `path` is a symbolic link, the file it points to is replaced.
+
+It takes about three times as long as opening a key, because it opens the old key, encrypts it again and checks the result.
+
+**Raises:** the same errors as [`load_secret_key`](#load_secret_key); `RngError` if the OS CSPRNG is unavailable; `OSError` if the file cannot be replaced.
+
+```python
+from aegisq.keys import change_secret_key_password
+
+new_password = secrets.token_bytes(32)  # Retain securely for later recovery
+change_secret_key_password("private.key", password=password, new_password=new_password)
+```
+
+**To convert a key saved with 1.8 or earlier**, use the same password twice:
+
+```python
+change_secret_key_password("private.key", password=new_password, new_password=new_password)
+```
+
+:::caution[If someone could copy an old key file]
+Changing the password does not protect the copies that already exist, such as backups: they still open with the old password, and those saved with 1.8 or earlier allow fast guessing. If the password was not long and random, generate a new keypair, share its public key and stop using the old one. Data already encrypted for the old key stays at risk.
 :::
 
 ## String-Only Convenience Functions
@@ -253,7 +292,7 @@ assert plaintext == b"secret message"
 
 ```text
 -----BEGIN ENCRYPTED ML-KEM PRIVATE KEY-----
-<Base64 STANDARD of: magic || version || level_id || salt || nonce || ciphertext || tag>
+<Base64 STANDARD of: magic || version || level_id || cost || salt || nonce || ciphertext || tag>
 -----END ENCRYPTED ML-KEM PRIVATE KEY-----
 ```
 

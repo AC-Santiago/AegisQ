@@ -14,6 +14,7 @@ AegisQ implementa ML-KEM y AES-256-GCM. Su seguridad depende de los supuestos cr
 | Defensas de timing | Comparación de capsules y selección de clave en tiempo constante; reducción Barrett | No constituye una auditoría integral de canales laterales |
 | Limpieza de memoria | Los buffers de Rust con secretos de ML-KEM, claves derivadas y claves de AES se limpian al liberarse | No es un borrado completo: quedan copias en la pila y en Python |
 | Overflow de enteros | `overflow-checks = true` en release | Las operaciones wrapping intencionales son excepciones explícitas |
+| Claves protegidas con contraseña | Argon2id desde 1.9: 64 MiB, 3 pasadas, 1 carril | Frena los intentos; una contraseña débil sigue siendo débil |
 | Nonces one-shot | Nonce aleatorio fresco de 96 bits del SO por cifrado | El muestreo aleatorio no garantiza unicidad |
 
 ## Seguridad IND-CCA2
@@ -24,12 +25,14 @@ ML-KEM está diseñado para seguridad **IND-CCA2** (Indistinguishability under A
 
 `mlkem/decaps.rs` usa `subtle::ConstantTimeEq` para comparar capsules y `ConditionallySelectable` para seleccionar la clave sin una rama dependiente de su validez. La aritmética de campo usa reducción Barrett. Estos mecanismos no demuestran inmunidad de timing para todo el core Rust, el bridge FFI, Python, el compilador o el hardware.
 
+Durante la mayor parte de su trabajo, Argon2id lee la memoria en direcciones que dependen de la contraseña. Es parte de su diseño, y nuestra comprobación de saltos según secretos no lo cubre.
+
 ## Zeroización de Memoria
 
 Desde 1.7, el core de Rust limpia la memoria que contiene estos secretos al liberarla, también en las rutas de error:
 
 - **ML-KEM:** semillas, ruido, el mensaje, todos los polinomios, la clave secreta codificada, el shared secret y el secreto de rechazo.
-- **Claves derivadas:** los intermedios de HKDF y HMAC, y la clave que protege una clave secreta guardada.
+- **Claves derivadas:** los intermedios de HKDF y HMAC, la clave que protege una clave secreta guardada y, desde 1.9, los 64 MiB que Argon2id usa para derivarla.
 - **Objetos de hash y cifrado:** el estado de SHA3 y SHAKE, y las claves expandidas de AES.
 - **`KeyPair`:** su copia nativa de la clave secreta, cuando Python destruye el objeto.
 
@@ -54,6 +57,10 @@ El perfil release de Cargo establece `overflow-checks = true`, conservando las c
 Si una clave secreta es comprometida, **todos los payloads cifrados con esa clave quedan comprometidos**. Esto es inherente a cualquier mecanismo de intercambio de claves estático.
 
 **Reducción de riesgo:** Use claves independientes por sesión o mensaje y evite conservar claves obsoletas. `EphemeralSession.close()` marca la sesión como cerrada y descarta su referencia al keypair; no garantiza su borrado físico. Forward secrecy requiere además un protocolo autenticado adecuado y la eliminación segura de claves anteriores. El helper de sesión por sí solo no ofrece esa garantía.
+:::
+
+:::caution[Copias de una clave secreta guardada]
+Quien copie el archivo de una clave cifrada puede probar contraseñas sin límite en sus propios equipos. Argon2id hace cada intento más lento, no imposible. Los archivos guardados con 1.8 o antes usan HKDF, que es muy rápido, y [cambiar la contraseña](/es/api-reference/key-serialization/#change_secret_key_password) no afecta a las copias que ya existen.
 :::
 
 Las claves públicas deben obtenerse mediante un canal confiable o autenticado. Cualquiera con una clave pública puede cifrar para su titular; verificar AES-GCM no demuestra la identidad del emisor. AegisQ tampoco proporciona protección contra replay, privacidad de metadatos ni una política de almacenamiento de claves persistentes.

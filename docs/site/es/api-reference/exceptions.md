@@ -40,7 +40,7 @@ Se lanza cuando los tamaños de los parámetros no coinciden con los valores esp
 
 ### `KeySerializationError`
 
-Lanzada por los helpers de persistencia basados en archivos en [`aegisq.keys`](/es/api-reference/key-serialization/) cuando un PEM, JSON, magic o version header está malformado o ausente. Se distingue de `DecryptionError` (que se dispara cuando la contraseña es incorrecta): `KeySerializationError` significa que la **estructura** del archivo es inválida, independientemente de la corrección de la contraseña.
+Lanzada por los helpers de persistencia basados en archivos en [`aegisq.keys`](/es/api-reference/key-serialization/) cuando un PEM, JSON, magic o version header está malformado o ausente. Se distingue de `DecryptionError` (que se dispara cuando la contraseña es incorrecta): `KeySerializationError` significa que la **estructura** del archivo es inválida, independientemente de la corrección de la contraseña. Las versiones hasta 1.8 también la lanzan con una clave [guardada con 1.9 o posterior](/es/api-reference/key-serialization/#save_secret_key).
 
 ### `RngError`
 
@@ -49,6 +49,10 @@ Se lanza cuando el CSPRNG del sistema operativo (Cryptographically Secure Pseudo
 ### `SessionExpiredError`
 
 Lanzada por [`EphemeralSession`](/es/api-reference/ephemeral-session/) cuando se llama a `encrypt()` o `decrypt()` después de que la sesión ha sido cerrada (ya sea explícitamente vía `close()` o implícitamente al salir del context manager). La referencia al keypair ha sido descartada en ese punto, así que la operación no puede proceder.
+
+### `MemoryError`
+
+Es la excepción de Python y no hereda de `AegisQError`. Desde 1.9, se lanza cuando no hay memoria suficiente para abrir, guardar o exportar una clave secreta cifrada, que necesita 64 MiB. Python también puede lanzarla en cualquier otra operación. Si el sistema operativo mata antes el proceso, como hace Linux cuando un contenedor supera su límite, no hay excepción.
 
 ## Ejemplo de Manejo de Errores
 

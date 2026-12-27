@@ -40,7 +40,7 @@ Raised when parameter sizes don't match the expected values for the security lev
 
 ### `KeySerializationError`
 
-Raised by the file-based key persistence helpers in [`aegisq.keys`](/api-reference/key-serialization/) when a PEM, JSON, magic, or version header is malformed or missing. Distinguished from `DecryptionError` (which fires when the password is wrong): `KeySerializationError` means the **structure** of the file is invalid, regardless of password correctness.
+Raised by the file-based key persistence helpers in [`aegisq.keys`](/api-reference/key-serialization/) when a PEM, JSON, magic, or version header is malformed or missing. Distinguished from `DecryptionError` (which fires when the password is wrong): `KeySerializationError` means the **structure** of the file is invalid, regardless of password correctness. Versions up to 1.8 also raise it for a key [saved with 1.9 or later](/api-reference/key-serialization/#save_secret_key).
 
 ### `RngError`
 
@@ -49,6 +49,10 @@ Raised when the operating system's CSPRNG (Cryptographically Secure Pseudo-Rando
 ### `SessionExpiredError`
 
 Raised by [`EphemeralSession`](/api-reference/ephemeral-session/) when `encrypt()` or `decrypt()` is called after the session has been closed (either explicitly via `close()` or implicitly via context-manager exit). The ephemeral secret key has been discarded at that point, so the operation cannot proceed.
+
+### `MemoryError`
+
+Python's own exception, not a subclass of `AegisQError`. Since 1.9, raised when there is not enough memory to open, save or export an encrypted secret key, which needs 64 MiB. Python can also raise it in any other operation. If the operating system kills the process first, as Linux does when a container exceeds its limit, there is no exception.
 
 ## Error Handling Example
 
