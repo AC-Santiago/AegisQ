@@ -12,6 +12,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ### Changed
 - **Los paquetes de PyPI se construyen con maturin 1.17.0** — Antes, con 1.12.6. No
   cambian el código ni las dependencias.
+- **Versión de Rust fija al publicar** — Los paquetes de PyPI se construyen con Rust
+  1.101.0, y la versión final usa siempre el mismo Rust y maturin que su candidata.
 
 ---
 

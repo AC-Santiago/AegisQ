@@ -530,6 +530,9 @@ class WorkflowTests(unittest.TestCase):
                                       capture_output=True, text=True).stdout.strip()
             git("init", "-q", "-b", "work")
             (repo / "uv.lock").write_text('[[package]]\nname = "maturin"\nversion = "1.2.3"\n')
+            (repo / ".github/workflows").mkdir(parents=True)
+            (repo / ".github/workflows/release.yml").write_text("env:\n  RUST_VERSION: '1.90.0'\n")
+            git("add", ".")
             commits = {}
             # As after a squash release: main holds old commits that develop lacks.
             for name in ("base", "develop-old", "develop"):
@@ -543,8 +546,27 @@ class WorkflowTests(unittest.TestCase):
                 git("update-ref", f"refs/remotes/origin/{name}", commits[name])
             yield repo, git, lambda name, commit: git("branch", "-f", name, commits[commit])
 
+    def test_final_needs_the_tools_of_its_highest_rc(self):
+        with self.repository() as (repo, git, ref):
+            ref("v1.6.0", "main")
+            self.assertIn("no hay ninguno", self.run_step("get-branch", repo, "v1.6.0")[0].stdout)
+            ref("v1.6.0rc2", "develop")
+            self.assertEqual(self.run_step("get-branch", repo, "v1.6.0")[0].returncode, 0)
+            for file, old, new in ((".github/workflows/release.yml", "1.90.0", "1.91.0"),
+                                   ("uv.lock", "1.2.3", "1.2.4")):
+                with self.subTest(file=file):
+                    git("checkout", "-q", "-B", "v1.6.0rc10", "v1.6.0rc2")
+                    path = repo / file
+                    path.write_text(path.read_text().replace(old, new))
+                    git("commit", "-q", "-a", "-m", "other tools")
+                    git("checkout", "-q", "squash")
+                    result, output = self.run_step("get-branch", repo, "v1.6.0")
+                    self.assertEqual((result.returncode, output), (1, {}))
+                    self.assertIn("v1.6.0rc10", result.stdout)
+
     def test_tag_must_be_the_tip_of_its_own_branch(self):
         with self.repository() as (repo, _, ref):
+            ref("v1.6.0rc2", "develop")
             for name, branch in (("v1.6.0", "main"), ("v1.6.0rc2", "develop"),
                                  ("v2.10.3rc12", "develop")):
                 for commit in ("base", "develop-old", "main-old", "main", "develop"):
@@ -758,6 +780,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(builds), 4)
         for build in builds:
             self.assertEqual(build["maturin-version"], "v${{ needs.check-branch.outputs.maturin }}")
+        # The sdist compiles nothing.
+        self.assertEqual([b.get("rust-toolchain") for b in builds if b.get("command") != "sdist"],
+                         ["${{ env.RUST_VERSION }}"] * 3)
+        self.assertRegex(self.workflow("release")["env"]["RUST_VERSION"], r"^\d+\.\d+\.\d+$")
 
     def test_required_ci_job_runs_these_tests(self):
         jobs = self.workflow("ci")["jobs"]
