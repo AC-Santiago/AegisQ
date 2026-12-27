@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Stable release gate (stdlib only).
+"""Release artifact gate (stdlib only).
 
 validate installs one exact artifact on its native host and writes its manifest
 ONLY after installed-package checks pass. verify checks all six manifests and
 all upload bytes without building anything. Successful evidence may come from
 an earlier positive attempt of the same run, never a future attempt or other run.
+verify-rc compares the final files with the RC actually served by TestPyPI.
 See --help for required provenance.
 
 Manifests are evidence, not signatures: authenticity depends on GitHub's
@@ -24,19 +25,24 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.request
 import venv
 import xml.etree.ElementTree as ET
 import zipfile
 
 
 PLATFORMS = {
-    "linux-x86_64": r"manylinux_(?:\d+_\d+|2014)_x86_64",
-    "linux-aarch64": r"manylinux_(?:\d+_\d+|2014)_aarch64",
+    "linux-x86_64": r"(?:manylinux_2_17|manylinux2014)_x86_64",
+    "linux-aarch64": r"(?:manylinux_2_17|manylinux2014)_aarch64",
     "windows-x86_64": r"win_amd64",
     "macos-x86_64": r"macosx_\d+_\d+_x86_64",
     "macos-aarch64": r"macosx_\d+_\d+_arm64",
 }
 TARGETS = {*PLATFORMS, "sdist"}
+# Full pytest closure at the uv.lock versions, installed with --no-deps.
+PYTEST = ("pytest==9.0.2", "iniconfig==2.3.0", "packaging==26.0", "pluggy==1.6.0",
+          "pygments==2.19.2", "colorama==0.4.6")
+COMMAND_TIMEOUT = 1200  # seconds; the slowest command is the sdist's release build
 
 
 def require(condition, message):
@@ -90,7 +96,9 @@ def verify(args):
         data = json.loads(manifests[f"{target}.json"].read_text(), object_pairs_hook=unique_object)
         require(isinstance(data, dict), "invalid manifest object")
         require(set(data) == {*provenance(args), "target", "files"}, "invalid manifest schema")
-        require(all(data[k] == v for k, v in provenance(args).items() if k != "run_attempt"),
+        # type() too: JSON true and 1.0 compare equal to the integer schema 1.
+        require(all(type(data[k]) is type(v) and data[k] == v
+                    for k, v in provenance(args).items() if k != "run_attempt"),
                 f"wrong validation provenance: {target}")
         attempt = data["run_attempt"]
         require(isinstance(attempt, str) and re.fullmatch(r"[1-9][0-9]*", attempt)
@@ -129,6 +137,59 @@ def wheel_content(path, version):
                 <= set(names), "missing public package or type information")
         require(any(n.startswith("aegisq/_aegisq_core") and n.endswith((".so", ".pyd"))
                     for n in names), "missing native extension")
+
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=60) as response:
+        return response.read()
+
+
+def comparable(path, version):
+    """Map member name to content, spelling an RC version as its final version."""
+    base, _, number = version.partition("rc")
+    if path.suffix == ".whl":
+        with zipfile.ZipFile(path) as wheel:
+            members = {n: wheel.read(n) for n in wheel.namelist() if not n.endswith("/")}
+        # Native code is not reproducible; the sdist comparison covers its source.
+        # Other dist-info files (RECORD, WHEEL, SBOM) only describe the build.
+        members = {n: b"" if n.endswith((".so", ".pyd")) else data
+                   for n, data in members.items()
+                   if ".dist-info/" not in n or n.endswith("/METADATA")}
+    else:
+        with tarfile.open(path, "r:gz") as archive:
+            members = {m.name: archive.extractfile(m).read()
+                       for m in archive.getmembers() if m.isfile()}
+    if not number:
+        return members
+    # Cargo spells 1.5.1rc1 as 1.5.1-rc1 or 1.5.1-rc.1.
+    spelling = re.compile(rf"{re.escape(base)}-?rc\.?{number}(?!\d)".encode())
+    return {spelling.sub(base.encode(), n.encode()).decode(): spelling.sub(base.encode(), data)
+            for n, data in members.items()}
+
+
+def verify_rc(args):
+    """Require a complete published RC whose content differs only in version."""
+    require(re.fullmatch(re.escape(args.version) + r"rc[1-9]\d*", args.rc_version),
+            "RC does not belong to this version")
+    files = inventory(args.dist)
+    release = json.loads(fetch(
+        f"https://test.pypi.org/pypi/aegisq-pqc/{args.rc_version}/json"))
+    published = {entry["filename"]: entry for entry in release["urls"]}
+    expected = {name.replace(args.version, args.rc_version, 1): path
+                for name, path in files.items()}
+    require(len(expected) == len(TARGETS) and set(published) == set(expected),
+            "published RC inventory differs from the final matrix")
+    with tempfile.TemporaryDirectory(prefix="aegisq-rc-") as directory:
+        for name, final in sorted(expected.items()):
+            require(not published[name]["yanked"], f"yanked RC file: {name}")
+            candidate = Path(directory) / name
+            candidate.write_bytes(fetch(published[name]["url"]))
+            require(file_hash(candidate) == published[name]["digests"]["sha256"],
+                    f"published RC SHA-256 mismatch: {name}")
+            old, new = comparable(candidate, args.rc_version), comparable(final, args.version)
+            changed = sorted(n for n in old.keys() | new.keys() if old.get(n) != new.get(n))
+            require(not changed, f"content differs from {args.rc_version}: {', '.join(changed)}")
+    print(f"Final content matches published {args.rc_version}.")
 
 
 def native_host(target):
@@ -174,7 +235,7 @@ def validate(args):
 
         def run(*command):
             subprocess.run([str(python), *map(str, command)], cwd=scratch,
-                           env=env, check=True)
+                           env=env, check=True, timeout=COMMAND_TIMEOUT)
 
         # The sdist build is diagnostic only, never an upload replacement.
         install = artifact
@@ -186,7 +247,7 @@ def validate(args):
             install = wheels[0]
             wheel_content(install, args.version)
         run("-m", "pip", "install", "--no-deps", install)
-        run("-m", "pip", "install", "pytest")
+        run("-m", "pip", "install", "--no-deps", "--only-binary", ":all:", *PYTEST)
         # -I and scratch cwd prevent checkout imports, even with runner PYTHONPATH.
         run("-I", "-c", "\n".join([
             "import importlib.metadata, pathlib, sys, aegisq",
@@ -220,10 +281,13 @@ def validate(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("validate", "verify"):
+    for command in ("validate", "verify", "verify-rc"):
         sub = commands.add_parser(command)
         sub.add_argument("--dist", type=Path, required=True)
-        sub.add_argument("--version", required=True, help="stable tag version without v")
+        sub.add_argument("--version", required=True, help="tag version without v")
+        if command == "verify-rc":
+            sub.add_argument("--rc-version", required=True, help="RC tag version without v")
+            continue
         sub.add_argument("--sha", required=True, help="github.sha from this tagged run")
         sub.add_argument("--run-id", required=True)
         sub.add_argument("--run-attempt", required=True)
@@ -236,12 +300,16 @@ def main():
             sub.add_argument("--manifests", type=Path, required=True)
     args = parser.parse_args()
     try:
-        require(re.fullmatch(r"\d+\.\d+\.\d+", args.version), "not a stable version")
+        require(re.fullmatch(r"\d+\.\d+\.\d+(rc[1-9]\d*)?", args.version),
+                "not a release version")
+        if args.command == "verify-rc":
+            verify_rc(args)
+            return 0
         require(re.fullmatch(r"[0-9a-f]{40}", args.sha), "invalid commit SHA")
         require(args.run_id.isdecimal() and args.run_attempt.isdecimal(), "invalid run identity")
         (validate if args.command == "validate" else verify)(args)
     except (ValueError, OSError, KeyError, TypeError, tarfile.TarError,
-            zipfile.BadZipFile, ET.ParseError, subprocess.CalledProcessError) as error:
+            zipfile.BadZipFile, ET.ParseError, subprocess.SubprocessError) as error:
         print(f"release artifact gate: {error}", file=sys.stderr)
         return 1
     return 0
