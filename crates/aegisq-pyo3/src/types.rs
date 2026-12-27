@@ -42,16 +42,22 @@ impl From<SecurityLevel> for aegisq_core::kem::SecurityLevel {
     }
 }
 
+impl From<CoreSecurityLevel> for SecurityLevel {
+    fn from(level: CoreSecurityLevel) -> Self {
+        match level {
+            CoreSecurityLevel::MlKem512 => Self::MlKem512,
+            CoreSecurityLevel::MlKem768 => Self::MlKem768,
+            CoreSecurityLevel::MlKem1024 => Self::MlKem1024,
+        }
+    }
+}
+
 #[pymethods]
 impl SecurityLevel {
     /// Returns supported parameter sets as an immutable tuple, in ascending order.
     #[staticmethod]
     fn all(py: Python<'_>) -> PyResult<Bound<'_, PyTuple>> {
-        let levels = CoreSecurityLevel::all().iter().map(|level| match level {
-            CoreSecurityLevel::MlKem512 => Self::MlKem512,
-            CoreSecurityLevel::MlKem768 => Self::MlKem768,
-            CoreSecurityLevel::MlKem1024 => Self::MlKem1024,
-        });
+        let levels = CoreSecurityLevel::all().iter().copied().map(Self::from);
         PyTuple::new(py, levels)
     }
 }
