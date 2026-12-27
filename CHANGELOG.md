@@ -30,6 +30,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   resultados no cambian. La extensión x86-64 examinada no contenía esas
   divisiones, pero sí las compilaciones a WebAssembly y las optimizadas para
   tamaño. No equivale a una garantía de tiempo constante.
+- **Condiciones sobre datos secretos** — `encode_d` y `field_sub_small` ya no
+  eligen un camino según bits secretos. Los binarios x86-64 examinados sí
+  conservaban esos saltos. Los resultados no cambian. Tampoco equivale a una
+  garantía de tiempo constante.
 
 ---
 
