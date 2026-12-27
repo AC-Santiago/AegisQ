@@ -4,7 +4,7 @@
 
 [package]
 name = "aegisq-cli"
-version = "0.2.0-dev"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.87"
 description = "Encrypt files with post-quantum keys: ML-KEM (FIPS 203) + AES-256-GCM"
@@ -21,7 +21,7 @@ name = "aegisq"
 path = "src/main.rs"
 
 [dependencies]
-aegisq = { version = "1.9.0-rc1", path = "../aegisq-core" }
+aegisq = { version = "1.9.0", path = "../aegisq-core" }
 getrandom = "0.4.4"
 lexopt = "0.3.2"
 rpassword = "8"

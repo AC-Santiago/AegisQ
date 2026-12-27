@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "aegisq"
-version = "1.9.0-rc1"
+version = "1.9.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "aegisq-pyo3"
-version = "1.9.0-rc1"
+version = "1.9.0"
 dependencies = [
  "aegisq",
  "pyo3",

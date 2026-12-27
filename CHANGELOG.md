@@ -9,6 +9,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.9.0] - 2026-12-27
+
 **Las claves privadas que se guarden con 1.9 no se abren con 1.8 ni versiones
 anteriores**, que dan `KeySerializationError: unsupported wrapped blob version`. Las
 guardadas con versiones anteriores se siguen abriendo. Los paquetes, los streams y las
@@ -460,7 +464,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0
