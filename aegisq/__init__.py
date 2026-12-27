@@ -35,6 +35,7 @@ from aegisq.exceptions import (
 )
 from aegisq.kem import MlKem
 from aegisq.keys import (
+    change_secret_key_password,
     load_public_key,
     load_secret_key,
     public_key_to_json,
@@ -58,6 +59,7 @@ __all__ = [
     "KeySerializationError",
     "RngError",
     "SessionExpiredError",
+    "change_secret_key_password",
     "load_public_key",
     "load_secret_key",
     "public_key_to_json",

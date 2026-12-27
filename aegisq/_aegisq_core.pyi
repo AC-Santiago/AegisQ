@@ -75,13 +75,18 @@ class KeyPair:
     def export_secret_key_raw(self, password: bytes) -> bytes:
         """Retorna la clave secreta cifrada como blob binario opaco.
 
-        Usa AES-256-GCM con clave derivada de ``password`` via HKDF-SHA3-256.
-        Libera el GIL durante HKDF + AES-GCM.
+        Usa AES-256-GCM con clave derivada de ``password`` con Argon2id, que
+        necesita 64 MiB. Las versiones hasta 1.8 no leen este formato.
+        Libera el GIL mientras deriva la clave y cifra.
+
+        Raises:
+            RngError: Si el CSPRNG del OS no esta disponible.
+            MemoryError: Si no hay memoria para Argon2id.
         """
         ...
 
     def export_secret_key_pem(self, password: bytes) -> str:
-        """Retorna la clave secreta cifrada en formato PEM-like ENCRYPTED."""
+        """Como ``export_secret_key_raw``, en formato PEM-like ENCRYPTED."""
         ...
 
 def generate_keypair(
@@ -214,6 +219,8 @@ def load_secret_key_raw(
     Raises:
         DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
         KeySerializationError: Si magic/version son invalidos o el blob esta truncado.
+        InvalidParameterError: Si la llave ya estaba danada al guardarla.
+        MemoryError: Si no hay memoria para Argon2id.
     """
     ...
 
@@ -226,5 +233,26 @@ def load_secret_key_pem(
     Raises:
         DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
         KeySerializationError: Si el PEM/Base64/magic son invalidos.
+        InvalidParameterError: Si la llave ya estaba danada al guardarla.
+        MemoryError: Si no hay memoria para Argon2id.
+    """
+    ...
+
+def change_secret_key_password_pem(
+    pem: str,
+    password: bytes,
+    new_password: bytes,
+) -> str:
+    """Cifra de nuevo una llave secreta PEM con otra contrasena.
+
+    La llave descifrada no pasa a Python. Comprueba que el resultado se abre con
+    ``new_password``.
+
+    Raises:
+        DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
+        KeySerializationError: Si el PEM/Base64/magic son invalidos.
+        InvalidParameterError: Si la llave ya estaba danada al guardarla.
+        RngError: Si el CSPRNG del OS no esta disponible.
+        MemoryError: Si no hay memoria para Argon2id.
     """
     ...
