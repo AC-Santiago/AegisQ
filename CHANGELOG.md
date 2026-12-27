@@ -9,6 +9,12 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- **Consulta de niveles de seguridad** — `SecurityLevel::all()` en Rust define
+  el catálogo de niveles admitidos. `SecurityLevel.all()` en Python devuelve
+  una tupla inmutable en el mismo orden (512, 768, 1024). El nivel predeterminado
+  sigue siendo ML-KEM-768.
+
 ### Fixed
 - **Compatibilidad de compilación con Rust 1.99 y macOS ARM** — El lockfile
   actualiza PyO3 a 0.29.3 para corregir `clippy::clone_on_copy` generado por

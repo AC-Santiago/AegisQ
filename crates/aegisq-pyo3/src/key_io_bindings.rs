@@ -137,15 +137,7 @@ pub fn load_public_key_json<'py>(
     let bytes =
         kem::public_key_from_b64(&public_key_b64, core_level).map_err(core_error_to_pyerr)?;
 
-    Ok((PyBytes::new(py, &bytes), level_from_core(core_level)))
-}
-
-fn level_from_core(level: CoreSecurityLevel) -> SecurityLevel {
-    match level {
-        CoreSecurityLevel::MlKem512 => SecurityLevel::MlKem512,
-        CoreSecurityLevel::MlKem768 => SecurityLevel::MlKem768,
-        CoreSecurityLevel::MlKem1024 => SecurityLevel::MlKem1024,
-    }
+    Ok((PyBytes::new(py, &bytes), core_level.into()))
 }
 
 /// Extrae el valor string de un campo en un JSON muy simple (sin escapes).
@@ -202,7 +194,7 @@ pub fn load_secret_key_raw<'py>(
 ) -> PyResult<(Bound<'py, PyBytes>, SecurityLevel)> {
     let result = py.detach(|| key_wrap::unwrap_secret_key(blob, password));
     match result {
-        Ok((sk, core_level)) => Ok((PyBytes::new(py, &sk), level_from_core(core_level))),
+        Ok((sk, core_level)) => Ok((PyBytes::new(py, &sk), core_level.into())),
         Err(e) => Err(core_error_to_pyerr(e)),
     }
 }
@@ -239,7 +231,7 @@ pub fn load_secret_key_pem<'py>(
 
     let result = py.detach(|| key_wrap::unwrap_secret_key(&blob, password));
     match result {
-        Ok((sk, core_level)) => Ok((PyBytes::new(py, &sk), level_from_core(core_level))),
+        Ok((sk, core_level)) => Ok((PyBytes::new(py, &sk), core_level.into())),
         Err(e) => Err(core_error_to_pyerr(e)),
     }
 }
