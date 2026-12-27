@@ -14,7 +14,8 @@ With Rust 1.87 or later:
 cargo install aegisq-cli --locked
 ```
 
-The command is called `aegisq`.
+The command is called `aegisq`. There is also a
+[guide](https://docs.aegisq.dev/getting-started/command-line/), in English and Spanish.
 
 ## Example
 

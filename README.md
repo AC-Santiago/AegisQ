@@ -79,6 +79,8 @@ cargo install aegisq-cli --locked
 aegisq --help
 ```
 
+See the [guide](https://docs.aegisq.dev/getting-started/command-line/).
+
 ---
 
 ## Quick Start

@@ -74,6 +74,7 @@ export default defineConfig({
 					items: [
 						{ slug: 'getting-started/installation' },
 						{ slug: 'getting-started/quickstart' },
+						{ slug: 'getting-started/command-line' },
 					],
 				},
 				{
