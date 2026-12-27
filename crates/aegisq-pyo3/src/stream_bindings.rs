@@ -171,12 +171,15 @@ impl StreamDecryptorHandle {
     }
 
     /// Verifica que el EOF marker fue visto.
+    ///
+    /// Raises:
+    ///     DecryptionError: Si no se vio: el stream esta cortado.
+    ///     InvalidParameterError: Si ya se llamo antes.
     fn finalize(&mut self) -> PyResult<()> {
         let inner = self.inner.take().ok_or_else(|| {
             core_error_to_pyerr(AegisQError::InvalidParameter("already finalized"))
         })?;
-        let _ = inner;
-        Ok(())
+        inner.finalize().map_err(core_error_to_pyerr)
     }
 
     /// Chunks descifrados hasta ahora.
