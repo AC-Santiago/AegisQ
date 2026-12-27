@@ -5,7 +5,7 @@
 use std::hint::black_box;
 
 use aegisq::SecurityLevel;
-use aegisq::hazmat::{hybrid, kem, key_wrap};
+use aegisq::hazmat::{hybrid, kem, key_wrap, pem};
 
 const MAKE_UNDEFINED: usize = 0x4d43_0001;
 const MAKE_DEFINED: usize = 0x4d43_0002;
@@ -48,7 +48,6 @@ fn main() {
     let message = [0x5a; 32];
     let encapsulated = kem::encapsulate_deterministic(&pk, &message, level).unwrap();
     let package = hybrid::encrypt(&pk, b"hello", level).unwrap();
-    let blob = key_wrap::wrap_secret_key(&sk, &message, level).unwrap();
 
     // The secret parts of dk = dk_pke || ek || H(ek) || z.
     let mark_key = || {
@@ -86,11 +85,23 @@ fn main() {
             public(&plaintext);
             assert!(plaintext == b"hello");
         }
+        // A v1 key: with v2, Argon2id chooses addresses from the password by design. What
+        // comes after deriving the key is the same code.
         "unwrap" => {
-            secret(&message);
-            let (key, _) = key_wrap::unwrap_secret_key(&blob, &message).unwrap();
+            let text = match level {
+                SecurityLevel::MlKem512 => include_str!("../tests/data/keys/v1-1.8.0-512.key"),
+                SecurityLevel::MlKem768 => include_str!("../tests/data/keys/v1-1.8.0-768.key"),
+                SecurityLevel::MlKem1024 => include_str!("../tests/data/keys/v1-1.8.0-1024.key"),
+            };
+            let blob = pem::decode(pem::ENCRYPTED_SECRET_KEY, text).unwrap();
+            let password = "contraseña de prueba".to_owned().into_bytes();
+            secret(&password);
+            let (key, _) = key_wrap::unwrap_secret_key(&blob, &password).unwrap();
             public(&key);
-            assert!(key.as_slice() == sk.as_slice());
+            let d = std::array::from_fn(|i| i as u8);
+            let z = std::array::from_fn(|i| 32 + i as u8);
+            let expected = kem::generate_keypair_deterministic(&d, &z, level);
+            assert!(key.as_slice() == expected.secret_key.as_slice());
         }
         _ => panic!("unknown operation"),
     }
