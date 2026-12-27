@@ -274,7 +274,7 @@ AegisQ is structured in three hermetic layers. Each layer only depends on the on
 ├─────────────────────────────────────────────────────────────┤
 │  Layer 1: Rust Core   (crates/aegisq-core/)                 │
 │  ML-KEM (FIPS 203), AES-256-GCM, Transit Package assembly   │
-│  #![no_std] compatible, constant-time, zeroize               │
+│  #![no_std] compatible, timing defenses, scoped zeroize      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -296,7 +296,7 @@ maturin develop --release          # Release build (optimized)
 ### Test
 
 ```bash
-# Rust tests (unit + integration, all crates)
+# Rust tests (all crates)
 cargo test --workspace
 
 # Python tests

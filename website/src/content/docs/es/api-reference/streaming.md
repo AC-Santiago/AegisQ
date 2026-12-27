@@ -34,7 +34,11 @@ Cifra un iterable de chunks de plaintext y produce chunks de ciphertext.
 | `plaintext_chunks` | `Iterable[bytes]` | — | Cualquier iterable que produzca chunks de plaintext (típicamente un iterador de archivo). |
 | `chunk_size` | `int` | `65536` (64 KiB) | Payload máximo de plaintext/ciphertext por frame, sin sus 4 bytes de longitud ni tag de 16 bytes. Rango: `1..=16 MiB`. |
 
-**Produce:** header, frames de datos y EOF como `bytes`. Agote el generador para emitir EOF. No produzca bloques de plaintext vacíos: un frame de longitud cero se interpreta como EOF. Un iterable vacío representa un payload vacío.
+**Produce:** header, frames de datos y EOF como `bytes`. Agote el generador para emitir EOF. Los bloques de plaintext vacíos se omiten desde 1.5.1. Un iterable vacío representa un payload vacío.
+
+:::caution[Streams cifrados con 1.5.0]
+La versión 1.5.0 cifraba un bloque vacío como un frame EOF, así que `decrypt_stream` se detiene ahí y omite el resto sin error. Leer archivos con `iter(lambda: f.read(65536), b"")` no produce bloques vacíos. No borre los archivos afectados: los datos restantes siguen cifrados en ellos y se pueden recuperar con la clave secreta.
+:::
 
 **Lanza:** `InvalidParameterError` si un chunk de plaintext excede `chunk_size` o si `chunk_size` está fuera de rango; `RngError` si el CSPRNG del OS no está disponible.
 

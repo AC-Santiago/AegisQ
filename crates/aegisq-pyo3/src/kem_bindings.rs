@@ -131,7 +131,7 @@ pub fn decapsulate<'py>(
 ///     KeyPair con public_key y secret_key.
 ///
 /// Raises:
-///     InvalidParameterError: Si los seeds no tienen 32 bytes o el nivel es invalido.
+///     ValueError: Si d o z no tienen exactamente 32 bytes.
 #[pyfunction]
 #[pyo3(signature = (d, z, level=SecurityLevel::MlKem768))]
 pub fn generate_keypair_deterministic(
@@ -177,7 +177,8 @@ pub fn generate_keypair_deterministic(
 ///     Tupla (capsule: bytes, shared_secret: bytes, m: bytes).
 ///
 /// Raises:
-///     InvalidParameterError: Si los parametros tienen tamano incorrecto.
+///     ValueError: Si m no tiene exactamente 32 bytes.
+///     InvalidParameterError: Si el tamaño de la clave pública no corresponde al nivel.
 #[pyfunction]
 #[pyo3(signature = (public_key, m, level=SecurityLevel::MlKem768))]
 pub fn encapsulate_deterministic<'py>(

@@ -1,7 +1,7 @@
 # cargo-deny configuration for AegisQ
 # Docs: https://embarkstudios.github.io/cargo-deny/
 #
-# Schema actual (cargo-deny 0.20.2):
+# Esquema de cargo-deny:
 # - [licenses] ya NO tiene keys deprecadas (deny/unlicensed/copyleft removidas).
 #   Cualquier licencia NO listada en `allow` es denegada por default.
 # - [licenses] soporta per-crate `exceptions` y `clarify` (manuales).
@@ -78,10 +78,6 @@ ignore = []
 # https://github.com/rustsec/advisory-db; se declara explicitamente
 # para que un mirror custom (e.g. interno corporativo) sea trivial.
 db-urls = ["https://github.com/rustsec/advisory-db"]
-# Si true, cargo-deny usa el binario `git` externo en lugar de su
-# libreria git embebida. Util cuando el registry requiere autenticacion
-# que la libreria no soporta. Por defecto false (lib embebida).
-git-fetch-with-cli = false
 # Crates unmaintained: solo falla si afecta deps directas del workspace.
 unmaintained = "workspace"
 # Crates yanked del registry: error.
