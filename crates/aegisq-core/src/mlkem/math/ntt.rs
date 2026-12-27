@@ -1,32 +1,9 @@
-//! Number Theoretic Transform (NTT) sobre Z_q.
-//!
-//! Implementa la NTT y su inversa para multiplicacion eficiente
-//! de polinomios en R_q = Z_q[X]/(X^256 + 1).
-//!
-//! La NTT transforma un polinomio de 256 coeficientes del dominio
-//! normal al dominio NTT, permitiendo multiplicacion punto-a-punto
-//! en O(n) en lugar de convolucion en O(n^2).
-//!
-//! FIPS 203 §4.3 — Number Theoretic Transform.
-//!
-//! Fase 2 de la hoja de ruta.
+//! Number Theoretic Transform sobre Z_q (FIPS 203 §4.3).
 
 use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::params::N;
 
-// ---------------------------------------------------------------------------
-// Precomputed constants
-// ---------------------------------------------------------------------------
-
-/// Precomputed zeta powers in bit-reversed order for NTT.
-///
-/// `ZETAS[i] = zeta^{BitRev_7(i)} mod q` where zeta = 17, q = 3329.
-///
-/// BitRev_7 is the 7-bit reversal function. These values are used as
-/// twiddle factors in the Cooley-Tukey (NTT) and Gentleman-Sande (INTT)
-/// butterfly operations.
-///
-/// FIPS 203 §4.3.
+/// `ZETAS[i] = 17^{BitRev_7(i)} mod q`, FIPS 203 §4.3.
 const ZETAS: [u16; 128] = [
     1, 1729, 2580, 3289, 2642, 630, 1897, 848, 1062, 1919, 193, 797, 2786, 3260, 569, 1746, 296,
     2447, 1339, 1476, 3046, 56, 2240, 1333, 1426, 2094, 535, 2882, 2393, 2879, 1974, 821, 289, 331,
@@ -38,31 +15,10 @@ const ZETAS: [u16; 128] = [
     1026, 1143, 2150, 2775, 886, 1722, 1212, 1874, 1029, 2110, 2935, 885, 2154,
 ];
 
-/// Inverse of 128 in Z_q: 128^{-1} mod 3329 = 3303.
-///
-/// Used to scale the output of the inverse NTT.
-/// The ML-KEM NTT is a 128-point transform (operating on pairs of
-/// coefficients in the quotient ring), so the scaling factor is 128,
-/// not 256.
-/// Verification: 128 * 3303 = 422784, and 422784 mod 3329 = 1.
+/// 128^{-1} mod q. Not 256^{-1}: the transform works on 128 pairs of coefficients.
 const N_INV: u16 = 3303;
 
-// ---------------------------------------------------------------------------
-// NTT (forward transform)
-// ---------------------------------------------------------------------------
-
-/// Forward Number Theoretic Transform (in-place).
-///
-/// Transforms a polynomial from the coefficient domain to the NTT domain.
-/// Uses the Cooley-Tukey butterfly algorithm with precomputed zeta powers.
-///
-/// FIPS 203 Algorithm 9 (NTT).
-///
-/// Input:  f = [f_0, f_1, ..., f_255] in coefficient domain
-/// Output: f_hat = NTT(f), in-place modification
-///
-/// After NTT, the polynomial is represented as 128 pairs of elements,
-/// where each pair corresponds to evaluation at (zeta^(2*brv(i)+1), zeta^(-(2*brv(i)+1))).
+/// Forward NTT in place, FIPS 203 Algorithm 9.
 pub fn ntt(coeffs: &mut [FieldElement; N]) {
     let mut k: usize = 1;
     let mut len: usize = 128;
@@ -87,20 +43,7 @@ pub fn ntt(coeffs: &mut [FieldElement; N]) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Inverse NTT
-// ---------------------------------------------------------------------------
-
-/// Inverse Number Theoretic Transform (in-place).
-///
-/// Transforms a polynomial from the NTT domain back to the coefficient domain.
-/// Uses the Gentleman-Sande butterfly algorithm, walking the zetas table
-/// in reverse with negated twiddle factors.
-///
-/// FIPS 203 Algorithm 10 (NTT^{-1}).
-///
-/// Input:  f_hat in NTT domain
-/// Output: f = NTT^{-1}(f_hat), in-place modification, scaled by 128^{-1}
+/// Inverse NTT in place, FIPS 203 Algorithm 10.
 pub fn ntt_inverse(coeffs: &mut [FieldElement; N]) {
     let mut k: usize = 127;
     let mut len: usize = 2;
@@ -108,9 +51,7 @@ pub fn ntt_inverse(coeffs: &mut [FieldElement; N]) {
     while len <= 128 {
         let mut start: usize = 0;
         while start < N {
-            // Use the NEGATION of zetas[k] for the inverse transform.
-            // This is equivalent to using zeta^{-(brv(k)+1)} as specified
-            // in FIPS 203 Algorithm 10.
+            // Walking the table in reverse needs the negated zetas; equivalent to Algorithm 10.
             let zeta = FieldElement::new(ZETAS[k]).neg();
             k = k.wrapping_sub(1);
             let mut j = start;
@@ -126,29 +67,13 @@ pub fn ntt_inverse(coeffs: &mut [FieldElement; N]) {
         len <<= 1;
     }
 
-    // Scale all coefficients by 128^{-1} mod q.
-    // The ML-KEM NTT is a 128-point transform (on degree-1 polynomial pairs).
     let n_inv = FieldElement::new(N_INV);
     for coeff in coeffs.iter_mut() {
         *coeff = coeff.mul(n_inv);
     }
 }
 
-// ---------------------------------------------------------------------------
-// Basemul — multiplication in NTT domain
-// ---------------------------------------------------------------------------
-
-/// Base case multiplication of two degree-1 polynomials in the NTT domain.
-///
-/// Given `(a0, a1)` and `(b0, b1)` representing polynomials in
-/// `Z_q[X]/(X^2 - gamma)`, computes their product `(c0, c1)` where:
-///
-///   c0 = a0*b0 + a1*b1*gamma
-///   c1 = a0*b1 + a1*b0
-///
-/// FIPS 203 Algorithm 11 (BaseCaseMultiply).
-///
-/// `gamma` is the appropriate power of zeta for this pair.
+/// Product of two polynomials mod X^2 - gamma, FIPS 203 Algorithm 11.
 #[inline]
 pub fn basemul(
     a0: FieldElement,
@@ -162,25 +87,14 @@ pub fn basemul(
     (c0, c1)
 }
 
-/// Multiply two polynomials in NTT domain, producing the NTT domain result.
-///
-/// Each polynomial is 256 FieldElements in NTT representation (128 pairs).
-/// The i-th pair uses `gamma = zetas[64 + i/2]` (the twiddle factor for
-/// the leaf-level butterfly).
-///
-/// This is the entry point for polynomial multiplication in NTT domain.
-/// Both inputs must already be in NTT domain. The output is also in NTT domain.
+/// Multiplies two polynomials that are already in the NTT domain.
 pub fn ntt_multiply(a: &[FieldElement; N], b: &[FieldElement; N], result: &mut [FieldElement; N]) {
-    // 128 pairs of basemul operations
-    // Pair i uses coefficients (2i, 2i+1) with gamma = zetas[64 + i]
     for i in 0..64 {
-        // First pair in the block
         let gamma_pos = FieldElement::new(ZETAS[64 + i]);
         let (c0, c1) = basemul(a[4 * i], a[4 * i + 1], b[4 * i], b[4 * i + 1], gamma_pos);
         result[4 * i] = c0;
         result[4 * i + 1] = c1;
 
-        // Second pair in the block uses -gamma
         let gamma_neg = gamma_pos.neg();
         let (c0, c1) = basemul(
             a[4 * i + 2],
@@ -194,21 +108,15 @@ pub fn ntt_multiply(a: &[FieldElement; N], b: &[FieldElement; N], result: &mut [
     }
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use alloc::vec::Vec;
 
-    /// Helper: create a zero polynomial.
     fn zero_poly() -> [FieldElement; N] {
         [FieldElement::ZERO; N]
     }
 
-    /// Helper: create a polynomial from a slice of u16 values.
     fn poly_from_slice(values: &[u16]) -> [FieldElement; N] {
         let mut poly = zero_poly();
         for (i, &v) in values.iter().enumerate() {
@@ -218,8 +126,6 @@ mod tests {
         }
         poly
     }
-
-    // --- Basic NTT/INTT round-trip ---
 
     #[test]
     fn test_ntt_inverse_roundtrip_zero() {
@@ -233,7 +139,6 @@ mod tests {
 
     #[test]
     fn test_ntt_inverse_roundtrip_one() {
-        // Polynomial: f(X) = 1 (constant)
         let original = poly_from_slice(&[1]);
         let mut poly = original;
         ntt(&mut poly);
@@ -249,7 +154,6 @@ mod tests {
 
     #[test]
     fn test_ntt_inverse_roundtrip_x() {
-        // Polynomial: f(X) = X → coefficients [0, 1, 0, ..., 0]
         let original = poly_from_slice(&[0, 1]);
         let mut poly = original;
         ntt(&mut poly);
@@ -265,7 +169,6 @@ mod tests {
 
     #[test]
     fn test_ntt_inverse_roundtrip_arbitrary() {
-        // Polynomial with arbitrary coefficients
         let mut values = [0u16; N];
         for (i, v) in values.iter_mut().enumerate() {
             *v = ((i * 37 + 13) % 3329) as u16;
@@ -301,7 +204,6 @@ mod tests {
 
     #[test]
     fn test_ntt_inverse_roundtrip_max_values() {
-        // All coefficients at Q-1 = 3328
         let values = [3328u16; N];
         let original = poly_from_slice(&values);
         let mut poly = original;
@@ -316,11 +218,8 @@ mod tests {
         }
     }
 
-    // --- NTT changes the polynomial ---
-
     #[test]
     fn test_ntt_is_not_identity() {
-        // NTT of a non-trivial polynomial should differ from the input
         let original = poly_from_slice(&[1, 2, 3, 4, 5]);
         let mut poly = original;
         ntt(&mut poly);
@@ -335,18 +234,14 @@ mod tests {
         assert!(!all_same, "NTT should transform the polynomial");
     }
 
-    // --- NTT linearity ---
-
     #[test]
     fn test_ntt_linearity() {
-        // NTT(a + b) == NTT(a) + NTT(b) (pointwise)
         let a_vals: Vec<u16> = (0..N).map(|i| ((i * 7 + 3) % 3329) as u16).collect();
         let b_vals: Vec<u16> = (0..N).map(|i| ((i * 11 + 5) % 3329) as u16).collect();
 
         let mut a = poly_from_slice(&a_vals);
         let mut b = poly_from_slice(&b_vals);
 
-        // a + b
         let mut sum = zero_poly();
         for i in 0..N {
             sum[i] = a[i].add(b[i]);
@@ -366,12 +261,8 @@ mod tests {
         }
     }
 
-    // --- NTT multiplication correctness ---
-
     #[test]
     fn test_ntt_multiply_by_one() {
-        // f * 1 = f in NTT domain
-        // "1" as a polynomial is [1, 0, 0, ..., 0]
         let f_vals: Vec<u16> = (0..N).map(|i| ((i * 13 + 7) % 3329) as u16).collect();
         let mut f = poly_from_slice(&f_vals);
         let mut one = poly_from_slice(&[1]);
@@ -384,7 +275,6 @@ mod tests {
 
         ntt_inverse(&mut result);
 
-        // Result should equal original f
         for (i, &v) in f_vals.iter().enumerate() {
             let expected = v % 3329;
             assert_eq!(
@@ -397,7 +287,6 @@ mod tests {
 
     #[test]
     fn test_ntt_multiply_by_zero() {
-        // f * 0 = 0
         let f_vals: Vec<u16> = (0..N).map(|i| ((i * 13 + 7) % 3329) as u16).collect();
         let mut f = poly_from_slice(&f_vals);
         let mut zero = zero_poly();
@@ -417,7 +306,6 @@ mod tests {
 
     #[test]
     fn test_ntt_multiply_commutativity() {
-        // a * b == b * a
         let a_vals: Vec<u16> = (0..N).map(|i| ((i * 7 + 3) % 3329) as u16).collect();
         let b_vals: Vec<u16> = (0..N).map(|i| ((i * 11 + 5) % 3329) as u16).collect();
 
@@ -441,13 +329,11 @@ mod tests {
         }
     }
 
-    /// Verify zeta table consistency: ZETAS[i] = zeta^{BitRev_7(i)} mod q.
     #[test]
     fn test_zetas_table_correctness() {
         let zeta = FieldElement::new(crate::mlkem::params::ZETA);
 
         for (i, &table_zeta) in ZETAS.iter().enumerate() {
-            // Compute BitRev_7(i)
             let mut br = 0usize;
             let mut x = i;
             for _ in 0..7 {
@@ -455,7 +341,6 @@ mod tests {
                 x >>= 1;
             }
 
-            // Compute zeta^br by repeated multiplication
             let mut power = FieldElement::ONE;
             for _ in 0..br {
                 power = power.mul(zeta);
@@ -471,15 +356,13 @@ mod tests {
         }
     }
 
-    /// Verify N_INV is correct: 128 * N_INV mod Q == 1.
     #[test]
     fn test_n_inv_constant() {
-        let n = FieldElement::new(128); // 128-point NTT
+        let n = FieldElement::new(128);
         let n_inv = FieldElement::new(N_INV);
         assert_eq!(n.mul(n_inv).value(), 1, "128 * N_INV should be 1 mod Q");
     }
 
-    /// Test basemul: (1, 0) * (a0, a1) = (a0, a1) for any gamma.
     #[test]
     fn test_basemul_identity() {
         let one = FieldElement::ONE;
@@ -493,7 +376,6 @@ mod tests {
         assert_eq!(c1.value(), a1.value());
     }
 
-    /// Test basemul: (a, b) * (0, 0) = (0, 0).
     #[test]
     fn test_basemul_zero() {
         let a0 = FieldElement::new(1234);
@@ -506,13 +388,8 @@ mod tests {
         assert_eq!(c1.value(), 0);
     }
 
-    /// Schoolbook multiplication of two small polynomials mod (X^256 + 1),
-    /// compared against NTT-based multiplication.
     #[test]
     fn test_ntt_multiply_vs_schoolbook_small() {
-        // f(X) = 1 + 2X + 3X^2
-        // g(X) = 4 + 5X
-        // f*g = 4 + 13X + 22X^2 + 15X^3  (before mod X^256+1, same since degree < 256)
         let f_coeffs: [u16; 256] = {
             let mut c = [0u16; 256];
             c[0] = 1;
@@ -527,7 +404,6 @@ mod tests {
             c
         };
 
-        // Schoolbook multiplication mod X^256 + 1
         let mut schoolbook = [0u32; 256];
         for (i, &f_coeff) in f_coeffs.iter().enumerate() {
             if f_coeff == 0 {
@@ -550,7 +426,6 @@ mod tests {
         }
         let expected: Vec<u16> = schoolbook.iter().map(|&v| (v % 3329) as u16).collect();
 
-        // NTT-based multiplication
         let mut f = poly_from_slice(&f_coeffs);
         let mut g = poly_from_slice(&g_coeffs);
         ntt(&mut f);

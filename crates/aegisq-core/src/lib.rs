@@ -25,7 +25,9 @@ mod stream;
 
 pub use error::AegisQError;
 pub use kem::SecurityLevel;
-pub use sdk::{PublicKey, SecretKey, StreamDecryptor, StreamEncryptor};
+pub use sdk::{
+    PublicKey, SecretKey, StreamDecryptor, StreamEncryptor, StreamInfo, StreamInspector,
+};
 
 /// Building blocks that are easy to misuse. No compatibility promise.
 #[cfg(feature = "hazmat")]

@@ -1,9 +1,3 @@
-//! Tipos Python expuestos via PyO3.
-//!
-//! Define las clases #[pyclass] que Python consume directamente:
-//! - SecurityLevel: enum con los 3 niveles de seguridad
-//! - KeyPair: par de claves (public_key, secret_key)
-
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyTuple};
 
@@ -13,8 +7,6 @@ use aegisq::hazmat::{key_wrap, pem};
 use crate::error::core_error_to_pyerr;
 
 /// Nivel de seguridad ML-KEM.
-///
-/// Python naming convention: UPPER_CASE via #[pyo3(name)].
 #[pyclass(eq, eq_int, from_py_object)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityLevel {
@@ -92,11 +84,7 @@ impl KeyPair {
     }
 
     fn __repr__(&self) -> String {
-        // SAFE __repr__: muestra el nivel y un fingerprint publico de
-        // la clave (primeros 8 bytes de SHA3-256(public_key) en hex).
-        // Nunca expone bytes crudos de la clave secreta, y la clave
-        // publica solo se identifica via su fingerprint truncado.
-        // Detalles: ver `aegisq::hazmat::kem::public_key_fingerprint`.
+        // Nunca muestra bytes de las claves: solo el nivel y el fingerprint publico.
         let fp = aegisq::hazmat::kem::public_key_fingerprint(&self.inner.public_key);
         alloc::format!("KeyPair(level={:?}, fp={})", self.level(), fp)
     }
@@ -108,8 +96,6 @@ impl KeyPair {
     fn public_key_b64(&self) -> String {
         aegisq::hazmat::kem::public_key_to_b64(&self.inner.public_key)
     }
-
-    // ── Serializacion v1.3.0 ────────────────────────────────────────
 
     /// Exporta la clave publica en formato PEM-like ML-KEM.
     ///
@@ -200,15 +186,11 @@ impl KeyPair {
 extern crate alloc;
 
 impl KeyPair {
-    /// Constructor interno (no expuesto a Python directamente).
     pub fn new(inner: CoreKeyPair) -> Self {
         Self { inner }
     }
 
-    /// Helper privado: cifra la secret_key con la contrasena y retorna el blob binario.
-    /// Usado tanto por `export_secret_key_raw` como por `export_secret_key_pem`.
-    ///
-    /// Esta funcion NO toca el GIL — el caller debe usar `py.detach(...)`.
+    /// No toca el GIL: el caller debe usar `py.detach(...)`.
     fn wrap_secret_key_blob(
         &self,
         password: &[u8],

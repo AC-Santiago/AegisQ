@@ -1,0 +1,172 @@
+//! Command line for AegisQ. See `docs/adr/0002-rust-cli.md` for the decisions.
+
+mod commands;
+mod files;
+mod password;
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const HELP: &str = "\
+Encrypt files with ML-KEM and AES-256-GCM.
+
+  aegisq keygen  -o NAME [--level 512|768|1024] [--password-file FILE]
+  aegisq encrypt -r KEY.pub [-o OUT] FILE
+  aegisq decrypt -k KEY.key [-o OUT] [--password-file FILE] FILE
+  aegisq inspect FILE
+
+keygen writes NAME.key, protected by a password, and NAME.pub. It creates a random
+password and shows it once, unless you give your own with --password-file.
+encrypt writes FILE.aegisq. decrypt removes that suffix.
+inspect needs no key, so it cannot verify what it shows.
+
+  --force  replace existing files     --json     one JSON object on stdout
+  --help   show this text             --version  show the version
+
+If you replace a secret key, you can no longer decrypt what was encrypted for it.
+
+Exit codes: 0 done
+            1 file or system error, also if the output already exists
+            2 wrong usage
+            3 wrong password or key, or altered or incomplete data
+            4 not a file that AegisQ can use, or a damaged key
+";
+
+/// Exit code and message.
+struct Failure(u8, String);
+type Res<T> = Result<T, Failure>;
+
+fn fail<T>(code: u8, text: impl Into<String>) -> Res<T> {
+    Err(Failure(code, text.into()))
+}
+
+fn at(path: &Path) -> impl Fn(io::Error) -> Failure + '_ {
+    move |e| Failure(1, format!("{}: {e}", path.display()))
+}
+
+#[derive(Default)]
+struct Args {
+    command: Option<OsString>,
+    file: Option<PathBuf>,
+    out: Option<PathBuf>,
+    recipient: Option<PathBuf>,
+    key: Option<PathBuf>,
+    level: Option<String>,
+    password_file: Option<PathBuf>,
+    force: bool,
+    json: bool,
+    given: Vec<&'static str>,
+    /// Help or version: there is nothing to run.
+    show: Option<String>,
+}
+
+impl Args {
+    /// An option without effect is an error: `encrypt --password-file` would suggest that
+    /// the password protects the file.
+    fn allow(&self, options: &[&str]) -> Res<()> {
+        match self.given.iter().find(|o| !options.contains(o)) {
+            Some(option) => fail(2, format!("this command does not use {option}")),
+            None => Ok(()),
+        }
+    }
+}
+
+fn parse() -> Result<Args, lexopt::Error> {
+    use lexopt::prelude::*;
+    let mut args = Args::default();
+    let mut parser = lexopt::Parser::from_env();
+    while let Some(arg) = parser.next()? {
+        let option = match arg {
+            Short('h') | Long("help") => {
+                args.show = Some(HELP.into());
+                return Ok(args);
+            }
+            Long("version") => {
+                let version = env!("CARGO_PKG_VERSION");
+                args.show = Some(format!("aegisq {version}\n"));
+                return Ok(args);
+            }
+            Short('o') => {
+                args.out = Some(parser.value()?.into());
+                "-o"
+            }
+            Short('r') => {
+                args.recipient = Some(parser.value()?.into());
+                "-r"
+            }
+            Short('k') => {
+                args.key = Some(parser.value()?.into());
+                "-k"
+            }
+            Long("level") => {
+                args.level = Some(parser.value()?.string()?);
+                "--level"
+            }
+            Long("password-file") => {
+                args.password_file = Some(parser.value()?.into());
+                "--password-file"
+            }
+            Long("force") => {
+                args.force = true;
+                "--force"
+            }
+            Long("json") => {
+                args.json = true;
+                "--json"
+            }
+            Value(value) if args.command.is_none() => {
+                args.command = Some(value);
+                continue;
+            }
+            Value(value) if args.file.is_none() => {
+                args.file = Some(value.into());
+                "FILE"
+            }
+            other => return Err(other.unexpected()),
+        };
+        if args.given.contains(&option) {
+            return Err(format!("{option} is repeated").into());
+        }
+        args.given.push(option);
+    }
+    Ok(args)
+}
+
+fn run() -> Res<String> {
+    let args = parse().map_err(|e| Failure(2, format!("{e}. Try aegisq --help")))?;
+    if let Some(text) = args.show {
+        return Ok(text);
+    }
+    let command = args.command.as_ref().and_then(|c| c.to_str());
+    let mut text = match command {
+        Some("keygen") => commands::keygen(&args),
+        Some("encrypt") => commands::encrypt(&args),
+        Some("decrypt") => commands::decrypt(&args),
+        Some("inspect") => commands::inspect(&args),
+        _ => fail(
+            2,
+            "expected keygen, encrypt, decrypt or inspect. Try aegisq --help",
+        ),
+    }?;
+    text.push('\n');
+    Ok(text)
+}
+
+fn main() -> ExitCode {
+    let result = run().and_then(|text| {
+        let mut out = io::stdout();
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|e| Failure(1, format!("cannot write the result: {e}")))
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure(code, text)) => {
+            // eprintln! panics if stderr is closed.
+            let _ = writeln!(io::stderr(), "aegisq: {text}");
+            ExitCode::from(code)
+        }
+    }
+}

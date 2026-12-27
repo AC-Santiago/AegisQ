@@ -12,7 +12,7 @@ AegisQ implementa ML-KEM y AES-256-GCM. Su seguridad depende de los supuestos cr
 | Encapsulación de claves | ML-KEM con implicit rejection | No se afirma una probabilidad universal de ataque |
 | Confidencialidad e integridad del payload | AES-256-GCM con tag de 128 bits | No autentica la identidad del emisor |
 | Defensas de timing | Comparación de capsules y selección de clave en tiempo constante; reducción Barrett | No constituye una auditoría integral de canales laterales |
-| Limpieza de memoria | Limpieza explícita del shared secret tras AES one-shot; `Zeroizing` en rutas Rust seleccionadas | No cubre todas las copias ni todas las rutas de error |
+| Limpieza de memoria | Los buffers de Rust con secretos de ML-KEM, claves derivadas y claves de AES se limpian al liberarse | No es un borrado completo: quedan copias en la pila y en Python |
 | Overflow de enteros | `overflow-checks = true` en release | Las operaciones wrapping intencionales son excepciones explícitas |
 | Nonces one-shot | Nonce aleatorio fresco de 96 bits del SO por cifrado | El muestreo aleatorio no garantiza unicidad |
 
@@ -26,9 +26,21 @@ ML-KEM está diseñado para seguridad **IND-CCA2** (Indistinguishability under A
 
 ## Zeroización de Memoria
 
-`hybrid.rs` zeroiza explícitamente su buffer de shared secret después de que AES-GCM retorna, incluso ante un fallo de autenticación. Otras rutas Rust usan `Zeroizing`. No es una cobertura completa: por ejemplo, un fallo al generar el nonce en el cifrado one-shot ocurre antes de esa limpieza explícita.
+Desde 1.7, el core de Rust limpia la memoria que contiene estos secretos al liberarla, también en las rutas de error:
 
-El `KeyPair` expuesto a Python conserva el secreto en un `Vec<u8>` Rust sin zeroización al destruirse en el bridge actual. Su getter `secret_key` crea una copia inmutable Python `bytes`. Ni eliminar esa copia ni salir de `with AegisCipher()` garantiza su borrado. Los intermedios y las copias de ML-KEM también requieren una revisión de ciclo de vida independiente.
+- **ML-KEM:** semillas, ruido, el mensaje, todos los polinomios, la clave secreta codificada, el shared secret y el secreto de rechazo.
+- **Claves derivadas:** los intermedios de HKDF y HMAC, y la clave que protege una clave secreta guardada.
+- **Objetos de hash y cifrado:** el estado de SHA3 y SHAKE, y las claves expandidas de AES.
+- **`KeyPair`:** su copia nativa de la clave secreta, cuando Python destruye el objeto.
+
+**No es un borrado completo.** Esto puede seguir en memoria hasta que otra cosa lo sobrescriba:
+
+- **`bytes` de Python:** son inmutables y no se pueden limpiar. Incluye lo que devuelven `KeyPair.secret_key`, `load_secret_key` y `MlKem`, y sus contraseñas.
+- **Pila y registros:** el compilador puede dejar copias al mover un valor. En nuestras pruebas en x86-64 quedaron en la pila, después de descifrar, copias de las claves de AES, la primera de las cuales es el shared secret.
+- **Plaintext:** el core no limpia los buffers que lo contienen.
+- **Fuera del proceso:** swap, volcados de memoria e imágenes de hibernación.
+
+Eliminar un objeto `bytes` o salir de `with AegisCipher()` no garantiza su borrado.
 
 El context manager del cipher solo sobrescribe buffers mutables registrados mediante su hook privado. No borra claves del llamador, plaintext ni el estado Rust de un generador de streaming suspendido. Consulte [Context Manager](/es/api-reference/context-manager/).
 

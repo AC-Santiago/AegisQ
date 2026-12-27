@@ -1,0 +1,34 @@
+# Own workspace and Cargo.lock: the PyPI source package must not carry these
+# dependencies (docs/adr/0002-rust-cli.md).
+[workspace]
+
+[package]
+name = "aegisq-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+description = "Encrypt files with post-quantum keys: ML-KEM (FIPS 203) + AES-256-GCM"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/AC-Santiago/AegisQ"
+homepage = "https://aegisq.dev"
+keywords = ["post-quantum", "ml-kem", "encryption", "file", "cli"]
+categories = ["command-line-utilities", "cryptography"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+
+[[bin]]
+name = "aegisq"
+path = "src/main.rs"
+
+[dependencies]
+aegisq = { version = "1.8.0", path = "../aegisq-core" }
+getrandom = "0.4.4"
+lexopt = "0.3.2"
+rpassword = "8"
+tempfile = "3.27"
+
+# Profiles do not come from the SDK: these are the ones of the root Cargo.toml.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+overflow-checks = true

@@ -60,4 +60,3 @@ description: Glosario de términos criptográficos y específicos de AegisQ, má
 | Crate subtle de Rust | https://docs.rs/subtle |
 | PyO3 User Guide | https://pyo3.rs/latest/ |
 | Documentación de Maturin | https://www.maturin.rs/ |
-| Documentación de Starlight | https://starlight.astro.build/ |

@@ -1,14 +1,3 @@
-//! Benchmarks Criterion para operaciones KEM (KeyGen, Encaps, Decaps)
-//! en los tres niveles de ML-KEM.
-//!
-//! Cada bench usa una sola keypair pregenerada por iteracion para
-//! aislar el costo del algoritmo bajo prueba. Para KeyGen se
-//! pre-genera la keypair una sola vez fuera del loop.
-//!
-//! Los tiempos reportados son utiles para detectar regresiones de
-//! performance entre versiones y para comparar contra implementaciones
-//! de referencia (e.g. liboqs, mlkem-native).
-
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 
 use aegisq::hazmat::kem::{SecurityLevel, decapsulate, encapsulate, generate_keypair};
@@ -27,12 +16,9 @@ fn level_name(level: SecurityLevel) -> &'static str {
     }
 }
 
-// ── KeyGen ────────────────────────────────────────────────────────────────
-
 fn bench_keygen(c: &mut Criterion) {
     let mut group = c.benchmark_group("keygen");
     for level in ALL_LEVELS {
-        // Medir tamano del output (keypair) en bytes.
         let pk_size = level.public_key_size() as u64;
         let sk_size = level.secret_key_size() as u64;
         group.throughput(Throughput::Bytes(pk_size + sk_size));
@@ -49,13 +35,9 @@ fn bench_keygen(c: &mut Criterion) {
     group.finish();
 }
 
-// ── Encaps ────────────────────────────────────────────────────────────────
-
 fn bench_encaps(c: &mut Criterion) {
     let mut group = c.benchmark_group("encaps");
     for level in ALL_LEVELS {
-        // Pre-generamos la keypair para que el bench mida solo Encaps,
-        // no KeyGen + Encaps.
         let kp_struct = generate_keypair(level).unwrap();
         let pk = kp_struct.public_key;
         let pk_size = level.public_key_size() as u64;
@@ -68,8 +50,6 @@ fn bench_encaps(c: &mut Criterion) {
     }
     group.finish();
 }
-
-// ── Decaps ────────────────────────────────────────────────────────────────
 
 fn bench_decaps(c: &mut Criterion) {
     let mut group = c.benchmark_group("decaps");
@@ -90,10 +70,6 @@ fn bench_decaps(c: &mut Criterion) {
     group.finish();
 }
 
-// ── Roundtrip KEM (KeyGen + Encaps + Decaps) ──────────────────────────────
-
-/// Bench end-to-end del ciclo KEM. Util para comparar contra el
-/// flujo completo del usuario.
 fn bench_kem_roundtrip(c: &mut Criterion) {
     let mut group = c.benchmark_group("kem_roundtrip");
     for level in ALL_LEVELS {

@@ -84,7 +84,7 @@ Lee una clave pública desde disco y la retorna como `bytes` (lista para pasar a
 **Lanza:**
 - `ValueError` — formato de archivo no reconocible, o archivo PEM sin `level=`
 - `KeySerializationError` — PEM/JSON malformado
-- `InvalidParameterError` — el tamaño decodificado no coincide con el nivel
+- `InvalidParameterError` — el tamaño decodificado no coincide con el nivel, o un coeficiente de la clave pública está fuera de rango
 - `OSError` — el archivo no se puede leer
 
 ```python
@@ -118,7 +118,19 @@ El archivo luce así:
 
 El blob contiene `magic || version || level_id || salt (16 B) || nonce (12 B) || ciphertext || tag (16 B)`. El bridge usa `getrandom::fill` para generar salt y nonce frescos y propaga los fallos del RNG; las exportaciones son aleatorias, no garantizadamente distintas.
 
-**Lanza:** `RngError` si el CSPRNG del OS no está disponible; `OSError` si no se puede escribir el archivo.
+**Lanza:** `RngError` si el CSPRNG del SO no está disponible; `OSError` ante un fallo del sistema de archivos.
+
+Si el archivo ya existe, se sobrescribe sin avisar.
+
+:::caution[Permisos del archivo]
+En Linux y macOS, los permisos dependen del `umask`, y otros usuarios del equipo suelen poder leer el archivo. Sigue cifrado con tu contraseña. Después de guardar la clave, deja el archivo solo para su dueño:
+
+```bash
+chmod 600 private.key
+```
+
+Desde 1.8, `save_secret_key` lo hace por ti. En Windows, el archivo tiene los permisos de su carpeta.
+:::
 
 ```python
 from aegisq.keys import save_secret_key
@@ -139,6 +151,7 @@ Lee un archivo PEM cifrado, verifica el auth tag y retorna la clave secreta como
 **Lanza:**
 - `DecryptionError` — contraseña incorrecta o archivo corrupto
 - `KeySerializationError` — header PEM, Base64, o magic/version inválidos
+- `InvalidParameterError` — la clave ya estaba dañada al guardarla (véase más abajo)
 - `OSError` — el archivo no se puede leer
 
 ```python
@@ -150,6 +163,12 @@ plaintext = cipher.decrypt(encrypted_package, sk)
 
 :::note[Contraseña incorrecta vs. archivo manipulado]
 En un blob estructuralmente válido, una contraseña incorrecta o un ciphertext/tag autenticado manipulado produce `DecryptionError`. Un sobre o header malformado puede producir `KeySerializationError`; no todo archivo corrupto llega a la autenticación.
+:::
+
+:::caution[Claves secretas dañadas]
+Desde 1.7, al cargar, descifrar y desencapsular se comprueba que la clave pública incluida en la secreta coincide con su hash guardado (FIPS 203 §7.3). Si no coincide, se lanza `InvalidParameterError`. Al cargar, la comprobación va después de verificar la contraseña, así que una contraseña incorrecta sigue lanzando `DecryptionError`.
+
+La comprobación **solo detecta daños en la parte pública o en su hash**. No detecta daños en las otras partes, `s` y `z`: una clave con `s` dañada se carga sin error y falla después con `DecryptionError`, y `MlKem.decapsulate` devuelve un secreto incorrecto sin avisar. Para verificar una clave guardada, cárguela y descifre un mensaje de prueba.
 :::
 
 ## Funciones de Conveniencia Solo-String

@@ -49,7 +49,7 @@ Realiza la encapsulación ML-KEM: genera una capsule y un shared secret de 32 by
 - `shared_secret` — 32 bytes para usar como clave simétrica
 
 **Lanza:**
-- `InvalidParameterError` — Si el tamaño de la clave pública no coincide con el nivel de seguridad
+- `InvalidParameterError` — Si el tamaño de la clave pública no coincide con el nivel de seguridad o hay un coeficiente fuera de rango (FIPS 203 §7.2)
 - `RngError` — Si el CSPRNG del OS no está disponible
 
 ### `decapsulate(capsule, secret_key)`
@@ -64,7 +64,7 @@ Realiza la desencapsulación ML-KEM: recupera el shared secret de 32 bytes desde
 **Retorna:** `bytes` — El shared secret de 32 bytes
 
 :::caution[Implicit Rejection]
-`decapsulate()` no lanza un error de validez por **contenido inválido de una capsule de tamaño correcto**. Devuelve `J(z || c)`, una clave pseudoaleatoria derivada con SHAKE256. Los tamaños incorrectos de clave o capsule lanzan `InvalidParameterError`. Así se distingue **implicit rejection** (FIPS 203 Algorithm 17) de la validación estructural.
+`decapsulate()` no lanza un error de validez por **contenido inválido de una capsule de tamaño correcto**. Devuelve `J(z || c)`, una clave pseudoaleatoria derivada con SHAKE256. Los tamaños incorrectos de clave o capsule lanzan `InvalidParameterError`, igual que una [clave secreta dañada](/es/api-reference/key-serialization/#load_secret_key). Así se distingue **implicit rejection** (FIPS 203 Algorithm 17) de la validación estructural.
 
 Si estás usando `MlKem` directamente, debés manejar este comportamiento vos mismo. `AegisCipher` lo maneja automáticamente: una capsule inválida produce una clave incorrecta para AES-GCM, lo que causa `DecryptionError` en la verificación del tag.
 :::
@@ -86,7 +86,7 @@ Carga una clave pública desde su representación Base64 URL-safe.
 
 **Lanza:**
 - `AegisQError` — Si el string no es Base64 válido.
-- `InvalidParameterError` — Si el tamaño decodificado no corresponde al nivel indicado.
+- `InvalidParameterError` — Si el tamaño decodificado no corresponde al nivel indicado o hay un coeficiente fuera de rango.
 
 Ejemplo:
 

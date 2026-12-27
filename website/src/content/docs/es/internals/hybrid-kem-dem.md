@@ -31,7 +31,7 @@ Para `n` nonces aleatorios independientes **bajo la misma clave**, la aproximaci
 
 ## Ensamblado del Transit Package
 
-El módulo `hybrid.rs` en `aegisq-core` es responsable de ensamblar y parsear el Transit Package.
+El módulo `hybrid.rs` en `aegisq` es responsable de ensamblar y parsear el Transit Package.
 
 ### Estructura del Transit Package
 
@@ -78,8 +78,10 @@ A diferencia del rechazo silencioso de ML-KEM, una falla en el auth tag de AES-G
 
 ## API Interna de Rust
 
+API interna, disponible solo con la feature `hazmat` de `aegisq`. No tiene promesa de compatibilidad. El crate `aegisq` está publicado en [crates.io](https://crates.io/crates/aegisq), y su API pública está documentada en [docs.rs](https://docs.rs/aegisq).
+
 ```rust
-use aegisq_core::{hybrid, kem::SecurityLevel};
+use aegisq::{SecurityLevel, hazmat::hybrid};
 
 // Hybrid encrypt: ML-KEM encaps + AES-256-GCM
 let encrypted_package: Vec<u8> = hybrid::encrypt(

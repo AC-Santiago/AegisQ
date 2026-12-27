@@ -84,7 +84,7 @@ Reads a public key back from disk and returns it as `bytes` (ready to pass to `A
 **Raises:**
 - `ValueError` — file format not recognizable, or PEM file without `level=`
 - `KeySerializationError` — malformed PEM header or JSON fields
-- `InvalidParameterError` — decoded size does not match the level
+- `InvalidParameterError` — decoded size does not match the level, or a public key coefficient is out of range
 - `OSError` — file not readable
 
 ```python
@@ -120,6 +120,18 @@ The blob contains `magic || version || level_id || salt (16 B) || nonce (12 B) |
 
 **Raises:** `RngError` if the OS CSPRNG is unavailable; `OSError` on filesystem failure.
 
+If the file already exists, it is overwritten without warning.
+
+:::caution[File permissions]
+On Linux and macOS, the permissions depend on the `umask`, and other users of the computer can usually read the file. It is still encrypted with your password. After saving the key, leave the file readable only by its owner:
+
+```bash
+chmod 600 private.key
+```
+
+Since 1.8, `save_secret_key` does this for you. On Windows, the file has the permissions of its folder.
+:::
+
 ```python
 from aegisq.keys import save_secret_key
 
@@ -139,6 +151,7 @@ Reads an Encrypted PEM file, verifies the auth tag, and returns the secret key a
 **Raises:**
 - `DecryptionError` — wrong password or tampered file
 - `KeySerializationError` — invalid PEM header, Base64, or magic/version
+- `InvalidParameterError` — the key was already damaged when it was saved (see below)
 - `OSError` — file not readable
 
 ```python
@@ -150,6 +163,12 @@ plaintext = cipher.decrypt(encrypted_package, sk)
 
 :::note[Wrong password vs. tampered file]
 For a structurally valid blob, a wrong password or tampered authenticated ciphertext/tag surfaces as `DecryptionError`. Malformed envelopes or headers can instead raise `KeySerializationError`; not every corrupted file reaches authentication.
+:::
+
+:::caution[Damaged secret keys]
+Since 1.7, loading, decrypting and decapsulating check that the public key stored inside the secret key matches its stored hash (FIPS 203 §7.3). A mismatch raises `InvalidParameterError`. When loading, this check runs after the password is verified, so a wrong password still raises `DecryptionError`.
+
+The check **only detects damage to the public part or to its hash**. It does not detect damage to the other parts, `s` and `z`: a key with a damaged `s` loads without an error and fails later with `DecryptionError`, and `MlKem.decapsulate` returns a wrong secret without an error. To verify a stored key, load it and decrypt a test message.
 :::
 
 ## String-Only Convenience Functions

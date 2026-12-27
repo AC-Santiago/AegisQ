@@ -1,13 +1,3 @@
-//! ML-KEM Key Generation — FIPS 203.
-//!
-//! Implements:
-//! - K-PKE.KeyGen (Algorithm 12): Inner CPA key generation
-//! - ML-KEM.KeyGen (Algorithm 15): Outer CCA-secure key generation
-//!
-//! The public API is `ml_kem_keygen()` which produces a full ML-KEM key pair.
-//!
-//! Fase 7 de la hoja de ruta.
-
 use crate::error::AegisQError;
 use crate::kem::SecurityLevel;
 use crate::mlkem::math::poly::PolyVec;
@@ -16,7 +6,6 @@ use crate::mlkem::sampling::{hash_g, hash_h, sample_noise_poly, sample_ntt};
 use getrandom::fill;
 use zeroize::Zeroizing;
 
-/// Wrapper around getrandom to provide try_fill_bytes method.
 struct OsRng;
 
 impl OsRng {
@@ -25,47 +14,23 @@ impl OsRng {
     }
 }
 
-// ---------------------------------------------------------------------------
-// K-PKE.KeyGen — FIPS 203 Algorithm 12
-// ---------------------------------------------------------------------------
-
-/// Output of K-PKE.KeyGen: the inner CPA encryption/decryption key pair.
-///
-/// - `ek_pke`: Encryption key = ByteEncode₁₂(t̂) || ρ
-/// - `dk_pke`: Decryption key = ByteEncode₁₂(ŝ)
 struct CpaKeyPair {
     ek_pke: alloc::vec::Vec<u8>,
     dk_pke: Zeroizing<alloc::vec::Vec<u8>>,
 }
 
-/// K-PKE.KeyGen — FIPS 203 Algorithm 12.
-///
-/// Generates a CPA-secure encryption key pair from a 32-byte seed `d`.
-///
-/// Steps:
-/// 1. (ρ, σ) = G(d || k)
-/// 2. Â[i,j] = SampleNTT(ρ, i, j)     for i,j in 0..k
-/// 3. s[i]   = SamplePolyCBD_η₁(σ, i)  for i in 0..k
-/// 4. e[i]   = SamplePolyCBD_η₁(σ, k+i) for i in 0..k
-/// 5. ŝ = NTT(s),  ê = NTT(e)
-/// 6. t̂ = Â · ŝ + ê
-/// 7. ek_pke = ByteEncode₁₂(t̂) || ρ
-/// 8. dk_pke = ByteEncode₁₂(ŝ)
+/// K-PKE.KeyGen, FIPS 203 Algorithm 12.
 fn k_pke_keygen(d: &[u8; 32], params: &MlKemParams) -> CpaKeyPair {
     let k = params.k;
     let eta1 = params.eta1;
 
-    // Step 1: (ρ, σ) = G(d || k)
-    // FIPS 203: G takes (d || k) where k is the dimension as a single byte
     let mut g_input = Zeroizing::new([0u8; 33]);
     g_input[..32].copy_from_slice(d);
     g_input[32] = k as u8;
     let g_output = hash_g(&*g_input);
     let (rho, sigma) = g_output.split_at(32);
 
-    // Step 2: Generate matrix Â in NTT domain from ρ
-    // Â is a k×k matrix of polynomials. Â[i][j] = SampleNTT(ρ, i, j)
-    // We store it as a flat Vec of k*k polynomials, row-major: A_hat[i*k + j]
+    // Row-major: Â[i][j] is a_hat[i * k + j].
     let mut a_hat = alloc::vec::Vec::with_capacity(k * k);
     for i in 0..k {
         for j in 0..k {
@@ -73,24 +38,19 @@ fn k_pke_keygen(d: &[u8; 32], params: &MlKemParams) -> CpaKeyPair {
         }
     }
 
-    // Step 3: Generate secret vector s with CBD(η₁), nonces 0..k-1
     let mut s = PolyVec::zero(k);
     for i in 0..k {
         *s.poly_mut(i) = sample_noise_poly(sigma, i as u8, eta1);
     }
 
-    // Step 4: Generate error vector e with CBD(η₁), nonces k..2k-1
     let mut e = PolyVec::zero(k);
     for i in 0..k {
         *e.poly_mut(i) = sample_noise_poly(sigma, (k + i) as u8, eta1);
     }
 
-    // Step 5: ŝ = NTT(s), ê = NTT(e)
     s.ntt();
     e.ntt();
 
-    // Step 6: t̂ = Â · ŝ + ê
-    // t̂[i] = sum_j(Â[i,j] ◦ ŝ[j]) + ê[i]
     let mut t_hat = PolyVec::zero(k);
     for i in 0..k {
         let t_i = t_hat.poly_mut(i);
@@ -101,40 +61,23 @@ fn k_pke_keygen(d: &[u8; 32], params: &MlKemParams) -> CpaKeyPair {
         t_i.add_assign(e.poly(i));
     }
 
-    // Step 7: ek_pke = ByteEncode₁₂(t̂) || ρ
-    let t_hat_bytes = t_hat.to_bytes(); // k * 384 bytes
+    let t_hat_bytes = t_hat.to_bytes();
     let mut ek_pke = alloc::vec::Vec::with_capacity(t_hat_bytes.len() + 32);
     ek_pke.extend_from_slice(&t_hat_bytes);
     ek_pke.extend_from_slice(rho);
 
-    // Step 8: dk_pke = ByteEncode₁₂(ŝ)
-    let dk_pke = Zeroizing::new(s.to_bytes()); // k * 384 bytes
+    let dk_pke = Zeroizing::new(s.to_bytes());
 
     CpaKeyPair { ek_pke, dk_pke }
 }
 
-// ---------------------------------------------------------------------------
-// ML-KEM.KeyGen — FIPS 203 Algorithm 15
-// ---------------------------------------------------------------------------
-
-/// ML-KEM.KeyGen — FIPS 203 Algorithm 15.
-///
-/// Generates a CCA-secure ML-KEM key pair for the given security level.
-///
-/// Steps:
-/// 1. d ← random(32), z ← random(32)
-/// 2. (ek_pke, dk_pke) = K-PKE.KeyGen(d)
-/// 3. ek = ek_pke
-/// 4. dk = dk_pke || ek || H(ek) || z
-///
-/// Returns `(ek, dk)` as byte vectors.
+/// ML-KEM.KeyGen, FIPS 203 Algorithm 15. Returns `(ek, dk)`, dk = dk_pke || ek || H(ek) || z.
 ///
 /// # Errors
 /// Returns `AegisQError::RngError` if the OS CSPRNG is unavailable.
 pub fn ml_kem_keygen(
     level: SecurityLevel,
 ) -> Result<(alloc::vec::Vec<u8>, Zeroizing<alloc::vec::Vec<u8>>), AegisQError> {
-    // Step 1: Generate random seeds d and z (32 bytes each)
     let mut d = Zeroizing::new([0u8; 32]);
     let mut z = Zeroizing::new([0u8; 32]);
     OsRng
@@ -144,22 +87,17 @@ pub fn ml_kem_keygen(
         .try_fill_bytes(&mut *z)
         .map_err(|_| AegisQError::RngError)?;
 
-    // Steps 2-4
     Ok(ml_kem_keygen_deterministic(&d, &z, level))
 }
 
-/// Deterministic variant of K-PKE.KeyGen for testing purposes.
-///
-/// Takes explicit `d` seed instead of generating from OsRng.
-/// This is NOT for production use — only for KAT vector validation.
 #[cfg(test)]
 fn k_pke_keygen_deterministic(d: &[u8; 32], level: SecurityLevel) -> CpaKeyPair {
     let params = params_for_level(level);
     k_pke_keygen(d, &params)
 }
 
-/// ML-KEM.KeyGen from explicit seeds: the shared part of [`ml_kem_keygen`], and the
-/// entry point for KAT vectors. Outside this module, never use it in production.
+/// ML-KEM.KeyGen from given seeds: the shared part of [`ml_kem_keygen`], and for KAT vectors.
+/// Never use it alone in production.
 pub(crate) fn ml_kem_keygen_deterministic(
     d: &[u8; 32],
     z: &[u8; 32],
@@ -180,25 +118,17 @@ pub(crate) fn ml_kem_keygen_deterministic(
     (ek, dk)
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::kem::SecurityLevel;
-
-    // --- Key size verification ---
 
     #[test]
     fn test_keygen_512_sizes() {
         let level = SecurityLevel::MlKem512;
         let (ek, dk) = ml_kem_keygen(level).expect("keygen should succeed");
 
-        // ek = k*384 + 32 = 2*384 + 32 = 800
         assert_eq!(ek.len(), level.public_key_size(), "ek size for ML-KEM-512");
-        // dk = k*384 + ek.len() + 32 + 32 = 768 + 800 + 32 + 32 = 1632
         assert_eq!(dk.len(), level.secret_key_size(), "dk size for ML-KEM-512");
     }
 
@@ -207,9 +137,7 @@ mod tests {
         let level = SecurityLevel::MlKem768;
         let (ek, dk) = ml_kem_keygen(level).expect("keygen should succeed");
 
-        // ek = 3*384 + 32 = 1184
         assert_eq!(ek.len(), level.public_key_size(), "ek size for ML-KEM-768");
-        // dk = 3*384 + 1184 + 32 + 32 = 1152 + 1184 + 64 = 2400
         assert_eq!(dk.len(), level.secret_key_size(), "dk size for ML-KEM-768");
     }
 
@@ -218,13 +146,9 @@ mod tests {
         let level = SecurityLevel::MlKem1024;
         let (ek, dk) = ml_kem_keygen(level).expect("keygen should succeed");
 
-        // ek = 4*384 + 32 = 1568
         assert_eq!(ek.len(), level.public_key_size(), "ek size for ML-KEM-1024");
-        // dk = 4*384 + 1568 + 32 + 32 = 1536 + 1568 + 64 = 3168
         assert_eq!(dk.len(), level.secret_key_size(), "dk size for ML-KEM-1024");
     }
-
-    // --- Deterministic keygen produces consistent output ---
 
     #[test]
     fn test_keygen_deterministic_consistent() {
@@ -238,8 +162,6 @@ mod tests {
         assert_eq!(dk1, dk2, "deterministic keygen must produce same dk");
     }
 
-    // --- Different seeds produce different keys ---
-
     #[test]
     fn test_keygen_different_seeds() {
         let d1 = [0x01u8; 32];
@@ -251,8 +173,6 @@ mod tests {
 
         assert_ne!(ek1, ek2, "different d seeds must produce different ek");
     }
-
-    // --- dk contains ek, H(ek), and z in the correct positions ---
 
     #[test]
     fn test_keygen_dk_structure_768() {
@@ -267,24 +187,18 @@ mod tests {
         let dk_pke_len = k * 384;
         let ek_len = ek.len();
 
-        // dk_pke is the first k*384 bytes
         assert_eq!(dk.len(), dk_pke_len + ek_len + 32 + 32);
 
-        // ek is embedded in dk starting at offset dk_pke_len
         let ek_in_dk = &dk[dk_pke_len..dk_pke_len + ek_len];
         assert_eq!(ek_in_dk, &ek[..], "ek must be embedded in dk");
 
-        // H(ek) follows ek
         let h_ek = hash_h(&ek);
         let h_ek_in_dk = &dk[dk_pke_len + ek_len..dk_pke_len + ek_len + 32];
         assert_eq!(h_ek_in_dk, &h_ek[..], "H(ek) must be in dk");
 
-        // z is the last 32 bytes
         let z_in_dk = &dk[dk.len() - 32..];
         assert_eq!(z_in_dk, &z[..], "z must be the last 32 bytes of dk");
     }
-
-    // --- Structure test for ML-KEM-512 ---
 
     #[test]
     fn test_keygen_dk_structure_512() {
@@ -300,14 +214,10 @@ mod tests {
 
         assert_eq!(dk.len(), dk_pke_len + ek_len + 32 + 32);
 
-        // ek embedded in dk
         assert_eq!(&dk[dk_pke_len..dk_pke_len + ek_len], &ek[..]);
 
-        // z at the end
         assert_eq!(&dk[dk.len() - 32..], &z[..]);
     }
-
-    // --- Structure test for ML-KEM-1024 ---
 
     #[test]
     fn test_keygen_dk_structure_1024() {
@@ -323,18 +233,13 @@ mod tests {
 
         assert_eq!(dk.len(), dk_pke_len + ek_len + 32 + 32);
 
-        // ek embedded
         assert_eq!(&dk[dk_pke_len..dk_pke_len + ek_len], &ek[..]);
 
-        // z at end
         assert_eq!(&dk[dk.len() - 32..], &z[..]);
     }
 
-    // --- ek starts with encoded t̂ and ends with ρ ---
-
     #[test]
     fn test_keygen_ek_ends_with_rho() {
-        // Two calls with same d should produce same ρ (last 32 bytes of ek)
         let d = [0x55u8; 32];
         let z1 = [0x01u8; 32];
         let z2 = [0x02u8; 32];
@@ -342,16 +247,12 @@ mod tests {
         let (ek1, _) = ml_kem_keygen_deterministic(&d, &z1, SecurityLevel::MlKem768);
         let (ek2, _) = ml_kem_keygen_deterministic(&d, &z2, SecurityLevel::MlKem768);
 
-        // Same d → same (ρ, σ) → same ek, regardless of z
         assert_eq!(ek1, ek2, "same d must produce same ek regardless of z");
 
-        // ρ is the last 32 bytes of ek
         let rho1 = &ek1[ek1.len() - 32..];
         let rho2 = &ek2[ek2.len() - 32..];
         assert_eq!(rho1, rho2);
     }
-
-    // --- Random keygen produces different keys each time ---
 
     #[test]
     fn test_keygen_random_different() {
@@ -359,12 +260,9 @@ mod tests {
         let (ek1, dk1) = ml_kem_keygen(level).expect("keygen should succeed");
         let (ek2, dk2) = ml_kem_keygen(level).expect("keygen should succeed");
 
-        // Probability of collision is astronomically low (2^-256)
         assert_ne!(ek1, ek2, "random keygen should produce different ek");
         assert_ne!(dk1, dk2, "random keygen should produce different dk");
     }
-
-    // --- dk_pke can be decoded back to polynomial vector ---
 
     #[test]
     fn test_keygen_dk_pke_decodable() {
@@ -375,14 +273,11 @@ mod tests {
 
         let (_, dk) = ml_kem_keygen_deterministic(&d, &z, level);
 
-        // dk_pke is the first k*384 bytes
         let dk_pke = &dk[..k * 384];
 
-        // It should be decodable as a PolyVec
         let s_hat = PolyVec::from_bytes(dk_pke, k);
         assert_eq!(s_hat.len(), k);
 
-        // All coefficients should be valid field elements (< Q)
         for i in 0..k {
             for j in 0..256 {
                 assert!(
@@ -392,8 +287,6 @@ mod tests {
             }
         }
     }
-
-    // --- All three levels produce valid keys ---
 
     #[test]
     fn test_keygen_all_levels() {
@@ -406,8 +299,6 @@ mod tests {
             assert!(result.is_ok(), "keygen should succeed for {:?}", level);
         }
     }
-
-    // --- CPA keygen deterministic helper ---
 
     #[test]
     fn test_cpa_keygen_deterministic() {

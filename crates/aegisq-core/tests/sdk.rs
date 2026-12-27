@@ -1,6 +1,9 @@
 //! The public API as an external crate sees it.
 
-use aegisq::{AegisQError, PublicKey, SecretKey, SecurityLevel, StreamDecryptor, StreamEncryptor};
+use aegisq::{
+    AegisQError, PublicKey, SecretKey, SecurityLevel, StreamDecryptor, StreamEncryptor, StreamInfo,
+    StreamInspector,
+};
 
 /// Capsule, base nonce and chunk size of an ML-KEM-512 stream.
 const HEADER_512: usize = 768 + 12 + 4;
@@ -163,4 +166,108 @@ fn stream_decryptor_stays_failed() {
     assert!(decryptor.update(&stream).is_err());
     assert!(decryptor.update(b"").is_err());
     assert!(decryptor.finalize().is_err());
+}
+
+fn inspect(data: &[u8], piece: usize) -> Result<StreamInfo, AegisQError> {
+    let mut inspector = StreamInspector::new();
+    for piece in data.chunks(piece) {
+        inspector.update(piece)?;
+    }
+    inspector.finalize()
+}
+
+#[test]
+fn level_names_are_stable() {
+    let names: Vec<_> = SecurityLevel::all().iter().map(|l| l.name()).collect();
+    assert_eq!(names, ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"]);
+}
+
+#[test]
+fn fingerprint_is_the_one_python_shows() {
+    // hashlib.sha3_256(bytes(800)).hexdigest()[:16]
+    let key = PublicKey::from_bytes(&[0; 800]).unwrap();
+    assert_eq!(key.fingerprint(), "6a64bf64d2e3ea92");
+}
+
+#[test]
+fn encrypted_key_tells_its_level_without_the_password() {
+    for &level in SecurityLevel::all() {
+        let secret = SecretKey::generate(level).unwrap();
+        let pem = secret.to_encrypted_pem(b"password").unwrap();
+        assert_eq!(SecretKey::encrypted_pem_level(&pem).unwrap(), level);
+
+        for end in 0..pem.trim_end().len() {
+            assert!(SecretKey::encrypted_pem_level(&pem[..end]).is_err());
+        }
+        assert!(SecretKey::encrypted_pem_level(&secret.public_key().to_pem()).is_err());
+        let huge = pem.replacen(
+            "\nQVFQSwE",
+            &format!("\n{}QVFQSwE", "QVFQSwEB".repeat(1 << 20)),
+            1,
+        );
+        assert!(SecretKey::encrypted_pem_level(&huge).is_err());
+
+        // "QVFQSwEA", "...B" and "...C" are the magic, the version and levels 0, 1 and 2.
+        // A level that is not the original one does not match the size.
+        let digit_at = pem.find("QVFQSwE").unwrap() + 7;
+        for digit in ["A", "B", "C", "D", "/"] {
+            let mut altered = pem.clone();
+            altered.replace_range(digit_at..=digit_at, digit);
+            let result = SecretKey::encrypted_pem_level(&altered);
+            assert_eq!(result.is_ok(), altered == pem);
+        }
+    }
+}
+
+#[test]
+fn stream_is_recognized_at_every_level_without_a_key() {
+    for &level in SecurityLevel::all() {
+        let public = SecretKey::generate(level).unwrap().public_key();
+        for len in [0, 1, 65_536, 150_000] {
+            let stream = encrypt_stream(&public, &[&vec![7; len]]);
+            for piece in [1, 997, stream.len()] {
+                let info = inspect(&stream, piece).unwrap();
+                assert_eq!(info.level, level);
+                assert_eq!(info.plaintext_len, len as u64);
+                assert!(info.complete);
+            }
+        }
+    }
+}
+
+#[test]
+fn inspector_reports_cut_streams_and_rejects_other_data() {
+    let secret = SecretKey::generate(SecurityLevel::MlKem512).unwrap();
+    let stream = encrypt_stream(&secret.public_key(), &[&[7; 70_000]]);
+    let first_frame = HEADER_512 + 4 + 65_536 + 16;
+
+    for end in (0..HEADER_512 + 8).chain([first_frame - 1]) {
+        assert!(inspect(&stream[..end], 64).is_err(), "cut at {end}");
+    }
+    for end in (first_frame..first_frame + 30).chain([stream.len() - 20, stream.len() - 1]) {
+        let info = inspect(&stream[..end], 1000).unwrap();
+        assert!(!info.complete, "cut at {end}");
+        assert_eq!(info.level, SecurityLevel::MlKem512);
+    }
+
+    let mut longer = stream.clone();
+    longer.push(0);
+    assert!(inspect(&longer, 1000).is_err());
+    for byte in [0, b'a', 0xff] {
+        assert!(inspect(&vec![byte; 1 << 20], 4096).is_err());
+    }
+
+    let mut inspector = StreamInspector::new();
+    assert!(inspector.update(&[0xff; 4096]).is_err());
+    assert!(inspector.update(&stream).is_err());
+    assert!(inspector.finalize().is_err());
+}
+
+#[test]
+fn inspector_does_not_authenticate() {
+    let secret = SecretKey::generate(SecurityLevel::MlKem512).unwrap();
+    let mut stream = encrypt_stream(&secret.public_key(), &[b"payload"]);
+    stream[HEADER_512 + 4] ^= 1;
+    assert!(inspect(&stream, 64).unwrap().complete);
+    assert!(decrypt_stream(&secret, &stream, 64).is_err());
 }

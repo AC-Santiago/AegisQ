@@ -1,8 +1,3 @@
-//! Tipos de error para el crate.
-//!
-//! Define la jerarquia de errores del motor criptografico.
-//! Estos errores se mapean a excepciones Python en la capa PyO3.
-
 /// Errores que pueden ocurrir en operaciones criptograficas de AegisQ.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

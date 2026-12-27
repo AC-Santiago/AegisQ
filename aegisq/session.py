@@ -140,31 +140,24 @@ class EphemeralSession:
         self._keypair = None
 
     def _check_closed(self) -> None:
-        """Lanza SessionExpiredError si la sesion esta cerrada."""
         if self._closed:
             raise SessionExpiredError(
                 "Sesion efimera cerrada. No se puede usar after close()."
             )
 
     def __enter__(self) -> Self:
-        """Entry del context manager."""
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        """Exit del context manager - cierra la sesion."""
         self.close()
 
     def __del__(self) -> None:
-        """Destructor - cierra la sesion si seguia abierta.
-
-        Protegido contra objetos parcialmente inicializados si __init__ fallo.
-        """
+        """Protegido contra objetos parcialmente inicializados si __init__ fallo."""
         try:
             if not getattr(self, "_closed", True):
                 self.close()
         except Exception:
-            # Un destructor nunca debe propagar excepciones, especialmente
-            # si el objeto quedo parcialmente inicializado.
+            # Un destructor nunca debe propagar excepciones.
             pass
 
     def __repr__(self) -> str:

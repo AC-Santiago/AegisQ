@@ -3,174 +3,128 @@ title: Architecture
 description: AegisQ's three-layer architecture — Rust core, FFI bridge, and Python API.
 ---
 
-AegisQ enforces strict separation between three architectural layers. **Violating layer boundaries is a critical security bug.** Each layer only depends on the one below it.
+AegisQ has a single cryptographic core, written in Rust. Python applications reach it through a thin bridge. Rust applications use it directly. This page explains what each piece does, what happens to a message, and where to find the code.
+
+AegisQ is in Beta. It has no independent security audit and no certification.
 
 ## The Three-Layer Model
 
-```text
-╔═══════════════════════════════════════════════════════════════╗
-║  LAYER 3: Python API (aegisq/)                                ║
-║  ┌─────────────────────────────────────────────────────────┐  ║
-║  │  AegisCipher — encrypt / decrypt / stream / async / ctx │  ║
-║  │  EphemeralSession — session keypair lifecycle           │  ║
-║  │  MlKem — raw KEM for advanced users                     │  ║
-║  │  aegisq.keys — PEM/JSON/encrypted file persistence      │  ║
-║  │  Exception hierarchy + PEP 561 type stubs               │  ║
-║  └─────────────────────────────────────────────────────────┘  ║
-╠═══════════════════════════════════════════════════════════════╣
-║  LAYER 2: FFI Bridge (crates/aegisq-pyo3/)                    ║
-║  ┌─────────────────────────────────────────────────────────┐  ║
-║  │  PyO3 bindings (#[pyfunction], #[pyclass])              │  ║
-║  │  Borrowed inputs (&[u8]); copied Python bytes outputs   │  ║
-║  │  GIL release (py.detach) for crypto operations          │  ║
-║  │  NO cryptographic logic — pure translation layer        │  ║
-║  └─────────────────────────────────────────────────────────┘  ║
-╠═══════════════════════════════════════════════════════════════╣
-║  LAYER 1: Rust Core (crates/aegisq-core/)                     ║
-║  ┌─────────────────────────────────────────────────────────┐  ║
-║  │  FIPS 203 ML-KEM (KeyGen, Encaps, Decaps + math)        │  ║
-║  │  AES-256-GCM authenticated encryption                   │  ║
-║  │  HKDF-SHA3-256 + encrypted secret-key wrap              │  ║
-║  │  Transit Package (one-shot + streaming formats)         │  ║
-║  │  #![no_std] + alloc — subtle — scoped zeroization       │  ║
-║  │  NO knowledge of Python or FFI                          │  ║
-║  └─────────────────────────────────────────────────────────┘  ║
-╚═══════════════════════════════════════════════════════════════╝
-```
+Python applications go through three layers: the Python package, the bridge and the core. Each layer only calls the next one. Rust applications only need the core.
+
+- **The Python package**, `aegisq`: the classes and functions that Python applications import. Published on [PyPI](https://pypi.org/project/aegisq-pqc/) as `aegisq-pqc`.
+- **The bridge**, `aegisq-pyo3`: a native module that connects Python and Rust. Only the Python package uses it, and it is distributed inside it.
+- **The core**, `aegisq`: all the cryptography. Rust applications, the bridge and the website examples use it. Published on [crates.io](https://crates.io/crates/aegisq) as a Rust crate.
+- **The website examples:** the same core, compiled to WebAssembly, for the readers of this documentation.
+
+The core has two entrances:
+
+- **The public API**, at the root of the crate: `PublicKey`, `SecretKey`, `StreamEncryptor` and `StreamDecryptor`. This is the one for Rust applications, and it is documented on [docs.rs](https://docs.rs/aegisq).
+- **The `hazmat` feature**, which exposes internal parts. It is off by default, is easy to misuse and has no compatibility promise. The bridge, the test vectors, the benchmarks and the website examples use it. Applications should not.
+
+:::caution[The website examples are for learning]
+Do not use the WebAssembly build with real keys. The compiled code still selects values according to secret data, and we have not checked what each browser does with it.
+:::
+
+## The Path of a Message
+
+Python and Rust applications run the same core functions and use the same format. A package encrypted from one can be decrypted from the other.
+
+### Encrypting
+
+1. **The application** provides the message and the recipient's public key. It must get that key from a source it trusts, because AegisQ cannot know who it belongs to.
+2. **The Python package and the bridge** pass the data to the core. Meanwhile, other Python threads can run. In a Rust application this step does not exist.
+3. **The core checks the public key:** its size, and that all its values are in range.
+4. **ML-KEM** creates a new 32-byte secret, and a capsule that is opened with the recipient's secret key.
+5. **AES-256-GCM** encrypts the message with that secret and a new random nonce. It also produces a tag, used later to detect changes.
+6. **The core** joins the capsule, the nonce, the tag and the encrypted message into one package. The application receives the package, not the 32-byte secret.
+
+[Hybrid KEM-DEM](/internals/hybrid-kem-dem/) describes the package byte by byte.
+
+### Decrypting
+
+The core makes these checks, in this order:
+
+1. **Length** (`hybrid.rs`). The package must be long enough to hold the capsule, the nonce and the tag. If not: `InvalidParameterError`.
+2. **Secret key** (`kem.rs`). It must have the right size, and the public key inside it must match its stored hash. If not: `InvalidParameterError`.
+3. **Capsule** (`mlkem/decaps.rs`). ML-KEM opens it to recover the 32-byte secret. If the capsule was altered, the result is a different secret, and there is no error at this step.
+4. **Tag** (`hybrid.rs`). AES-256-GCM verifies it with that secret. If it does not match: `DecryptionError`.
+
+Those are the Python names. In Rust, the errors are `InvalidParameter` and `DecryptionFailed`.
+
+Step 3 stays silent on purpose: an error there would help an attacker who sends altered capsules. The change is detected in step 4, and the application receives no part of the message.
+
+A correct tag does not prove who sent the message, because anyone with the public key can encrypt. The [security model](/internals/security-model/) covers this and the other limits.
+
+### Large Files
+
+Streaming creates one capsule and one secret for the whole file, and encrypts it in pieces. Each piece has its own tag, and so does the end mark, which reveals whether the file was cut short.
+
+The core verifies every tag. Separating the pieces as they arrive is done by `decrypt_stream` in Python and by `StreamDecryptor` in Rust. In both cases, do not use the decrypted data until the end has been verified. [Streaming](/api-reference/streaming/) explains the format and how to do it.
 
 ## Layer Responsibilities
 
 ### Layer 1: Rust Core (`crates/aegisq-core/`)
 
-Implements all cryptographic math in pure Rust with `no_std` compatibility. It has **no knowledge of Python**.
+**It does** all the cryptography: ML-KEM, AES-256-GCM, streaming and the encryption of stored secret keys. It also checks keys, and generates nonces and salts from the system's secure randomness.
 
-- FIPS 203 ML-KEM algorithms (KeyGen, Encaps, Decaps with implicit rejection)
-- Field arithmetic in ℤq (q = 3329) with Barrett reduction
-- Number Theoretic Transform (NTT)
-- AES-256-GCM authenticated encryption
-- HKDF-SHA3-256 + AES-256-GCM key wrap for encrypted secret-key export
-- Transit Package assembly (one-shot + streaming modes)
-- Constant-time operations via `subtle::ConstantTimeEq`
-- Memory zeroization via `zeroize::Zeroize`
+**It does not** know about Python, read or write files, or print anything. It is `no_std`: it needs dynamic memory, but not an operating system if you provide a source of randomness.
+
+**What its public API does not allow:** choosing a nonce or a salt, seeing the 32-byte secret, or exporting a secret key without encrypting it. Those mistakes can expose data without any error to warn you. `hazmat` does give access to secrets, and to functions with fixed randomness that only make sense in tests.
 
 ### Layer 2: FFI Bridge (`crates/aegisq-pyo3/`)
 
-Translates Rust types to Python types via PyO3 and releases the GIL during expensive operations.
+**It does** the translation: it converts types, turns Rust errors into Python exceptions, and releases the GIL (Python's global lock) during cryptographic operations. It also reads and writes public keys in JSON, a format that the Rust API does not have.
 
-- `#[pyfunction]` and `#[pyclass]` bindings
-- Borrowed byte-slice inputs (`&[u8]`); `PyBytes::new` copies native outputs and key getter results
-- GIL release via `py.detach()` for crypto operations
-- Native streaming classes with explicit methods (`encrypt_chunk`, `finalize`, `decrypt_chunk`, `process_eof`) used by Python generators
-- PyO3 types `KeyPair` and `SecurityLevel`; keypair repr contains the level and a truncated public-key fingerprint, not secret bytes
-- **No cryptographic logic** — pure translation layer
+**It does not** implement cryptography. It calls the core through `hazmat`, because Python offers operations that the public Rust API leaves out, such as `MlKem`.
+
+**Its limit:** what it returns to Python are `bytes` copies. Python cannot erase them, secret keys included.
 
 ### Layer 3: Python API (`aegisq/`)
 
-Provides the ergonomic Python classes that end users interact with.
+**It does** what makes the library comfortable to use from Python: `AegisCipher`, `EphemeralSession`, `MlKem`, key files with `aegisq.keys`, `async` methods and type information for editors.
 
-- `AegisCipher` — High-level encrypt/decrypt/streaming/async/context-manager API
-- `EphemeralSession` — Auto-managed session keypair; closure drops its reference, without a complete secure-erasure guarantee
-- `MlKem` — Raw KEM operations for advanced users
-- `aegisq.keys` — File-oriented key persistence (PEM, JSON, encrypted PEM)
-- `SecurityLevel` — Enum for ML-KEM parameter sets
-- Exception hierarchy (`AegisQError` and subclasses)
-- PEP 561 type stubs for IDE autocompletion
+**It does not** calculate anything cryptographic. It does split streams into pieces, but the core authenticates each one.
 
-## Canonical File Structure
+**What it leaves in your hands:** `MlKem` returns the 32-byte secret, so protecting it is up to the application. Import from `aegisq`, not from `aegisq._aegisq_core`: that internal module also contains the test functions with fixed randomness.
 
-```text
-aegisq/
-├── Cargo.toml                      # Workspace manifest
-├── pyproject.toml                  # Maturin build config
-├── deny.toml                       # cargo-deny 0.20.2 policy
-│
-├── crates/
-│   ├── aegisq-core/                # Layer 1: Pure Rust crypto (no_std)
-│   │   ├── Cargo.toml
-│   │   ├── benches/                # Criterion benchmarks
-│   │   │   ├── ntt.rs              # NTT forward/inverse/multiply
-│   │   │   └── kem.rs              # KeyGen/Encaps/Decaps across 3 levels
-│   │   └── src/
-│   │       ├── lib.rs              # Module roots + re-exports
-│   │       ├── error.rs            # AegisQError variants (thiserror)
-│   │       ├── kem.rs              # Public KEM API (traits + structs)
-│   │       ├── hybrid.rs           # AES-256-GCM + one-shot Transit Package
-│   │       ├── stream.rs           # StreamEncryptor/StreamDecryptor (v1.5.0)
-│   │       ├── kdf.rs              # HKDF-SHA3-256 (v1.3.0)
-│   │       ├── key_wrap.rs         # AES-256-GCM wrap with HKDF key (v1.3.0)
-│   │       └── mlkem/
-│   │           ├── mod.rs
-│   │           ├── params.rs       # Parameters per security level
-│   │           ├── keygen.rs       # FIPS 203 Alg. 15
-│   │           ├── encaps.rs       # FIPS 203 Alg. 16
-│   │           ├── decaps.rs       # FIPS 203 Alg. 17 (implicit rejection)
-│   │           ├── sampling.rs     # CBD + rejection sampling + SHAKE
-│   │           └── math/
-│   │               ├── mod.rs
-│   │               ├── field.rs    # �q arithmetic, Barrett reduction
-│   │               ├── ntt.rs       # Forward / inverse NTT
-│   │               ├── poly.rs      # Polynomial ops in Rq
-│   │               └── compress.rs  # FIPS 203 §4.2.1
-│   │
-│   └── aegisq-pyo3/                # Layer 2: FFI Bridge
-│       ├── Cargo.toml
-│       └── src/
-│           ├── lib.rs              # #[pymodule] _aegisq_core registration
-│           ├── types.rs            # #[pyclass] KeyPair, SecurityLevel
-│           ├── error.rs            # AegisQError → PyException mapping
-│           ├── kem_bindings.rs     # #[pyfunction] KEM operations
-│           ├── hybrid_bindings.rs  # #[pyfunction] encrypt_hybrid/decrypt_hybrid
-│           ├── key_io_bindings.rs  # PEM/JSON load/save (v1.3.0)
-│           └── stream_bindings.rs  # StreamEncryptor/StreamDecryptor PyO3 (v1.5.0)
-│
-├── aegisq/                         # Layer 3: Python Package
-│   ├── __init__.py                 # Public API re-exports
-│   ├── _aegisq_core.pyi            # Type stubs (PEP 561)
-│   ├── _aegisq_core.abi3.so        # Compiled PyO3 extension (built artifact)
-│   ├── cipher.py                   # AegisCipher — main high-level API
-│   ├── kem.py                      # MlKem — raw KEM operations
-│   ├── keys.py                     # File-based key persistence (v1.3.0)
-│   ├── session.py                  # EphemeralSession — session lifecycle
-│   ├── exceptions.py               # AegisQError hierarchy (+ SessionExpiredError)
-│   └── py.typed                    # PEP 561 marker
-│
-├── tests/
-│   ├── python/
-│   │   ├── conftest.py
-│   │   ├── test_cipher_api.py
-│   │   ├── test_cipher_async.py
-│   │   ├── test_cipher_context_manager.py
-│   │   ├── test_hybrid_bindings.py
-│   │   ├── test_implicit_rejection.py
-│   │   ├── test_kat_vectors.py
-│   │   ├── test_kem_api.py
-│   │   ├── test_kem_bindings.py
-│   │   ├── test_kem_serialization.py
-│   │   ├── test_keypair_repr.py
-│   │   ├── test_key_serialization.py
-│   │   ├── test_session.py
-│   │   ├── test_stream.py
-│   │   └── json-files/             # NIST ACVP KAT vectors
-│   │       ├── ML-KEM-keyGen-FIPS203/
-│   │       └── ML-KEM-encapDecap-FIPS203/
-│   └── rust/                       # Rust unit tests (inside each crate via #[cfg(test)])
-│
-└── website/                        # This documentation site (Astro + Starlight)
-```
+<div id="layer-boundary-rules-non-negotiable"></div>
 
-## Layer-Boundary Rules (Non-Negotiable)
+### Rules Between Layers
 
-| If you see… | In layer… | It's a bug |
-|-------------|-----------|------------|
-| `use pyo3` | `aegisq-core` | ❌ Core must not know about Python |
-| Lattice arithmetic | `aegisq-pyo3` | ❌ FFI must not implement crypto |
-| `import _aegisq_core` | end-user code | ❌ Users must use the public `aegisq` API |
-| `use aegisq_core::mlkem::math` (public re-export) | `aegisq-pyo3` | � Internal math types must stay internal |
-| `println!` / `eprintln!` | `aegisq-core` | ❌ `no_std` + potential side-channel leakage |
+| Rule | Reason |
+|------|--------|
+| The core does not depend on Python | It can be used from Rust and compiled for other platforms |
+| Cryptography is only in the core | There is a single implementation to review, test and fix |
+| The core generates nonces and salts | Repeating a nonce with the same key breaks AES-GCM |
+| The core does not print or log | A secret must not end up in a log by accident |
+
+The dependencies help to keep the first two: the core does not include PyO3, and the bridge has no cryptographic library other than the core. The rest depends on code review.
 
 ## Why Three Layers?
 
-- **Testability** — Each layer can be tested in isolation. Rust unit tests live in `#[cfg(test)]` modules without Python. The bridge and Python API have integration and end-to-end tests under `tests/python/`.
-- **Auditability** — Cryptographic review focuses on Layer 1. FFI correctness review focuses on Layer 2. Ergonomics review focuses on Layer 3.
-- **Portability** — Layer 1 is `no_std` + `alloc`. A future Node.js / Go / WASM binding is a Layer 2 rewrite, not a Layer 1 rewrite.
-- **Performance** — Borrowed inputs avoid unnecessary input copies and `py.detach()` permits other Python threads to run during expensive native work. Outputs still require Python allocations; this architecture alone is not a benchmark or a guarantee of multi-core scaling.
+- **A single implementation.** A fix in the core reaches Python and Rust.
+- **Separate tests.** The core is tested without Python, and the Python tests cover all three layers together.
+- **More platforms.** The website examples use the core unchanged, with a small WebAssembly adapter in place of the Python bridge.
+
+It also has a cost: moving data between Rust and Python makes copies. And separating the layers makes the code easier to review, but does not make it secure by itself.
+
+<div id="canonical-file-structure"></div>
+
+## Where Things Are in the Repository
+
+- `crates/aegisq-core/src/`: the core. `sdk.rs` is the public API, `mlkem/` is the FIPS 203 algorithm, and `hybrid.rs`, `stream.rs` and `key_wrap.rs` are the three encrypted formats.
+- `crates/aegisq-core/tests/` and `benches/`: tests that use the crate from outside, and benchmarks. The rest of the Rust tests are next to the code they check.
+- `crates/aegisq-pyo3/src/`: the bridge.
+- `aegisq/`: the Python package.
+- `tests/python/`: the Python tests and the NIST vectors.
+- `website/src/content/docs/`: the text of this documentation, in English and Spanish. The website that publishes it is a separate project.
+- `docs/`: design decisions and the guide to publish the crate.
+- `.github/`: the automatic checks and the release process.
+
+## How It Is Tested and Published
+
+**On every pull request,** the automatic checks run the Rust and Python tests on Linux and macOS, and the core tests on the oldest supported Rust version. They also look for known vulnerabilities in the dependencies. Those tests do not run on Windows: before a version is published, it is installed there and given a short test. Another check looks for branches and memory addresses that depend on secrets in the core compiled for x86-64. It is a limited check, not a proof of constant time.
+
+The tests include public NIST vectors for key generation and encapsulation. They provide evidence, not certification: [FIPS 203 compliance](/reference/fips203-compliance/) explains their scope.
+
+**To publish a version,** a release candidate goes to TestPyPI first. The final version only reaches PyPI if its source matches that candidate, apart from the version number. The Rust crate is published afterwards, by hand and from the same commit.

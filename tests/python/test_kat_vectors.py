@@ -1,14 +1,6 @@
-"""Tests de validacion con vectores KAT del NIST ACVP.
+"""Vectores KAT oficiales de NIST ACVP.
 
-Este test valida la implementacion de ML-KEM contra los vectores
-oficiales publicados por el NIST en:
 https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files
-
-Los vectores KAT (Known Answer Tests) verifican que la implementacion
-produce exactamente los mismos resultados que la referencia del NIST.
-
-IMPORTANT: Las funciones deterministas (generate_keypair_deterministic,
-encapsulate_deterministic) son SOLO para testing. NO usar en produccion.
 """
 
 import json
@@ -22,10 +14,9 @@ from aegisq._aegisq_core import (
     generate_keypair_deterministic,
 )
 
-# Rutas a los archivos JSON con vectores KAT
 KAT_DIR = Path(__file__).parent / "json-files"
 
-# Tamannos esperados por nivel (definidos en FIPS 203)
+# FIPS 203
 SECURITY_LEVEL_SIZES = {
     "ML_KEM_512": {
         "public_key": 800,
@@ -44,7 +35,6 @@ SECURITY_LEVEL_SIZES = {
     },
 }
 
-# Mapeo de nivel NIST a SecurityLevel
 NIST_TO_SECURITY_LEVEL = {
     "ML-KEM-512": SecurityLevel.ML_KEM_512,
     "ML-KEM-768": SecurityLevel.ML_KEM_768,
@@ -53,21 +43,16 @@ NIST_TO_SECURITY_LEVEL = {
 
 
 def hex_to_bytes(hex_str: str) -> bytes:
-    """Convierte string hexadecimal a bytes."""
     return bytes.fromhex(hex_str)
 
 
 def bytes_to_hex(data: bytes) -> str:
-    """Convierte bytes a string hexadecimal (uppercase)."""
     return data.hex().upper()
 
 
 class TestKeyGenVectors:
-    """Tests de validacion para ML-KEM KeyGen."""
-
     @pytest.fixture
     def keygen_vectors(self):
-        """Carga los vectores KeyGen desde JSON."""
         internal_file = KAT_DIR / "ML-KEM-keyGen-FIPS203" / "internalProjection.json"
         with open(internal_file) as f:
             return json.load(f)
@@ -76,10 +61,8 @@ class TestKeyGenVectors:
         "parameter_set", ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"]
     )
     def test_keygen_vectors(self, keygen_vectors, parameter_set):
-        """Valida que generate_keypair_deterministic produce los resultados esperados."""
         level = NIST_TO_SECURITY_LEVEL[parameter_set]
 
-        # Buscar el grupo de tests para este nivel
         for group in keygen_vectors["testGroups"]:
             if group.get("parameterSet") == parameter_set:
                 test_cases = group["tests"]
@@ -96,10 +79,8 @@ class TestKeyGenVectors:
             expected_ek = hex_to_bytes(test_case["ek"])
             expected_dk = hex_to_bytes(test_case["dk"])
 
-            # Generar clave con seeds especificos
             keypair = generate_keypair_deterministic(d, z, level)
 
-            # Verificar public key (ek)
             if keypair.public_key != expected_ek:
                 failed_cases.append(
                     {
@@ -110,7 +91,6 @@ class TestKeyGenVectors:
                     }
                 )
 
-            # Verificar secret key (dk)
             if keypair.secret_key != expected_dk:
                 failed_cases.append(
                     {
@@ -123,7 +103,7 @@ class TestKeyGenVectors:
 
         if failed_cases:
             failure_msg = f"KeyGen KAT fallidos para {parameter_set}:\n"
-            for fc in failed_cases[:5]:  # Mostrar maximo 5 fallos
+            for fc in failed_cases[:5]:
                 failure_msg += f"  tcId={fc['tcId']}, field={fc['field']}\n"
                 failure_msg += f"    expected: {fc['expected'][:64]}...\n"
                 failure_msg += f"    actual:   {fc['actual'][:64]}...\n"
@@ -131,11 +111,8 @@ class TestKeyGenVectors:
 
 
 class TestEncapDecapVectors:
-    """Tests de validacion para ML-KEM Encap/Decap."""
-
     @pytest.fixture
     def encap_vectors(self):
-        """Carga los vectores Encap/Decap desde JSON."""
         internal_file = (
             KAT_DIR / "ML-KEM-encapDecap-FIPS203" / "internalProjection.json"
         )
@@ -146,10 +123,8 @@ class TestEncapDecapVectors:
         "parameter_set", ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"]
     )
     def test_encapsulation_vectors(self, encap_vectors, parameter_set):
-        """Valida que encapsulate_deterministic produce los resultados esperados."""
         level = NIST_TO_SECURITY_LEVEL[parameter_set]
 
-        # Buscar el grupo de tests para encapsulacion
         for group in encap_vectors["testGroups"]:
             if group.get("parameterSet") == parameter_set:
                 if group.get("function") != "encapsulation":
@@ -170,10 +145,8 @@ class TestEncapDecapVectors:
             expected_c = hex_to_bytes(test_case["c"])
             expected_k = hex_to_bytes(test_case["k"])
 
-            # Encapsular con mensaje especifico
             capsule, shared_secret, returned_m = encapsulate_deterministic(ek, m, level)
 
-            # Verificar capsule (c)
             if capsule != expected_c:
                 failed_cases.append(
                     {
@@ -184,7 +157,6 @@ class TestEncapDecapVectors:
                     }
                 )
 
-            # Verificar shared secret (k)
             if shared_secret != expected_k:
                 failed_cases.append(
                     {
@@ -195,7 +167,6 @@ class TestEncapDecapVectors:
                     }
                 )
 
-            # Verificar que m se devuelve correctamente
             if returned_m != m:
                 failed_cases.append(
                     {
@@ -208,7 +179,7 @@ class TestEncapDecapVectors:
 
         if failed_cases:
             failure_msg = f"Encap KAT fallidos para {parameter_set}:\n"
-            for fc in failed_cases[:5]:  # Mostrar maximo 5 fallos
+            for fc in failed_cases[:5]:
                 failure_msg += f"  tcId={fc['tcId']}, field={fc['field']}\n"
                 failure_msg += f"    expected: {fc['expected'][:64]}...\n"
                 failure_msg += f"    actual:   {fc['actual'][:64]}...\n"
@@ -216,12 +187,9 @@ class TestEncapDecapVectors:
 
 
 class TestDeterministicAPIContract:
-    """Tests del contrato de la API determinista."""
-
     @pytest.mark.parametrize("size", [0, 5, 31, 33])
     @pytest.mark.parametrize("seed", ["d", "z"])
     def test_keygen_seed_size_validation(self, seed, size):
-        """Cada seed inválido produce ValueError antes de generar claves."""
         d = bytes(size) if seed == "d" else b"0" * 32
         z = bytes(size) if seed == "z" else b"0" * 32
         with pytest.raises(ValueError) as error:
@@ -232,7 +200,6 @@ class TestDeterministicAPIContract:
 
     @pytest.mark.parametrize("size", [0, 5, 31, 33])
     def test_encaps_message_size_validation(self, size):
-        """Un mensaje de longitud inválida produce exactamente ValueError."""
         keypair = generate_keypair_deterministic(
             b"0" * 32, b"0" * 32, SecurityLevel.ML_KEM_768
         )
@@ -245,7 +212,6 @@ class TestDeterministicAPIContract:
         assert str(error.value) == "El mensaje 'm' debe tener exactamente 32 bytes"
 
     def test_all_security_levels_deterministic(self):
-        """Verifica que todos los niveles funcionen."""
         d = b"D" * 32
         z = b"Z" * 32
         m = b"M" * 32
@@ -271,10 +237,7 @@ class TestDeterministicAPIContract:
 
 
 class TestVectorStructureValidation:
-    """Tests de validacion de la estructura de los vectores."""
-
     def test_keygen_internal_projection_structure(self):
-        """Verifica estructura del JSON de KeyGen."""
         internal_file = KAT_DIR / "ML-KEM-keyGen-FIPS203" / "internalProjection.json"
         with open(internal_file) as f:
             data = json.load(f)
@@ -289,12 +252,10 @@ class TestVectorStructureValidation:
                 assert "d" in test
                 assert "ek" in test
                 assert "dk" in test
-                # Verificar tamano de seeds (32 bytes = 64 hex chars)
                 assert len(test["z"]) == 64
                 assert len(test["d"]) == 64
 
     def test_encapdec_internal_projection_structure(self):
-        """Verifica estructura del JSON de Encap/Decap."""
         internal_file = (
             KAT_DIR / "ML-KEM-encapDecap-FIPS203" / "internalProjection.json"
         )

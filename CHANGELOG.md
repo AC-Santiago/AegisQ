@@ -11,6 +11,30 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [1.8.0] - 2026-12-27
+
+Compatible con 1.7.x: los paquetes, streams y claves se leen en ambos sentidos.
+
+### Added
+- **Comando `aegisq` para cifrar archivos** — Crea claves, cifra, descifra e inspecciona
+  desde la terminal. Va en un crate aparte con versión propia, `aegisq-cli`; el paquete de
+  Python no lo incluye. Diseño en `docs/adr/0002-rust-cli.md`.
+- **Crate de Rust `aegisq` en crates.io** — Publicado desde 1.7.0: `cargo add aegisq`.
+- **Consultas sin clave en el crate de Rust** — `PublicKey::fingerprint`,
+  `SecretKey::encrypted_pem_level`, `StreamInspector` y `SecurityLevel::name`. Lo que se
+  lee de un stream o de una clave cifrada no está autenticado, y la huella, de 64 bits,
+  no prueba de quién es una clave. Los formatos no cambian.
+
+### Security
+- **Permisos de la llave privada en disco** — En Linux y macOS, `save_secret_key` crea
+  el archivo con permisos `0600`. Si ya existe, los corrige antes de escribir la llave,
+  y lanza `OSError` sin tocar el contenido si no puede. En unidades sin permisos, como
+  FAT o exFAT, decide cómo está montada la unidad. Hasta 1.7 dependían del `umask`,
+  y otros usuarios del equipo solían poder leer el archivo, que va cifrado con la
+  contraseña. **Corrige los que ya tengas con `chmod 600`.** En Windows no cambia nada.
+
+---
+
 ## [1.7.0] - 2026-12-27
 
 Versión compatible con 1.6.x en formatos: los paquetes, streams y claves íntegras se
@@ -400,7 +424,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1

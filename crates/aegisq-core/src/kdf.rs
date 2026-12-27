@@ -1,27 +1,11 @@
-//! HKDF-SHA3-256 + HMAC-SHA3-256 manual implementation.
-//!
-//! Implementa HMAC y HKDF con SHA3-256 segun RFC 5869 y NIST SP 800-185,
-//! usando solo el crate `sha3` (ya en el workspace). No agrega dependencias nuevas.
-//!
-//! **Block size para HMAC-SHA3-256 = 136 bytes (rate del sponge Keccak, 1088 bits).**
-//! Esto difiere de SHA-2 (SHA-256 usa block size 64 bytes). El spec original de v1.3.0
-//! decia "64-byte block size" — eso era un error. SHA3-256 es un sponge function,
-//! no Merkle-Damgard. El block size es la capacidad del sponge.
-//!
-//! Referencia: NIST SP 800-185 (SHA-3 Derived Functions).
-//!
-//! Este modulo es `pub(crate)` — nunca se expone en `lib.rs`. Solo lo usa `key_wrap.rs`.
-
-#![allow(dead_code)] // sera usado por key_wrap.rs en el mismo milestone
+//! HMAC y HKDF (RFC 5869) con SHA3-256, escritos aqui para no agregar dependencias.
 
 use sha3::{Digest, Sha3_256};
 use zeroize::Zeroizing;
 
-/// Block size para HMAC-SHA3-256 = rate del sponge = 136 bytes (1088 bits).
-/// NIST SP 800-185 §4.2.
+/// Rate de SHA3-256, 1088 bits (FIPS 202). No son los 64 bytes de SHA-256.
 const SHA3_256_BLOCK_SIZE: usize = 136;
 
-/// SHA3-256 de la concatenacion de `parts`.
 fn sha3_256(parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     let mut hasher = Sha3_256::new();
     for part in parts {
@@ -32,27 +16,14 @@ fn sha3_256(parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     out
 }
 
-/// HMAC-SHA3-256: implementacion manual con patron ipad/opad.
-///
-/// # Arguments
-/// - `key`: clave de cualquier longitud
-/// - `data`: datos a autenticar
-///
-/// # Returns
-/// 32 bytes de tag de autenticacion.
 pub(crate) fn hmac_sha3_256(key: &[u8], data: &[u8]) -> Zeroizing<[u8; 32]> {
-    // Step 1: normalizar la clave a B bytes (136).
-    // - Si key.len() > B: K' = Hash(key) padded to B.
-    // - Si key.len() <= B: K' = key || zeros to B.
     let mut key_block = Zeroizing::new([0u8; SHA3_256_BLOCK_SIZE]);
     if key.len() > SHA3_256_BLOCK_SIZE {
         key_block[..32].copy_from_slice(&*sha3_256(&[key]));
-        // resto ya esta en zeros
     } else {
         key_block[..key.len()].copy_from_slice(key);
     }
 
-    // Step 2: construir ipad y opad (K' XOR constantes, ambos de B bytes)
     let mut ipad = Zeroizing::new([0x36u8; SHA3_256_BLOCK_SIZE]);
     let mut opad = Zeroizing::new([0x5Cu8; SHA3_256_BLOCK_SIZE]);
     for i in 0..SHA3_256_BLOCK_SIZE {
@@ -60,32 +31,16 @@ pub(crate) fn hmac_sha3_256(key: &[u8], data: &[u8]) -> Zeroizing<[u8; 32]> {
         opad[i] ^= key_block[i];
     }
 
-    // Step 3: inner hash = SHA3-256(ipad || data)
     let inner = sha3_256(&[&*ipad, data]);
 
-    // Step 4: outer hash = SHA3-256(opad || inner)
     sha3_256(&[&*opad, &*inner])
 }
 
-/// HKDF-SHA3-256: Extract + Expand (un solo bloque, 32 bytes de salida).
-///
-/// Implementa RFC 5869 con SHA3-256 como funcion hash.
-/// Longitud de salida fija en 32 bytes (un solo bloque T(1) — sin loop de counter).
-///
-/// # Arguments
-/// - `password`: input keying material (IKM) — la contrasena del usuario
-/// - `salt`: 16 bytes aleatorios
-/// - `info`: context-specific info (ej: dominio "aegisq-key-wrap-v1")
-///
-/// # Returns
-/// 32 bytes de output keying material (OKM).
+/// HKDF (RFC 5869) con un solo bloque T(1): la salida mide siempre 32 bytes.
 pub(crate) fn hkdf_sha3_256(password: &[u8], salt: &[u8; 16], info: &[u8]) -> Zeroizing<[u8; 32]> {
-    // Extract: PRK = HMAC-Hash(salt, IKM)
     let prk = hmac_sha3_256(salt, password);
 
-    // Expand: OKM = T(1) = HMAC-Hash(PRK, info || 0x01)
-    // Queremos exactamente 32 bytes = HashLen, un solo bloque T alcanza.
-    let mut expand_input = Zeroizing::new([0u8; 256]); // tamano generoso
+    let mut expand_input = Zeroizing::new([0u8; 256]);
     let mut expand_len = 0;
     if info.len() < 255 {
         expand_input[..info.len()].copy_from_slice(info);
@@ -100,10 +55,7 @@ pub(crate) fn hkdf_sha3_256(password: &[u8], salt: &[u8; 16], info: &[u8]) -> Ze
 mod tests {
     use super::*;
 
-    /// HMAC-SHA3-256 de clave vacia + data vacia — vector de prueba independiente.
-    /// Verificado contra Python stdlib:
-    ///   python3 -c "import hmac, hashlib; print(hmac.new(b'', b'', hashlib.sha3_256).hexdigest())"
-    /// = e841c164e5b4f10c9f3985587962af72fd607a951196fc92fb3a5251941784ea
+    /// Valor de Python: hmac.new(b"", b"", hashlib.sha3_256).hexdigest()
     #[test]
     fn hmac_sha3_256_empty_inputs_matches_python_stdlib() {
         let result = hmac_sha3_256(b"", b"");
@@ -115,9 +67,8 @@ mod tests {
         );
     }
 
-    /// Vector RFC 4231 Test Case 1 adaptado a SHA3-256.
-    /// Python: hmac.new(b"\x0b"*20, b"Hi There", hashlib.sha3_256).hexdigest()
-    /// = ba85192310dffa96e2a3a40e69774351140bb7185e1202cdcc917589f95e16bb
+    /// RFC 4231, caso 1, con SHA3-256.
+    /// Valor de Python: hmac.new(b"\x0b"*20, b"Hi There", hashlib.sha3_256).hexdigest()
     #[test]
     fn hmac_sha3_256_rfc4231_test_case_1_matches_python() {
         let key = [0x0bu8; 20];
@@ -165,8 +116,6 @@ mod tests {
         assert_ne!(a, b, "Diferentes contrasenas deben producir diferente OKM");
     }
 
-    /// HKDF con inputs vacios no debe panicar y debe producir un output fijo.
-    /// (Smoke test para edge cases.)
     #[test]
     fn hkdf_sha3_256_empty_inputs_does_not_panic() {
         let salt = [0u8; 16];

@@ -40,7 +40,7 @@ The ML-KEM public key as `bytes`. Share it openly.
 
 ### `secret_key`
 
-The ML-KEM secret key as `bytes`. **Never share or log it.** The getter creates an immutable Python copy. The current Python-facing `KeyPair` does not zeroize its Rust secret buffer on destruction, and deleting a Python `bytes` object does not guarantee erasure. See [Security Model](/internals/security-model/).
+The ML-KEM secret key as `bytes`. **Never share or log it.** The getter creates an immutable Python copy. Since 1.7, `KeyPair` clears its native copy when Python destroys the object, but that does not reach the `bytes` copies: deleting them does not guarantee erasure. See [Security Model](/internals/security-model/).
 
 | Level | Size |
 |-------|------|

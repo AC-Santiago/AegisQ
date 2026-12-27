@@ -40,7 +40,7 @@ Encrypts an iterable of plaintext chunks and yields ciphertext chunks.
 Version 1.5.0 encrypted an empty chunk as an EOF frame, so `decrypt_stream` stops there and omits the rest without an error. Reading files with `iter(lambda: f.read(65536), b"")` does not produce empty chunks. Do not delete affected files: the remaining data is still encrypted in them and can be recovered with the secret key.
 :::
 
-**Raises:** `InvalidParameterError` if a plaintext chunk exceeds `chunk_size` or `chunk_size` is out of range; `RngError` if the OS CSPRNG is unavailable.
+**Raises:** `InvalidParameterError` if a plaintext chunk exceeds `chunk_size`, `chunk_size` is out of range, or the public key has the wrong size or a coefficient out of range; `RngError` if the OS CSPRNG is unavailable.
 
 ### `decrypt_stream`
 
@@ -62,10 +62,56 @@ Decrypts an iterable of ciphertext chunks and yields plaintext chunks.
 **Yields:** individually authenticated plaintext chunks, before the stream's EOF is verified. Exhaust the iterator before treating the payload as complete.
 
 :::caution[Completion and framing]
-An early stop can miss a later authentication or truncation error. Stage output and publish it only after full iteration succeeds. The current decoder stops at the first authenticated EOF; it does not reject trailing bytes or concatenate multiple packages. Enforce message boundaries separately.
+An early stop can miss a later authentication or truncation error. Stage output and publish it only after full iteration succeeds. Since 1.7, data that arrives in the same block as the authenticated EOF, after it, raises `DecryptionError`. That data is never yielded. Data in later blocks is not read and **not detected**: see [Data after the end](#data-after-the-end).
 :::
 
-**Raises:** `DecryptionError` if an AES-GCM tag does not verify, if the EOF marker is missing or invalid, or if the stream header is truncated; `InvalidParameterError` if the header is malformed or the secret key has the wrong size.
+**Raises:** `DecryptionError` if an AES-GCM tag does not verify, if the EOF marker is missing or invalid, if there is data after it in the same block, or if the stream header is truncated; `InvalidParameterError` if the header is malformed or the secret key has the wrong size or is [damaged](/api-reference/key-serialization/#load_secret_key).
+
+### Data after the end
+
+`decrypt_stream` requests nothing after the authenticated EOF. It only checks the block in which the stream ended. If the boundary between two blocks falls exactly at the end of the stream, iteration finishes without an error and the rest is left unread. Whether this happens depends on the length of the stream and on your read size, so do not rely on `DecryptionError` to find extra data.
+
+To require that a file holds exactly one stream, check that nothing is left:
+
+```python
+with open("video.aegisq", "rb") as src, open("video.partial", "wb") as out:
+    for chunk in cipher.decrypt_stream(secret_key, iter(lambda: src.read(65536), b"")):
+        out.write(chunk)
+    if src.read(1):
+        raise ValueError("data after the end of the stream")
+```
+
+### Several streams in a row
+
+You can call `decrypt_stream` repeatedly on the same iterator if each stream ends in its own block, as the blocks yielded by `encrypt_stream` do. Each call leaves the iterator right after its stream, and an open connection is not kept waiting.
+
+A file with joined streams, read in fixed-size blocks, does not meet that condition. Up to 1.6, that returned the first stream and omitted the rest without an error, so check data you decrypted that way. The format did not change and the files are still valid. Hand over the blocks of one stream at a time:
+
+```python
+def one_stream(file, header_size):
+    """Yield the blocks of the next stream in the file, and no more."""
+    yield file.read(header_size)
+    size = 1
+    while size:
+        prefix = file.read(4)
+        size = int.from_bytes(prefix, "big")
+        if size > 16 * 1024 * 1024:
+            raise ValueError("invalid frame size")
+        yield prefix + file.read(size + 16)
+
+
+HEADER = 1104  # 784, 1104 or 1584 for ML-KEM-512, 768 or 1024
+
+with open("joined.aegisq", "rb") as file:
+    index = 0
+    while file.peek(1):
+        with open(f"part-{index}.partial", "wb") as out:
+            for chunk in cipher.decrypt_stream(secret_key, one_stream(file, HEADER)):
+                out.write(chunk)
+        index += 1
+```
+
+Each stream is authenticated separately. Nothing detects that a whole stream was removed, repeated or moved within the file: if that matters, record the number and order of streams in data you authenticate.
 
 ## Transit Package — Stream Format
 
@@ -171,6 +217,8 @@ Path("video.recovered.partial").replace("video.recovered.mp4")
 | Header truncated before capsule + nonce + chunk_size are read | `DecryptionError("stream header truncated: ...")` |
 | Frame truncated mid-ciphertext | `DecryptionError("frame truncated: expected N bytes, got M")` |
 | Single chunk's AES-GCM tag fails | `DecryptionError` (frame index may be reported in the error chain) |
+| Data after the EOF marker, in the same block | `DecryptionError("data after the end of the stream")` |
+| Data after the EOF marker, in a later block | No error. The data is left unread in the iterator |
 | Empty input iterator to `decrypt_stream` | `DecryptionError("empty stream")` |
 
 ### Frame Reordering Defense

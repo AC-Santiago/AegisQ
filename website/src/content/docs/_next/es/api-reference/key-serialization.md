@@ -118,7 +118,21 @@ El archivo luce así:
 
 El blob contiene `magic || version || level_id || salt (16 B) || nonce (12 B) || ciphertext || tag (16 B)`. El bridge usa `getrandom::fill` para generar salt y nonce frescos y propaga los fallos del RNG; las exportaciones son aleatorias, no garantizadamente distintas.
 
-**Lanza:** `RngError` si el CSPRNG del OS no está disponible; `OSError` si no se puede escribir el archivo.
+**Lanza:** `RngError` si el CSPRNG del SO no está disponible; `OSError` ante un fallo del sistema de archivos, o si no se pueden corregir los permisos de un archivo que ya existe.
+
+Si el archivo ya existe, se sobrescribe sin avisar.
+
+:::caution[Permisos del archivo]
+**Desde 1.8**, en Linux y macOS solo el dueño puede leer y escribir el archivo (`0600`). Un archivo nuevo se crea así. Si ya existe, se corrigen sus permisos antes de escribir la clave. Un programa que ya lo tuviera abierto puede seguir leyéndolo. En unidades sin permisos, como FAT o exFAT, la forma en que está montada la unidad decide quién puede leer el archivo.
+
+**Hasta 1.7**, los permisos dependen del `umask`, y otros usuarios del equipo suelen poder leer el archivo. Sigue cifrado con tu contraseña. Corrige los archivos que ya tengas y los que guardes con esas versiones:
+
+```bash
+chmod 600 private.key
+```
+
+En Windows, todas las versiones dejan el archivo con los permisos de su carpeta.
+:::
 
 ```python
 from aegisq.keys import save_secret_key

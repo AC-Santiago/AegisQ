@@ -113,7 +113,7 @@ Cifra plaintext usando la clave pública del receptor. Internamente realiza la e
 **Retorna:** `bytes` — El Transit Package cifrado: `[Capsule | Nonce (12 B) | Auth Tag (16 B) | Ciphertext]`
 
 **Lanza:**
-- `InvalidParameterError` — Si el tamaño de la clave pública no coincide con el nivel de seguridad
+- `InvalidParameterError` — Si el tamaño de la clave pública no coincide con el nivel de seguridad o hay un coeficiente fuera de rango (FIPS 203 §7.2)
 - `RngError` — Si el CSPRNG del OS no está disponible
 
 ### `decrypt(encrypted_package, secret_key)`
@@ -129,7 +129,7 @@ Descifra un Transit Package cifrado usando la clave secreta del receptor. Intern
 
 **Lanza:**
 - `DecryptionError` — Si la verificación del Auth Tag de AES-GCM falla (payload manipulado o clave incorrecta)
-- `InvalidParameterError` — Si los tamaños del paquete o de la clave son incorrectos
+- `InvalidParameterError` — Si los tamaños del paquete o de la clave son incorrectos, o la clave secreta está [dañada](/es/api-reference/key-serialization/#load_secret_key)
 
 ## KeyPair
 
