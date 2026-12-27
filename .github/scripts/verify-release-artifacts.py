@@ -5,7 +5,7 @@ validate installs one exact artifact on its native host and writes its manifest
 ONLY after installed-package checks pass. verify checks all six manifests and
 all upload bytes without building anything. Successful evidence may come from
 an earlier positive attempt of the same run, never a future attempt or other run.
-verify-rc compares the final files with the RC actually served by TestPyPI.
+verify-rc compares the final files with the highest RC served by TestPyPI.
 See --help for required provenance.
 
 Manifests are evidence, not signatures: authenticity depends on GitHub's
@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import urllib.request
 import venv
 import xml.etree.ElementTree as ET
@@ -39,9 +40,8 @@ PLATFORMS = {
     "macos-aarch64": r"macosx_\d+_\d+_arm64",
 }
 TARGETS = {*PLATFORMS, "sdist"}
-# Full pytest closure at the uv.lock versions, installed with --no-deps.
-PYTEST = ("pytest==9.0.2", "iniconfig==2.3.0", "packaging==26.0", "pluggy==1.6.0",
-          "pygments==2.19.2", "colorama==0.4.6")
+PYTEST = ("pytest", "iniconfig", "packaging", "pluggy", "pygments", "colorama")
+LOCK = Path(__file__).resolve().parents[2] / "uv.lock"
 COMMAND_TIMEOUT = 1200  # seconds; the slowest command is the sdist's release build
 
 
@@ -139,8 +139,15 @@ def wheel_content(path, version):
                     for n in names), "missing native extension")
 
 
-def fetch(url):
-    with urllib.request.urlopen(url, timeout=60) as response:
+def locked(*names):
+    """Exact uv.lock requirements; complete closures are installed with --no-deps."""
+    versions = {p["name"]: p["version"] for p in tomllib.loads(LOCK.read_text())["package"]}
+    return [f"{name}=={versions[name]}" for name in names]
+
+
+def fetch(url, accept="*/*"):
+    request = urllib.request.Request(url, headers={"Accept": accept})
+    with urllib.request.urlopen(request, timeout=60) as response:
         return response.read()
 
 
@@ -168,14 +175,24 @@ def comparable(path, version):
 
 
 def verify_rc(args):
-    """Require a complete published RC whose content differs only in version."""
-    require(re.fullmatch(re.escape(args.version) + r"rc[1-9]\d*", args.rc_version),
-            "RC does not belong to this version")
+    """Require the highest published RC to be complete and differ only in version.
+
+    main and develop share no commits after a squash, so content is the only proof.
+    """
+    require("rc" not in args.version, "not a final version")
     files = inventory(args.dist)
-    release = json.loads(fetch(
-        f"https://test.pypi.org/pypi/aegisq-pqc/{args.rc_version}/json"))
-    published = {entry["filename"]: entry for entry in release["urls"]}
-    expected = {name.replace(args.version, args.rc_version, 1): path
+    index = json.loads(fetch("https://test.pypi.org/simple/aegisq-pqc/",
+                             "application/vnd.pypi.simple.v1+json"))
+    candidates = {}
+    for entry in index["files"]:
+        match = re.match(rf"aegisq_pqc-{re.escape(args.version)}rc([1-9]\d*)(?:-|\.tar\.gz$)",
+                         entry["filename"])
+        if match:
+            candidates.setdefault(int(match[1]), {})[entry["filename"]] = entry
+    require(candidates, f"no published RC for {args.version}")
+    number = max(candidates)
+    rc_version, published = f"{args.version}rc{number}", candidates[number]
+    expected = {name.replace(args.version, rc_version, 1): path
                 for name, path in files.items()}
     require(len(expected) == len(TARGETS) and set(published) == set(expected),
             "published RC inventory differs from the final matrix")
@@ -184,12 +201,12 @@ def verify_rc(args):
             require(not published[name]["yanked"], f"yanked RC file: {name}")
             candidate = Path(directory) / name
             candidate.write_bytes(fetch(published[name]["url"]))
-            require(file_hash(candidate) == published[name]["digests"]["sha256"],
+            require(file_hash(candidate) == published[name]["hashes"]["sha256"],
                     f"published RC SHA-256 mismatch: {name}")
-            old, new = comparable(candidate, args.rc_version), comparable(final, args.version)
+            old, new = comparable(candidate, rc_version), comparable(final, args.version)
             changed = sorted(n for n in old.keys() | new.keys() if old.get(n) != new.get(n))
-            require(not changed, f"content differs from {args.rc_version}: {', '.join(changed)}")
-    print(f"Final content matches published {args.rc_version}.")
+            require(not changed, f"content differs from {rc_version}: {', '.join(changed)}")
+    print(f"Final content matches published {rc_version}.")
 
 
 def native_host(target):
@@ -241,13 +258,17 @@ def validate(args):
         install = artifact
         if args.target == "sdist":
             built = scratch / "built"
-            run("-m", "pip", "wheel", "--no-deps", "--wheel-dir", built, artifact)
+            # Build with the locked maturin instead of whatever isolation resolves today.
+            run("-m", "pip", "install", "--no-deps", "--only-binary", ":all:", *locked("maturin"))
+            env["PATH"] = os.pathsep.join([str(python.parent), env["PATH"]])
+            run("-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
+                "--check-build-dependencies", "--wheel-dir", built, artifact)
             wheels = list(built.glob("*.whl"))
             require(len(wheels) == 1, "sdist did not build exactly one wheel")
             install = wheels[0]
             wheel_content(install, args.version)
         run("-m", "pip", "install", "--no-deps", install)
-        run("-m", "pip", "install", "--no-deps", "--only-binary", ":all:", *PYTEST)
+        run("-m", "pip", "install", "--no-deps", "--only-binary", ":all:", *locked(*PYTEST))
         # -I and scratch cwd prevent checkout imports, even with runner PYTHONPATH.
         run("-I", "-c", "\n".join([
             "import importlib.metadata, pathlib, sys, aegisq",
@@ -286,7 +307,6 @@ def main():
         sub.add_argument("--dist", type=Path, required=True)
         sub.add_argument("--version", required=True, help="tag version without v")
         if command == "verify-rc":
-            sub.add_argument("--rc-version", required=True, help="RC tag version without v")
             continue
         sub.add_argument("--sha", required=True, help="github.sha from this tagged run")
         sub.add_argument("--run-id", required=True)

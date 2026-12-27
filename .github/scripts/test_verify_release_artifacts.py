@@ -18,6 +18,8 @@ import unittest
 from unittest import mock
 import zipfile
 
+import yaml
+
 
 SCRIPT = Path(__file__).with_name("verify-release-artifacts.py")
 VERSION = "1.5.1"
@@ -263,23 +265,26 @@ class PublishedRcTests(unittest.TestCase):
                     archive.writestr(f"aegisq_pqc-{version}.dist-info/RECORD", version)
         return dist
 
-    def publish(self, dist):
-        self.index = {p.name: {"filename": p.name, "url": p.name, "yanked": False,
-                               "digests": {"sha256": hashlib.sha256(p.read_bytes()).hexdigest()}}
-                      for p in dist.iterdir()}
-        self.served = {p.name: p.read_bytes() for p in dist.iterdir()}
+    def publish(self, *dists):
+        self.index, self.served = {}, {}
+        for path in (p for dist in dists for p in dist.iterdir()):
+            self.served[path.name] = path.read_bytes()
+            self.index[path.name] = {
+                "filename": path.name, "url": path.name, "yanked": False,
+                "hashes": {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}}
 
-    def fetch(self, url):
+    def fetch(self, url, accept="*/*"):
         if url.startswith("https://"):
-            self.assertEqual(url, "https://test.pypi.org/pypi/aegisq-pqc/1.5.1rc2/json")
-            return json.dumps({"urls": list(self.index.values())}).encode()
+            self.assertEqual((url, accept), ("https://test.pypi.org/simple/aegisq-pqc/",
+                                             "application/vnd.pypi.simple.v1+json"))
+            return json.dumps({"files": list(self.index.values())}).encode()
         return self.served[url]
 
-    def check(self, error=None, rc="1.5.1rc2", fetch=None):
+    def check(self, error=None, version=VERSION, fetch=None):
         stderr = io.StringIO()
         with (mock.patch.object(self.gate, "fetch", fetch or self.fetch),
               mock.patch.object(sys, "argv", ["gate", "verify-rc", "--dist", str(self.final),
-                                              "--version", VERSION, "--rc-version", rc]),
+                                              "--version", version]),
               contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO())):
             code = self.gate.main()
         self.assertEqual((code, stderr.getvalue()),
@@ -288,22 +293,38 @@ class PublishedRcTests(unittest.TestCase):
     def test_version_only_difference_passes(self):
         self.check()
 
-    def test_unpublished_rc_is_rejected_even_if_its_tag_exists(self):
-        def missing(url):
+    def test_unreachable_index_fails_closed(self):
+        def missing(url, accept="*/*"):
             raise OSError("HTTP Error 404: Not Found")
         self.check("HTTP Error 404: Not Found", fetch=missing)
 
-    def test_foreign_rc_is_rejected(self):
-        for rc in ("1.5.0rc1", "1.5.1", "1.5.1rc0", "1.5.10rc1", ""):
-            with self.subTest(rc=rc):
-                self.check("RC does not belong to this version", rc=rc)
+    def test_unpublished_or_foreign_rc_is_rejected(self):
+        for foreign in ("1.5.0rc1", "1.5.10rc1", "11.5.1rc1", "1.5.1rc0", "1.5.1"):
+            with self.subTest(published=foreign):
+                self.publish(self.build(foreign, foreign, foreign))
+                self.check("no published RC for 1.5.1")
+        self.check("not a final version", version="1.5.1rc2")
+
+    def test_only_the_highest_rc_counts(self):
+        good = self.build("good", "1.5.1rc2", "1.5.1-rc2")
+        stale = self.build("stale", "1.5.1rc1", "1.5.1-rc1", source=b"old\n")
+        self.publish(good, stale)
+        self.check()
+        # rc10 is above rc2 numerically, though not alphabetically.
+        self.publish(good, self.build("newer", "1.5.1rc10", "1.5.1-rc10", source=b"new\n"))
+        self.check("content differs from 1.5.1rc10: aegisq/cipher.py")
+        # A partially published higher RC blocks instead of falling back to rc2.
+        self.index = {n: e for n, e in self.index.items()
+                      if "rc10" not in n or n.endswith(".tar.gz")}
+        self.check("published RC inventory differs from the final matrix")
 
     def test_incomplete_or_extra_rc_inventory_is_rejected(self):
         error = "published RC inventory differs from the final matrix"
         name, entry = self.index.popitem()
         self.check(error)
         self.index[name] = entry
-        self.index["extra.whl"] = {**entry, "filename": "extra.whl"}
+        extra = "aegisq_pqc-1.5.1rc2-cp311-abi3-win32.whl"
+        self.index[extra] = {**entry, "filename": extra}
         self.check(error)
 
     def test_yanked_or_altered_rc_file_is_rejected(self):
@@ -328,11 +349,17 @@ class PublishedRcTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-    def test_test_dependencies_are_the_locked_versions(self):
-        lock = SCRIPT.parents[2].joinpath("uv.lock").read_text()
-        for pin in load_gate().PYTEST:
+    def test_tools_come_from_uv_lock(self):
+        gate = load_gate()
+        lock = gate.LOCK.read_text()
+        self.assertEqual(gate.LOCK, SCRIPT.parents[2] / "uv.lock")
+        for pin in gate.locked("maturin", *gate.PYTEST):
             name, version = pin.split("==")
             self.assertIn(f'name = "{name}"\nversion = "{version}"\n', lock)
+        # Installed with --no-deps, so the list must be pytest's whole closure.
+        packages = {p["name"]: p for p in gate.tomllib.loads(lock)["package"]}
+        self.assertEqual(set(gate.PYTEST), {"pytest"} | {
+            d["name"] for n in gate.PYTEST for d in packages[n].get("dependencies", ())})
 
     def test_hung_command_fails_closed(self):
         gate = load_gate()
@@ -347,34 +374,46 @@ class CommandTests(unittest.TestCase):
         self.assertIn("timed out", stderr.getvalue())
 
 
+PUBLISHERS = ("publish-testpypi", "publish", "github-release")
+
+
 class WorkflowTests(unittest.TestCase):
+    def workflow(self, name="release"):
+        return yaml.load(SCRIPT.parents[1].joinpath(f"workflows/{name}.yml").read_text(),
+                         Loader=yaml.BaseLoader)
+
     def workflow_jobs(self):
-        try:
-            import yaml
-        except ImportError:
-            self.skipTest("PyYAML unavailable; workflow syntax needs external validation")
-        return yaml.load(SCRIPT.parents[1].joinpath("workflows/release.yml").read_text(),
-                         Loader=yaml.BaseLoader)["jobs"]
+        return self.workflow()["jobs"]
 
     def test_verifier_prepared_without_artifact_or_dependency_execution(self):
         jobs = self.workflow_jobs()
-        prepare = jobs["prepare-verifier"]
+        prepare = jobs["check-branch"]
         for field in ("permissions", "environment", "secrets"):
             self.assertNotIn(field, prepare)
         steps = prepare["steps"]
-        self.assertEqual([s["uses"] for s in steps],
-                         ["actions/checkout@v6", "actions/upload-artifact@v7"])
+        self.assertEqual([s.get("uses") for s in steps],
+                         ["actions/checkout@v6", None, "actions/upload-artifact@v7"])
         self.assertEqual(steps[0]["with"]["persist-credentials"], "false")
-        self.assertEqual(steps[1]["with"]["name"], "release-verifier")
-        self.assertEqual(steps[1]["with"]["path"], ".github/scripts/verify-release-artifacts.py")
-        self.assertIn("prepare-verifier", jobs["publish"]["needs"])
-        download = jobs["publish"]["steps"][0]["with"]
-        self.assertEqual(download["name"], "release-verifier")
-        self.assertEqual(download["path"], "${{ runner.temp }}/verifier")
-        uploads = [s.get("with", {}).get("name", "")
-                   for s in jobs["validate-stable"]["steps"]]
+        self.assertEqual(steps[2]["with"]["name"], "release-verifier")
+        self.assertEqual(steps[2]["with"]["path"], ".github/scripts/verify-release-artifacts.py")
+        uploads = [s.get("with", {}).get("name", "") for s in jobs["validate"]["steps"]]
         self.assertFalse(any(n.startswith("release-verifier") for n in uploads))
         self.assertIn("validated-${{ matrix.target }}", uploads)
+
+    def test_every_consumer_repeats_the_same_verification(self):
+        jobs = self.workflow_jobs()
+        gate = jobs["verify-bundle"]["steps"][:4]
+        self.assertEqual(gate[0]["with"], {"name": "release-verifier",
+                                           "path": "${{ runner.temp }}/verifier"})
+        self.assertEqual(gate[2]["with"], {"pattern": "validated-*", "merge-multiple": "true",
+                                           "path": "release"})
+        self.assertIn('"$RUNNER_TEMP/verifier/verify-release-artifacts.py" verify ', gate[3]["run"])
+        self.assertIn('test -s "$GITHUB_WORKSPACE/release/release-notes.md"', gate[3]["run"])
+        self.assertNotIn("continue-on-error", gate[3])
+        for name in PUBLISHERS:
+            # Exactly one step, the upload, may follow the verification.
+            self.assertEqual(jobs[name]["steps"][:-1], gate, name)
+            self.assertIn("uses", jobs[name]["steps"][-1])
 
     def upload(self, store, name, files, overwrite):
         """upload-artifact v7: names are unique per run unless overwrite deletes first."""
@@ -388,18 +427,18 @@ class WorkflowTests(unittest.TestCase):
             return next(s["with"] for s in jobs[job]["steps"]
                         if s.get("uses", "").startswith("actions/upload-artifact")
                         and s["with"]["name"].startswith(prefix))
-        prepare = step("prepare-verifier", "release-verifier")
-        validate = step("validate-stable", "validated-")
+        prepare = step("check-branch", "release-verifier")
+        validate = step("validate", "validated-")
         builds = [step(j, "wheels-") for j in
                   ("build-linux", "build-windows", "build-macos", "build-sdist")]
         if only is None:
             self.upload(store, prepare["name"], {}, prepare.get("overwrite") == "true")
-            for row in jobs["validate-stable"]["strategy"]["matrix"]["include"]:
+            for row in jobs["validate"]["strategy"]["matrix"]["include"]:
                 producer = next(b for b in builds if b["name"].split("${{")[0] in row["artifact"])
                 self.upload(store, row["artifact"],
                             {FILES[row["target"]]: f"{row['target']} build {attempt}".encode()},
                             producer.get("overwrite") == "true")
-        for row in jobs["validate-stable"]["strategy"]["matrix"]["include"]:
+        for row in jobs["validate"]["strategy"]["matrix"]["include"]:
             if only is not None and row["target"] not in only:
                 continue
             ((name, data),) = store[row["artifact"]].items()
@@ -494,60 +533,54 @@ class WorkflowTests(unittest.TestCase):
                                        "-c", "commit.gpgsign=false", *args], cwd=repo, check=True,
                                       capture_output=True, text=True).stdout.strip()
             git("init", "-q", "-b", "work")
+            (repo / "uv.lock").write_text('[[package]]\nname = "maturin"\nversion = "1.2.3"\n')
             commits = {}
-            for name in ("base", "rc", "tip"):
+            # As after a squash release: main holds old commits that develop lacks.
+            for name in ("base", "develop-old", "develop"):
+                git("commit", "-q", "--allow-empty", "-m", name)
+                commits[name] = git("rev-parse", "HEAD")
+            git("checkout", "-q", "-b", "squash", commits["base"])
+            for name in ("main-old", "main"):
                 git("commit", "-q", "--allow-empty", "-m", name)
                 commits[name] = git("rev-parse", "HEAD")
             for name in ("main", "develop"):
-                git("checkout", "-q", "-b", name, commits["base"])
-                git("commit", "-q", "--allow-empty", "-m", name)
-                commits[name] = git("rev-parse", "HEAD")
                 git("update-ref", f"refs/remotes/origin/{name}", commits[name])
-            git("update-ref", "refs/remotes/origin/maintenance/1.5.x", commits["tip"])
-            yield repo, commits, lambda name, commit: git("branch", "-f", name, commits[commit])
+            yield repo, git, lambda name, commit: git("branch", "-f", name, commits[commit])
 
-    def test_maintenance_route_requires_branch_tip(self):
+    def test_tag_must_be_the_tip_of_its_own_branch(self):
         with self.repository() as (repo, _, ref):
-            for name in ("v1.5.1", "v1.5.1rc1", "v1.5.1rc12"):
-                ref(name, "tip")
-                result, output = self.run_step("get-branch", repo, name)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(output, {"branch": "maintenance/1.5.x", "validate": "true",
-                                          "version": name[1:]})
-                for commit in ("rc", "main", "develop"):
+            for name, branch in (("v1.6.0", "main"), ("v1.6.0rc2", "develop"),
+                                 ("v2.10.3rc12", "develop")):
+                for commit in ("base", "develop-old", "main-old", "main", "develop"):
                     with self.subTest(name=name, commit=commit):
                         ref(name, commit)
                         result, output = self.run_step("get-branch", repo, name)
-                        self.assertEqual(result.returncode, 1)
-                        self.assertIn("no es la punta", result.stdout)
-                        self.assertEqual(output, {})
+                        if commit == branch:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(output, {"branch": branch, "version": name[1:],
+                                                      "maturin": "1.2.3"})
+                        else:
+                            self.assertEqual(result.returncode, 1)
+                            self.assertIn(f"no es la punta de {branch}", result.stdout)
+                            self.assertEqual(output, {})
 
-    def test_other_versions_keep_their_routes(self):
+    def test_shared_tip_uses_the_branch_of_the_tag_kind(self):
+        with self.repository() as (repo, git, ref):
+            git("update-ref", "refs/remotes/origin/main", "refs/remotes/origin/develop")
+            for name, branch in (("v1.6.0rc2", "develop"), ("v1.6.0", "main")):
+                ref(name, "develop")
+                self.assertEqual(self.run_step("get-branch", repo, name)[1]["branch"], branch)
+
+    def test_malformed_tags_and_unlocked_maturin_are_rejected(self):
         with self.repository() as (repo, _, ref):
-            for name, commit, branch, validate in (
-                    ("v1.6.0", "main", "main", "true"), ("v1.6.0rc1", "develop", "develop", "false"),
-                    ("v1.6.0rc1", "main", "main", "false"), ("v1.6.0", "develop", "develop", "false"),
-                    ("v1.5.2", "tip", "", "false"), ("v1.5.2rc1", "tip", "", "false"),
-                    ("v1.5.10", "tip", "", "false"), ("v1.5.1rc0", "tip", "", "false")):
-                with self.subTest(name=name, commit=commit):
-                    ref(name, commit)
+            for name in ("v1.6", "v1.6.0rc0", "v1.6.0-rc1", "v1.6.0rc", "v1.6.0.post1", "v1.6.0rc1x"):
+                with self.subTest(name=name):
+                    ref(name, "develop")
                     result, output = self.run_step("get-branch", repo, name)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(output, {"branch": branch, "validate": validate,
-                                              "version": name[1:]})
-
-    def test_final_selects_latest_rc_of_its_own_history(self):
-        with self.repository() as (repo, _, ref):
-            ref("v1.5.1", "tip")
-            result, output = self.run_step("maintenance-rc", repo, "v1.5.1")
-            self.assertEqual((result.returncode, output), (1, {}))
-            for name in ("v1.5.1rc2", "v1.5.1rc10"):
-                ref(name, "rc")
-            result, output = self.run_step("maintenance-rc", repo, "v1.5.1")
-            self.assertEqual((result.returncode, output), (0, {"version": "1.5.1rc10"}))
-            ref("v1.5.1rc11", "develop")
-            result, output = self.run_step("maintenance-rc", repo, "v1.5.1")
-            self.assertEqual((result.returncode, output), (1, {}))
+                    self.assertEqual((result.returncode, output), (1, {}))
+            ref("v1.6.0", "main")
+            (repo / "uv.lock").write_text("")
+            self.assertEqual(self.run_step("get-branch", repo, "v1.6.0")[0].returncode, 1)
 
     def test_pull_request_validates_but_cannot_publish(self):
         jobs = self.workflow_jobs()
@@ -558,11 +591,10 @@ class WorkflowTests(unittest.TestCase):
                 result, output = self.run_step("get-branch", repo, "7/merge", "pull_request")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(output, {"version": "1.5.1" if declared == "1.5.1" else "1.5.1rc1",
-                                          "validate": "true"})
-        publishers = {"publish-testpypi", "publish-testpypi-maintenance", "publish", "github-release"}
+                                          "branch": "", "maturin": "1.2.3"})
         privileged = {name for name, job in jobs.items() if "permissions" in job or "environment" in job}
-        self.assertEqual(privileged, publishers)
-        for name in publishers:
+        self.assertEqual(privileged, set(PUBLISHERS))
+        for name in PUBLISHERS:
             # A top-level && chain: the tag clause alone keeps the job skipped.
             self.assertEqual(jobs[name]["if"].split("&&")[0].strip(),
                              "startsWith(github.ref, 'refs/tags/')")
@@ -571,11 +603,11 @@ class WorkflowTests(unittest.TestCase):
         text = SCRIPT.parents[1].joinpath("workflows/release.yml").read_text()
         self.assertNotIn("pull_request_target", text)
         self.assertNotIn("secrets.", text)
-        for name in ("prepare-verifier", "validate-stable", "verify-bundle"):
-            self.assertEqual(jobs[name]["if"], "needs.check-branch.outputs.validate == 'true'")
+        for name in set(jobs) - set(PUBLISHERS):
+            self.assertNotIn("if", jobs[name], "rehearsals and releases run the same gate")
 
     def test_publish_verifies_container_workspace_input(self):
-        for job in ("publish", "publish-testpypi-maintenance"):
+        for job in ("publish", "publish-testpypi"):
             with self.subTest(job=job):
                 self.check_container_workspace_input(self.workflow_jobs()[job]["steps"])
 
@@ -595,8 +627,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_release_notes_validated_before_pypi(self):
         jobs = self.workflow_jobs()
-        self.assertIn("validate-stable", jobs["publish"]["needs"])
-        steps = jobs["validate-stable"]["steps"]
+        self.assertIn("validate", jobs["verify-bundle"]["needs"])
+        steps = jobs["validate"]["steps"]
         notes = next((i for i, step in enumerate(steps) if step.get("id") == "changelog"), None)
         self.assertIsNotNone(notes, "notes must be validated before the PyPI job can run")
         upload = next(i for i, step in enumerate(steps)
@@ -605,24 +637,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(steps[notes]["if"], "matrix.target == 'sdist'")
         self.assertNotIn("continue-on-error", steps[notes])
         release = jobs["github-release"]["steps"][-1]["with"]
-        self.assertEqual(release["body_path"], "${{ runner.temp }}/release/release-notes.md")
+        self.assertEqual(release["body_path"], "release/release-notes.md")
         self.assertNotIn("body", release)
-        for job in ("publish", "publish-testpypi-maintenance"):
-            self.assertIn('test -s "$GITHUB_WORKSPACE/release/release-notes.md"',
-                          jobs[job]["steps"][-2]["run"])
 
     def test_actual_changelog_extraction(self):
         bash = shutil.which("bash")
         if not bash:
             self.skipTest("bash unavailable")
-        step = next(s for s in self.workflow_jobs()["validate-stable"]["steps"]
+        step = next(s for s in self.workflow_jobs()["validate"]["steps"]
                     if s.get("id") == "changelog")
         first = "\n### Fixed\nLiteral 1.5.1 notes.\nEOF\nAEGISQ_RELEASE_NOTES\n\n"
         last = "\nLast release notes retained at end of file.\n"
         changelog = ("# Changelog\n\n## [1.5.1] - 2026-12-20\n" + first
                      + "## [1.5.0] - 2026-12-19\n" + last)
         for version, body in (("1.5.1", first), ("1.5.0", last),
-                              ("1.5.1rc3", first), ("2.0.0rc1", None),
+                              ("1.5.1rc3", first), ("2.0.0rc1", None), ("3.0.0", None),
                               ("9.9.9", None), ("1x5x1", None), ("2.0.0", None)):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -646,25 +675,39 @@ class WorkflowTests(unittest.TestCase):
                     self.assertEqual(output.read_text(), body.rstrip("\n") + "\n")
                 self.assertEqual(source.read_text(), contents)
 
+    def test_rc_may_use_unreleased_notes_but_a_final_may_not(self):
+        step = self.step("validate", "changelog")
+        for version, unreleased, passes in (("1.6.0rc2", "- Pending\n", True),
+                                            ("1.6.0", "- Pending\n", False),
+                                            ("1.6.0rc2", "\n---\n", False)):
+            with self.subTest(version=version, notes=unreleased), \
+                    tempfile.TemporaryDirectory() as directory:
+                Path(directory, "release").mkdir()
+                Path(directory, "CHANGELOG.md").write_text(
+                    f"## [Unreleased]\n{unreleased}\n## [1.5.0]\n- Old\n")
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", step["run"]], cwd=directory,
+                    env={**os.environ, "RELEASE_VERSION": version, "RUNNER_TEMP": directory},
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, passes, result.stderr)
+                notes = Path(directory, "release/release-notes.md")
+                self.assertEqual(notes.read_text() if passes else notes.exists(),
+                                 "- Pending\n" if passes else False)
+
     def test_python_syntax_without_cache_writes(self):
         for path in (SCRIPT, Path(__file__)):
             ast.parse(path.read_text(), filename=str(path))
 
     def test_workflow_structure(self):
-        try:
-            import yaml
-        except ImportError:
-            self.skipTest("PyYAML unavailable; workflow syntax needs external validation")
-        workflow = yaml.load(SCRIPT.parents[1].joinpath("workflows/release.yml").read_text(),
-                             Loader=yaml.BaseLoader)
+        workflow = self.workflow()
         self.assertEqual(workflow["on"], {
             "push": {"tags": ["v*"]},
-            "pull_request": {"branches": ["maintenance/1.5.x"],
+            "pull_request": {"branches": ["main", "develop"],
                              "paths": [".github/workflows/release.yml", ".github/scripts/**"]},
         })
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         jobs = workflow["jobs"]
-        gate = jobs["validate-stable"]
+        gate = jobs["validate"]
         self.assertEqual(set(gate["needs"]),
                          {"check-branch", "build-linux", "build-windows", "build-macos", "build-sdist"})
         self.assertNotIn("environment", gate)
@@ -678,42 +721,27 @@ class WorkflowTests(unittest.TestCase):
             "windows-x86_64": "windows-2025", "macos-x86_64": "macos-15-intel",
             "macos-aarch64": "macos-15", "sdist": "ubuntu-24.04",
         })
-        for job in ("publish", "publish-testpypi-maintenance"):
-            self.assertEqual(jobs[job]["needs"], ["check-branch", "prepare-verifier",
-                                                  "validate-stable", "verify-bundle"])
-        bundle = jobs["verify-bundle"]["steps"]
-        self.assertIn(" verify ", bundle[-2]["run"])
-        self.assertIn(" verify-rc ", bundle[-1]["run"])
-        self.assertEqual("".join(bundle[-1]["if"].split()),
-                         "needs.check-branch.outputs.branch=='maintenance/1.5.x'&&"
-                         "!contains(github.ref,'rc')")
+        self.assertEqual(jobs["verify-bundle"]["needs"], ["check-branch", "validate"])
+        compare = jobs["verify-bundle"]["steps"][-1]
+        self.assertIn(" verify-rc ", compare["run"])
+        self.assertEqual(compare["if"], "needs.check-branch.outputs.branch == 'main'")
+        self.assertNotIn("continue-on-error", compare)
         for name, job in jobs.items():
-            if name != "publish-testpypi":  # develop route left untouched
-                self.assertIn("timeout-minutes", job, name)
-        for job in ("publish", "publish-testpypi-maintenance", "github-release"):
-            steps = jobs[job]["steps"]
-            download = next(s for s in steps if "pattern" in s.get("with", {}))
-            self.assertEqual(download["with"]["pattern"], "validated-*")
-            self.assertNotIn("run-id", download["with"])
-            self.assertNotIn("github-token", download["with"])
-            self.assertIn("verify-release-artifacts.py", steps[-2]["run"])
-            self.assertIn("--manifests", steps[-2]["run"])
-            self.assertNotIn("continue-on-error", steps[-2])
-        maintenance = jobs["publish-testpypi-maintenance"]
-        self.assertEqual(maintenance["environment"], "testpypi")
-        self.assertEqual(maintenance["permissions"], {"id-token": "write"})
-        self.assertEqual(maintenance["steps"][-1]["with"], {
-            "repository-url": "https://test.pypi.org/legacy/", "packages-dir": "release/dist/"})
-        self.assertEqual(jobs["publish"]["environment"], "pypi")
-        self.assertEqual(jobs["publish"]["permissions"], {"id-token": "write"})
-        self.assertEqual(jobs["publish"]["steps"][-1]["with"]["packages-dir"],
-                         "release/dist/")
-        self.assertEqual(jobs["github-release"]["steps"][-1]["with"]["files"],
-                         "${{ runner.temp }}/release/dist/*")
-        # develop RC artifacts continue down their original, independent route.
-        rc = jobs["publish-testpypi"]
-        self.assertNotIn("validate-stable", rc["needs"])
-        self.assertEqual(rc["steps"][0]["with"]["pattern"], "wheels-*")
+            self.assertIn("timeout-minutes", job, name)
+        for name, environment, branch, target in (
+                ("publish-testpypi", "testpypi", "develop",
+                 {"repository-url": "https://test.pypi.org/legacy/", "packages-dir": "release/dist/"}),
+                ("publish", "pypi", "main", {"packages-dir": "release/dist/"})):
+            self.assertEqual(jobs[name]["needs"], ["check-branch", "verify-bundle"])
+            self.assertEqual(jobs[name]["environment"], environment)
+            self.assertEqual(jobs[name]["permissions"], {"id-token": "write"})
+            self.assertEqual(jobs[name]["steps"][-1]["with"], target)
+            self.assertIn(f"outputs.branch == '{branch}'", jobs[name]["if"])
+        self.assertIn("&& contains(github.ref, 'rc')", " ".join(jobs["publish-testpypi"]["if"].split()))
+        self.assertIn("&& !contains(github.ref, 'rc')", " ".join(jobs["publish"]["if"].split()))
+        self.assertEqual(jobs["github-release"]["needs"], ["check-branch", "publish"])
+        self.assertEqual(jobs["github-release"]["if"], jobs["publish"]["if"])
+        self.assertEqual(jobs["github-release"]["steps"][-1]["with"]["files"], "release/dist/*")
         bash = shutil.which("bash")
         if bash:
             for job in jobs.values():
@@ -722,6 +750,25 @@ class WorkflowTests(unittest.TestCase):
                         result = subprocess.run([bash, "-n"], input=step["run"],
                                                 text=True, capture_output=True)
                         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_publishing_actions_and_maturin_are_pinned(self):
+        jobs = self.workflow_jobs()
+        for name in PUBLISHERS:
+            for step in jobs[name]["steps"]:
+                if not step.get("uses", "actions/").startswith("actions/"):
+                    self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+        builds = [s["with"] for job in jobs.values() for s in job["steps"]
+                  if s.get("uses", "").startswith("PyO3/maturin-action@")]
+        self.assertEqual(len(builds), 4)
+        for build in builds:
+            self.assertEqual(build["maturin-version"], "v${{ needs.check-branch.outputs.maturin }}")
+
+    def test_required_ci_job_runs_these_tests(self):
+        jobs = self.workflow("ci")["jobs"]
+        self.assertEqual([jobs[j]["name"] for j in ("test-rust", "test-python")],
+                         ["Rust (${{ matrix.os }})", "Python (${{ matrix.os }})"])
+        step = next(s for s in jobs["test-python"]["steps"] if Path(__file__).name in s.get("run", ""))
+        self.assertNotIn("continue-on-error", step)
 
 
 if __name__ == "__main__":
