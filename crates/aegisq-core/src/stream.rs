@@ -134,6 +134,7 @@ fn encode_frame(ciphertext: &[u8], tag: &[u8; AES_GCM_TAG_SIZE]) -> Result<Vec<u
 /// Llamar a `encrypt_chunk` produce un frame listo para enviar; llamar a
 /// `finalize` cierra el stream con un EOF marker.
 pub struct StreamEncryptor {
+    /// Limpia sus claves de ronda al soltarse (feature `zeroize` de `aes-gcm`).
     cipher: Aes256Gcm,
     /// Nonce base aleatorio por stream (8 bytes random + 4 bytes que se
     /// reemplazan con el chunk_index).
@@ -275,11 +276,7 @@ impl StreamEncryptor {
     /// El EOF marker usa `chunk_index` como nonce y AAD, igual que un
     /// chunk normal, asi que su tamano es exactamente 20 bytes
     /// (4 bytes de len + 16 bytes de tag).
-    pub fn finalize(mut self) -> Result<Vec<u8>, AegisQError> {
-        // Zeroize el shared_secret cuando el encryptor se destruye.
-        // Aes256Gcm contiene el key; zeroizamos via Drop no es trivial
-        // porque KeyInit no expone el key. Por seguridad, sobreescribimos
-        // el chunk_index a MAX_CHUNK_INDEX para invalidar posteriores usos.
+    pub fn finalize(self) -> Result<Vec<u8>, AegisQError> {
         let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
         let aad = chunk_aad(self.chunk_index);
 
@@ -306,26 +303,12 @@ impl StreamEncryptor {
         tag.copy_from_slice(tag_slice);
 
         let frame = encode_frame(&[], &tag)?;
-        // Forzamos Drop del shared_secret al final del scope via ManuallyDrop
-        // seria fragil; en su lugar, dejamos que el compilador lo limpie.
-        // El cipher Aes256Gcm mantiene internamente el key; al hacer `self`
-        // move-only into finalize, se libera cuando finalize retorna.
-        let _ = &mut self;
         Ok(frame)
     }
 
     /// Acceso de solo lectura al `base_nonce` (lo usa el header builder).
     pub fn base_nonce(&self) -> &[u8; AES_GCM_NONCE_SIZE] {
         &self.base_nonce
-    }
-}
-
-impl Drop for StreamEncryptor {
-    fn drop(&mut self) {
-        // Sobrescribimos campos sensibles antes de soltar la memoria.
-        // El cipher Aes256Gcm no expone el key para zeroize; pero el
-        // base_nonce es public-key-derived, no es secreto.
-        self.chunk_index = 0;
     }
 }
 
@@ -503,12 +486,6 @@ impl StreamDecryptor {
     }
 }
 
-impl Drop for StreamDecryptor {
-    fn drop(&mut self) {
-        self.chunk_index = 0;
-    }
-}
-
 // ── Tests ─────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -521,6 +498,13 @@ mod tests {
         let mut n = [0u8; AES_GCM_NONCE_SIZE];
         getrandom::fill(&mut n).expect("OsRng");
         n
+    }
+
+    /// Deja de compilar si se pierde la feature `zeroize` de `aes-gcm`.
+    #[test]
+    fn aes_key_schedule_is_zeroized_on_drop() {
+        fn requires<T: zeroize::ZeroizeOnDrop>() {}
+        requires::<Aes256Gcm>();
     }
 
     #[test]

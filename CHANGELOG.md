@@ -51,6 +51,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   eligen un camino según bits secretos. Los binarios x86-64 examinados sí
   conservaban esos saltos. Los resultados no cambian. Tampoco equivale a una
   garantía de tiempo constante.
+- **Claves de AES en memoria** — Los objetos de cifrado limpian sus claves
+  expandidas al liberarse, con la feature `zeroize` de `aes-gcm`. No es un
+  borrado completo: pueden quedar copias en la pila y otros datos secretos se
+  liberan sin limpiar.
+- **Dependencias** — `aes-gcm` 0.11.1, `getrandom` 0.4.4 y `zeroize` 1.9.2. En
+  macOS, `getrandom` usa ahora `CCRandomGenerateBytes`. Se retira `thiserror`,
+  que no se usaba.
 
 ---
 
