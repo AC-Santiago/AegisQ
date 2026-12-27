@@ -66,7 +66,7 @@ impl SecurityLevel {
 /// Contiene la clave publica y la clave secreta como `bytes` de Python.
 /// El tipo del core limpia la clave secreta al soltarse. Las copias `bytes` que
 /// entrega a Python no se pueden limpiar.
-#[pyclass(skip_from_py_object)]
+#[pyclass]
 pub struct KeyPair {
     inner: CoreKeyPair,
 }
