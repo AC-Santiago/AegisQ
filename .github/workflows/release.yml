@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       branch: ${{ steps.get-branch.outputs.branch }}
+      rc_tag: ${{ steps.verify-rc.outputs.rc_tag }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,6 +45,36 @@ jobs:
             | head -1)
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
           echo "Tag '$GITHUB_REF_NAME' found on branch: '${BRANCH}'"
+
+      # ── Verificar publicacion previa en TestPyPI ─────────────────────────
+      # Para cualquier tag de PRODUCCION (sin "rc"), exigimos que exista
+      # un tag rc previo con la misma base de version (e.g. v1.5.0 requiere
+      # v1.5.0rc1 o v1.5.0rc2 ya publicado en TestPyPI). Esto enforce la
+      # regla de AGENTS.md §12.5: TestPyPI antes que PyPI prod.
+      # Tags rc (que van a TestPyPI) saltan este check.
+      - name: Verify TestPyPI was published first for this version
+        id: verify-rc
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, 'rc')
+        run: |
+          # Quita el prefijo "v" para obtener la base (e.g. v1.5.0 -> 1.5.0).
+          BASE_VERSION="${GITHUB_REF_NAME#v}"
+          # Busca cualquier tag rc con esa base. v1.5.0 -> v1.5.0rc*
+          # (acepta rc1, rc2, etc.; el primero que exista es suficiente).
+          RC_TAG=$(git tag --list "v${BASE_VERSION}rc*" | head -1)
+          if [ -z "$RC_TAG" ]; then
+            echo "::error::Tag '${GITHUB_REF_NAME}' es una publicacion de produccion pero no existe ningun tag rc previo (v${BASE_VERSION}rc*) para esta version."
+            echo "::error::Antes de mergear a main y taggear v${BASE_VERSION}, hay que publicar primero a TestPyPI."
+            echo "::error::Pasos:"
+            echo "::error::  1. Asegurate de que develop esta en ${BASE_VERSION}rc1 (o rcN)."
+            echo "::error::  2. git tag -a v${BASE_VERSION}rc1 -m 'v${BASE_VERSION}rc1 — prerelease' <commit>"
+            echo "::error::  3. git push origin v${BASE_VERSION}rc1"
+            echo "::error::  4. Espera a que release.yml publique a TestPyPI."
+            echo "::error::  5. Recién ahora tagea v${BASE_VERSION} en main y mergea el PR de release."
+            echo "::error::Ver AGENTS.md §12.5 para la convencion completa."
+            exit 1
+          fi
+          echo "rc_tag=${RC_TAG}" >> "$GITHUB_OUTPUT"
+          echo "OK: TestPyPI publish previo verificado via tag '${RC_TAG}' antes de '${GITHUB_REF_NAME}'."
 
   # ── Build wheels: Linux (manylinux) ──────────────────────────────────────
   build-linux:
@@ -128,6 +159,113 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  # Clean tagged verifier: never run artifact or dependency code in this job.
+  prepare-verifier:
+    name: Prepare stable verifier
+    runs-on: ubuntu-latest
+    needs: [check-branch]
+    if: |
+      !contains(github.ref, 'rc') &&
+      needs.check-branch.outputs.branch == 'main'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-verifier
+          path: .github/scripts/verify-release-artifacts.py
+          if-no-files-found: error
+
+  # Stable-only gate. No environment, secrets, or OIDC in validation jobs.
+  # Native labels must exist for this repository; no emulation fallback.
+  # Evidence authenticity relies on trusted tagged code/actions, hosted runners,
+  # and download-artifact's authenticated current-run scope (no cross-run token).
+  # This is not independent build/host attestation. Failed-job reruns reuse
+  # immutable successful validations from earlier attempts of this same run.
+  validate-stable:
+    name: Validate stable • ${{ matrix.target }}
+    needs: [check-branch, build-linux, build-windows, build-macos, build-sdist]
+    if: |
+      !contains(github.ref, 'rc') &&
+      needs.check-branch.outputs.branch == 'main'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+            artifact: wheels-linux-x86_64
+          - target: linux-aarch64
+            os: ubuntu-24.04-arm
+            artifact: wheels-linux-aarch64
+          - target: windows-x86_64
+            os: windows-2025
+            artifact: wheels-windows-x86_64
+          - target: macos-x86_64
+            os: macos-15-intel
+            artifact: wheels-macos-x86_64
+          - target: macos-aarch64
+            os: macos-15
+            artifact: wheels-macos-aarch64
+          - target: sdist
+            os: ubuntu-24.04
+            artifact: wheels-sdist
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/release/dist
+
+      - name: Test exact artifact outside checkout and record SHA-256
+        shell: bash
+        env:
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          python .github/scripts/verify-release-artifacts.py validate \
+            --dist "$RUNNER_TEMP/release/dist" \
+            --target "$RELEASE_TARGET" \
+            --version "${GITHUB_REF_NAME#v}" \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --regression "$GITHUB_WORKSPACE/tests/python/test_native_stubs.py" \
+            --manifest "$RUNNER_TEMP/release/manifests/$RELEASE_TARGET.json"
+
+      - name: Validate CHANGELOG entry for this version
+        id: changelog
+        if: matrix.target == 'sdist'
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}   # quita el prefijo 'v'
+          # Literal version marker; stop only at a subsequent level-two heading.
+          NOTES=$(awk -v marker="## [$VERSION]" '
+            found && /^## / { exit }
+            found { print; next }
+            $0 == marker || index($0, marker " ") == 1 { found = 1 }
+          ' CHANGELOG.md)
+          if [[ -z "${NOTES//[[:space:]]/}" ]]; then
+            echo "::error::Missing or blank CHANGELOG entry for ${VERSION}" >&2
+            exit 1
+          fi
+          # Choose a boundary absent from the notes, preserving literal EOF lines.
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release/release-notes.md"
+
+      # Re-upload only the original bytes plus successful validation evidence.
+      # The sdist-built diagnostic wheel stays in system scratch, never here.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: validated-${{ matrix.target }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
   # ── Publish to TestPyPI (tags v*rc* desde develop) ───────────────────────
   publish-testpypi:
     name: Publish to TestPyPI
@@ -165,7 +303,7 @@ jobs:
   publish:
     name: Publish to PyPI
     runs-on: ubuntu-latest
-    needs: [check-branch, build-linux, build-windows, build-macos, build-sdist]
+    needs: [check-branch, prepare-verifier, validate-stable]
     # Condiciones:
     #   1. El tag NO debe contener 'rc' (release estable)
     #   2. El tag debe provenir de la rama 'main'
@@ -179,15 +317,36 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: wheels-*
-          merge-multiple: true
-          path: dist
+          name: release-verifier
+          path: ${{ runner.temp }}/verifier
 
-      - name: List artifacts to publish
-        run: ls -lh dist/
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: validated-*
+          merge-multiple: true
+          path: release
+
+      # Keep upload bytes under the workspace mounted into the publish container.
+      # No build/install or artifact mutation between comparison and upload.
+      - name: Fail closed unless complete same-run validated bytes match upload
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/verifier/verify-release-artifacts.py" verify \
+            --dist "$GITHUB_WORKSPACE/release/dist" \
+            --manifests "$GITHUB_WORKSPACE/release/manifests" \
+            --version "${GITHUB_REF_NAME#v}" \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+          test -s "$GITHUB_WORKSPACE/release/release-notes.md"
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: release/dist/
         # Autenticación via OIDC Trusted Publisher (sin usuario/contraseña).
         # Configurar en: https://pypi.org/manage/account/publishing/
         # Environment name: pypi | Workflow: release.yml
@@ -209,31 +368,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
       - uses: actions/download-artifact@v8
         with:
-          pattern: wheels-*
+          pattern: validated-*
           merge-multiple: true
-          path: dist
+          path: ${{ runner.temp }}/release
 
-      - name: Extract CHANGELOG entry for this version
-        id: changelog
+      - name: Recheck exact validated bytes before GitHub upload
+        shell: bash
         run: |
-          VERSION=${GITHUB_REF_NAME#v}   # quita el prefijo 'v'
-          # Extrae el bloque del CHANGELOG entre este tag y el anterior
-          NOTES=$(awk "/^## \[${VERSION}\]/,/^## \[/" CHANGELOG.md \
-            | head -n -1 \
-            | tail -n +2)
-          # Exporta como variable multilinea para el siguiente step
-          echo "notes<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$NOTES"    >> "$GITHUB_OUTPUT"
-          echo "EOF"       >> "$GITHUB_OUTPUT"
+          python .github/scripts/verify-release-artifacts.py verify \
+            --dist "$RUNNER_TEMP/release/dist" \
+            --manifests "$RUNNER_TEMP/release/manifests" \
+            --version "${GITHUB_REF_NAME#v}" \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "aegisq-pqc ${{ github.ref_name }}"
-          body: ${{ steps.changelog.outputs.notes }}
+          body_path: ${{ runner.temp }}/release/release-notes.md
           draft: false
           prerelease: false
-          files: dist/*
-          fail_on_unmatched_files: false
+          files: ${{ runner.temp }}/release/dist/*
+          fail_on_unmatched_files: true
