@@ -10,14 +10,10 @@
 
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use zeroize::Zeroize;
 
-extern crate alloc;
-use alloc::vec::Vec;
-
-use aegisq_core::error::AegisQError;
-use aegisq_core::kem::SecurityLevel as CoreSecurityLevel;
-use aegisq_core::stream::{
+use aegisq_core::AegisQError;
+use aegisq_core::hazmat::kem::SecurityLevel as CoreSecurityLevel;
+use aegisq_core::hazmat::stream::{
     StreamDecryptor as CoreStreamDecryptor, StreamEncryptor as CoreStreamEncryptor,
 };
 
@@ -107,38 +103,8 @@ pub fn stream_encryptor_new<'py>(
 ) -> PyResult<(Bound<'py, PyBytes>, StreamEncryptorHandle)> {
     let core_level: CoreSecurityLevel = level.into();
 
-    // Hacer encaps + alloc nonce + header + encryptor en bloque sin GIL.
-    let result = py.detach(|| -> Result<(Vec<u8>, CoreStreamEncryptor), AegisQError> {
-        // 1. ML-KEM.Encap
-        let enc_res = aegisq_core::kem::encapsulate(recipient_public_key, core_level)?;
-        let capsule = enc_res.capsule;
-        let mut shared_secret_vec = enc_res.shared_secret;
-
-        // shared_secret debe ser 32 bytes (FIPS 203). Lo convertimos a
-        // array fijo para StreamEncryptor::new(&[u8; 32]).
-        let mut shared_secret: [u8; 32] = shared_secret_vec
-            .as_slice()
-            .try_into()
-            .map_err(|_| AegisQError::InvalidParameter("shared_secret length is not 32 bytes"))?;
-
-        // 2. Nonce base aleatorio
-        let mut base_nonce = [0u8; 12];
-        getrandom::fill(&mut base_nonce).map_err(|_| AegisQError::RngError)?;
-
-        // 3. Header
-        let header_len = aegisq_core::stream::stream_header_size(core_level);
-        let mut header = Vec::with_capacity(header_len);
-        header.extend_from_slice(&capsule);
-        header.extend_from_slice(&base_nonce);
-        header.extend_from_slice(&chunk_size.to_be_bytes());
-
-        // 4. Encryptor
-        let enc = CoreStreamEncryptor::new(&shared_secret, base_nonce, chunk_size)?;
-
-        // Zeroize shared_secret local (el encryptor guarda una copia internamente).
-        shared_secret.zeroize();
-        shared_secret_vec.zeroize();
-        Ok((header, enc))
+    let result = py.detach(|| {
+        CoreStreamEncryptor::for_recipient(recipient_public_key, core_level, chunk_size)
     });
 
     match result {
@@ -246,35 +212,8 @@ pub fn stream_decryptor_from_header<'py>(
 ) -> PyResult<StreamDecryptorHandle> {
     let core_level: CoreSecurityLevel = level.into();
 
-    let result = py.detach(|| -> Result<CoreStreamDecryptor, AegisQError> {
-        let header_size = aegisq_core::stream::stream_header_size(core_level);
-        if header_bytes.len() < header_size {
-            return Err(AegisQError::InvalidParameter(
-                "stream header too short for the given security level",
-            ));
-        }
-
-        let capsule_size = core_level.capsule_size();
-        let capsule = &header_bytes[..capsule_size];
-        let nonce_start = capsule_size;
-        let nonce_end = nonce_start + 12;
-        let base_nonce: [u8; 12] = header_bytes[nonce_start..nonce_end].try_into().unwrap();
-        let chunk_size =
-            u32::from_be_bytes(header_bytes[nonce_end..nonce_end + 4].try_into().unwrap());
-
-        // Decaps
-        let mut shared_secret_vec = aegisq_core::kem::decapsulate(capsule, secret_key, core_level)?;
-        let mut shared_secret: [u8; 32] = shared_secret_vec
-            .as_slice()
-            .try_into()
-            .map_err(|_| AegisQError::InvalidParameter("shared_secret length is not 32 bytes"))?;
-
-        // Decryptor
-        let dec = CoreStreamDecryptor::new(&shared_secret, base_nonce, chunk_size)?;
-        shared_secret.zeroize();
-        shared_secret_vec.zeroize();
-        Ok(dec)
-    });
+    let result =
+        py.detach(|| CoreStreamDecryptor::from_header(header_bytes, secret_key, core_level));
 
     match result {
         Ok(dec) => Ok(StreamDecryptorHandle { inner: Some(dec) }),
@@ -285,7 +224,7 @@ pub fn stream_decryptor_from_header<'py>(
 /// Test unit: header size matches the convention.
 #[allow(dead_code)]
 pub(crate) fn _header_size_smoke(level: CoreSecurityLevel) -> usize {
-    aegisq_core::stream::stream_header_size(level)
+    aegisq_core::hazmat::stream::stream_header_size(level)
 }
 
 // Tests en Capa 2 via pytest (cubren el flujo end-to-end).

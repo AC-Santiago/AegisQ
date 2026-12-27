@@ -2,8 +2,15 @@
 name    = "aegisq-core"
 version = "1.7.0-rc1"
 edition = "2024"
+rust-version = "1.87"
+description = "Post-quantum hybrid encryption: ML-KEM (FIPS 203) + AES-256-GCM"
+repository = "https://github.com/AC-Santiago/AegisQ"
 license = "MIT"
 publish = false
+
+[features]
+# Piezas internas para el bridge, los vectores y los benches. Sin promesa de compatibilidad.
+hazmat = []
 
 [dependencies]
 zeroize   = { workspace = true }
@@ -23,7 +30,9 @@ criterion = { version = "0.5", default-features = false, features = ["cargo_benc
 [[bench]]
 name = "ntt"
 harness = false
+required-features = ["hazmat"]
 
 [[bench]]
 name = "kem"
 harness = false
+required-features = ["hazmat"]

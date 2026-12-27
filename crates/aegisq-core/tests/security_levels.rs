@@ -1,4 +1,4 @@
-use aegisq_core::kem::SecurityLevel;
+use aegisq_core::SecurityLevel;
 
 #[test]
 fn discovery_preserves_order_and_default() {

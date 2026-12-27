@@ -15,8 +15,7 @@
 //!
 //! Reglas de seguridad:
 //! - La clave derivada de HKDF vive en `Zeroizing<[u8; 32]>` y se borra al salir del scope.
-//! - `salt` y `nonce` son generados externamente (Capa 2 con `getrandom`) y pasados
-//!   como parametros. Asi la Capa 1 permanece pura y no_std-friendly.
+//! - `salt` y `nonce` se generan aqui con `getrandom`; el caller no los elige.
 //! - Contrasena incorrecta → `AegisQError::DecryptionFailed` (INDISTINGUIBLE de
 //!   blob corrupto, para no dar informacion al atacante).
 
@@ -77,12 +76,24 @@ fn id_to_level(id: u8) -> Result<SecurityLevel, AegisQError> {
 /// - `secret_key`: bytes crudos de la llave secreta
 /// - `password`: contrasena del usuario (cualquier longitud)
 /// - `level`: nivel de seguridad (codificado en el blob)
-/// - `rng_salt`: 16 bytes aleatorios (generados por el caller con `getrandom`)
-/// - `rng_nonce`: 12 bytes aleatorios (generados por el caller con `getrandom`)
 ///
 /// # Errors
 /// - `AegisQError::InvalidParameter` si `secret_key.len()` no coincide con `level.secret_key_size()`.
+/// - `AegisQError::RngError` si el CSPRNG no esta disponible.
 pub fn wrap_secret_key(
+    secret_key: &[u8],
+    password: &[u8],
+    level: SecurityLevel,
+) -> Result<Vec<u8>, AegisQError> {
+    let mut salt = [0u8; SALT_SIZE];
+    let mut nonce = [0u8; NONCE_SIZE];
+    getrandom::fill(&mut salt).map_err(|_| AegisQError::RngError)?;
+    getrandom::fill(&mut nonce).map_err(|_| AegisQError::RngError)?;
+    wrap_secret_key_with(secret_key, password, level, salt, nonce)
+}
+
+/// Privada: repetir `rng_salt` y `rng_nonce` con la misma contrasena rompe AES-GCM.
+fn wrap_secret_key_with(
     secret_key: &[u8],
     password: &[u8],
     level: SecurityLevel,
@@ -213,7 +224,7 @@ mod tests {
         let sk = alloc::vec![0x42u8; SecurityLevel::MlKem768.secret_key_size()];
         let salt = [1u8; SALT_SIZE];
         let nonce = [2u8; NONCE_SIZE];
-        let blob = wrap_secret_key(
+        let blob = wrap_secret_key_with(
             &sk,
             b"correct-horse-battery-staple",
             SecurityLevel::MlKem768,
@@ -237,7 +248,8 @@ mod tests {
             let sk = alloc::vec![0xABu8; level.secret_key_size()];
             let salt = [3u8; SALT_SIZE];
             let nonce = [4u8; NONCE_SIZE];
-            let blob = wrap_secret_key(&sk, b"pwd", level, salt, nonce).expect("wrap must succeed");
+            let blob =
+                wrap_secret_key_with(&sk, b"pwd", level, salt, nonce).expect("wrap must succeed");
             let (recovered, recovered_level) =
                 unwrap_secret_key(&blob, b"pwd").expect("unwrap must succeed");
             assert_eq!(recovered_level, level);
@@ -250,7 +262,7 @@ mod tests {
         let sk = alloc::vec![0x42u8; SecurityLevel::MlKem768.secret_key_size()];
         let salt = [5u8; SALT_SIZE];
         let nonce = [6u8; NONCE_SIZE];
-        let blob = wrap_secret_key(&sk, b"correct", SecurityLevel::MlKem768, salt, nonce)
+        let blob = wrap_secret_key_with(&sk, b"correct", SecurityLevel::MlKem768, salt, nonce)
             .expect("wrap must succeed");
         let result = unwrap_secret_key(&blob, b"WRONG");
         assert!(
@@ -298,7 +310,7 @@ mod tests {
         let sk = alloc::vec![0u8; 100];
         let salt = [7u8; SALT_SIZE];
         let nonce = [8u8; NONCE_SIZE];
-        let result = wrap_secret_key(&sk, b"pwd", SecurityLevel::MlKem768, salt, nonce);
+        let result = wrap_secret_key_with(&sk, b"pwd", SecurityLevel::MlKem768, salt, nonce);
         assert!(matches!(result, Err(AegisQError::InvalidParameter(_))));
     }
 
@@ -307,7 +319,7 @@ mod tests {
         let sk = alloc::vec![0u8; SecurityLevel::MlKem768.secret_key_size()];
         let salt = [0xABu8; SALT_SIZE];
         let nonce = [0xCDu8; NONCE_SIZE];
-        let blob = wrap_secret_key(&sk, b"pwd", SecurityLevel::MlKem768, salt, nonce)
+        let blob = wrap_secret_key_with(&sk, b"pwd", SecurityLevel::MlKem768, salt, nonce)
             .expect("wrap must succeed");
 
         // Verificar magic al inicio

@@ -51,6 +51,9 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+      - name: Test the public Rust API without hazmat
+        run: cargo test -p aegisq-core --locked
+
       - name: Install cargo-audit
         run: cargo install --locked cargo-audit
 

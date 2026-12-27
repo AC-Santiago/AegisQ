@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use getrandom::fill;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::error::AegisQError;
 use crate::kem::{self, SecurityLevel};
@@ -77,7 +77,7 @@ pub fn encrypt(
     // 1. ML-KEM.Encaps: genera capsule + shared_secret (32 bytes)
     let encaps_result = kem::encapsulate(recipient_public_key, level)?;
     let capsule = encaps_result.capsule;
-    let mut shared_secret = encaps_result.shared_secret;
+    let shared_secret = Zeroizing::new(encaps_result.shared_secret);
 
     // 2. Generar nonce aleatorio de 12 bytes via OsRng
     let mut nonce_bytes = [0u8; AES_GCM_NONCE_SIZE];
@@ -85,12 +85,7 @@ pub fn encrypt(
 
     // 3. AES-256-GCM encrypt
     //    aes-gcm retorna ciphertext || tag concatenados
-    let aes_result = aes_gcm_encrypt(&shared_secret, &nonce_bytes, plaintext);
-
-    // Zeroizar shared_secret inmediatamente despues de usarlo
-    shared_secret.zeroize();
-
-    let ct_with_tag = aes_result?;
+    let ct_with_tag = aes_gcm_encrypt(&shared_secret, &nonce_bytes, plaintext)?;
 
     // aes-gcm 0.10 retorna: ciphertext (len=plaintext.len()) || tag (16 bytes)
     // Separar para ensamblar en el orden del Transit Package
@@ -161,16 +156,11 @@ pub fn decrypt(
     // 2. ML-KEM.Decaps: extraer shared_secret de la capsule
     //    Si el ciphertext KEM fue manipulado, implicit rejection produce un
     //    shared_secret pseudoaleatorio. Esto causara que AES-GCM falle el tag check.
-    let mut shared_secret = kem::decapsulate(capsule, secret_key, level)?;
+    let shared_secret = Zeroizing::new(kem::decapsulate(capsule, secret_key, level)?);
 
     // 3. AES-256-GCM decrypt
     //    Reconstruir el formato que aes-gcm espera: ciphertext || tag
-    let aes_result = aes_gcm_decrypt(&shared_secret, nonce_bytes, ciphertext, tag);
-
-    // Zeroizar shared_secret inmediatamente despues de usarlo
-    shared_secret.zeroize();
-
-    aes_result
+    aes_gcm_decrypt(&shared_secret, nonce_bytes, ciphertext, tag)
 }
 
 /// Cifra con AES-256-GCM. Retorna ciphertext || tag.
