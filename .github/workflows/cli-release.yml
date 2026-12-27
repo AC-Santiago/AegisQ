@@ -51,7 +51,7 @@ jobs:
             fi
             # The core is built from this commit: it must be the one already released.
             core=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/aegisq-core/Cargo.toml)
-            if ! git diff --quiet "v$core" HEAD -- crates/aegisq-core/src; then
+            if ! git diff --quiet "v$core" HEAD -- crates/aegisq-core/src crates/aegisq-core/Cargo.toml; then
               echo "::error::The core is not the released v$core. Release the SDK first."
               exit 1
             fi
