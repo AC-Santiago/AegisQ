@@ -193,7 +193,8 @@ class AegisCipher:
             ``[ML-KEM Capsule | AES Nonce (12B) | Auth Tag (16B) | Ciphertext]``
 
         Raises:
-            InvalidParameterError: Si la clave publica tiene tamano incorrecto.
+            InvalidParameterError: Si la clave publica tiene tamano incorrecto
+                o un coeficiente fuera de rango.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         return bytes(encrypt_hybrid(recipient_public_key, plaintext, self._level))
@@ -261,7 +262,7 @@ class AegisCipher:
 
         Raises:
             InvalidParameterError: Si un plaintext chunk excede ``chunk_size``
-                o si el ML-KEM encaps falla.
+                o si la clave publica no es valida.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         if chunk_size < 1 or chunk_size > 16 * 1024 * 1024:
@@ -300,6 +301,12 @@ class AegisCipher:
         debe estar presente al final; su ausencia levanta
         ``DecryptionError``.
 
+        No se pide ningun bloque despues del EOF marker. Los datos sobrantes
+        se detectan solo si llegaron en el mismo bloque que el final. Si el
+        corte entre bloques cae justo en el final, la iteracion termina sin
+        error y el resto queda sin leer. Para exigir que un archivo contenga
+        un solo stream, comprueba al terminar que ``file.read(1)`` este vacio.
+
         Args:
             secret_key: clave secreta ML-KEM del receptor.
             ciphertext_chunks: iterable que produce ciphertext chunks.
@@ -310,8 +317,9 @@ class AegisCipher:
             Iterador de plaintext chunks.
 
         Raises:
-            DecryptionError: Si un tag AES-GCM no verifica, o si el EOF
-                marker falta o es invalido.
+            DecryptionError: Si un tag AES-GCM no verifica, si el EOF
+                marker falta o es invalido, o si hay datos despues de el
+                en el mismo bloque.
             InvalidParameterError: Si el header esta malformado o la
                 clave secreta tiene tamano incorrecto.
         """
@@ -364,6 +372,10 @@ class AegisCipher:
 
         if not eof_seen:
             raise DecryptionError("stream ended without EOF marker")
+        # Solo se mira lo ya leido: pedir otro bloque consumiria el siguiente
+        # stream del iterador o esperaria en una conexion abierta.
+        if frame_buffer:
+            raise DecryptionError("data after the end of the stream")
 
     def __repr__(self) -> str:
         state = "active" if self._entered else "inactive"
@@ -443,7 +455,8 @@ class AegisCipher:
             ``[ML-KEM Capsule | AES Nonce (12B) | Auth Tag (16B) | Ciphertext]``
 
         Raises:
-            InvalidParameterError: Si la clave publica tiene tamano incorrecto.
+            InvalidParameterError: Si la clave publica tiene tamano incorrecto
+                o un coeficiente fuera de rango.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         loop = asyncio.get_running_loop()

@@ -16,7 +16,24 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ### Changed
 - **Módulos internos de Rust** — `kem`, `hybrid`, `stream`, `key_wrap` y `mlkem`
-  solo son accesibles con la feature `hazmat`. La API de Python no cambia.
+  solo son accesibles con la feature `hazmat`.
+- **Datos después del final de un stream** — `decrypt_stream` lanza
+  `DecryptionError` si en el bloque donde termina el stream hay más datos.
+  Hasta 1.6 los omitía sin error. **Si juntas varios streams en un archivo,
+  revisa tu código**: leyéndolo por bloques solo se obtenía el primero, y lo
+  descifrado con versiones anteriores puede estar incompleto.
+  - **No detecta todos los casos.** Si el corte entre bloques cae justo en el
+    final del stream, termina sin error y el resto queda sin leer. Para exigir
+    un solo stream por archivo, comprueba al terminar que `file.read(1)` esté
+    vacío.
+  - Los archivos ya unidos siguen siendo válidos. La guía de streaming incluye
+    una función para separarlos.
+  - Leer varios streams seguidos del mismo iterador sigue funcionando si cada
+    uno termina en su propio bloque. No se pide nada después del final.
+- **Claves públicas no válidas** — Al cifrar, encapsular o cargar una clave
+  pública se rechazan los coeficientes iguales o mayores que q (FIPS 203 §7.2)
+  con `InvalidParameterError`, como ya ocurría con un tamaño incorrecto. Las
+  claves generadas por AegisQ no se ven afectadas.
 
 ### Fixed
 - **Bloque vacío en el core** — `encrypt_chunk` lo rechaza en vez de emitir un

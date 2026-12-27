@@ -9,7 +9,7 @@
 //! Fase 8 de la hoja de ruta.
 
 use crate::error::AegisQError;
-use crate::kem::SecurityLevel;
+use crate::kem::{SecurityLevel, validate_public_key};
 use crate::mlkem::math::compress::{compress_poly, decompress};
 use crate::mlkem::math::poly::{Poly, PolyVec};
 use crate::mlkem::params::{MlKemParams, N, params_for_level};
@@ -201,7 +201,7 @@ pub(crate) fn encode_message(p: &Poly) -> [u8; 32] {
 /// `(shared_secret, capsule)` — the 32-byte shared secret and the capsule (ciphertext)
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` if `ek` has the wrong size
+/// - `AegisQError::InvalidParameter` if `ek` has the wrong size or a coefficient >= q
 /// - `AegisQError::RngError` if the OS CSPRNG is unavailable
 pub fn ml_kem_encaps(
     ek: &[u8],
@@ -209,13 +209,7 @@ pub fn ml_kem_encaps(
 ) -> Result<(alloc::vec::Vec<u8>, alloc::vec::Vec<u8>), AegisQError> {
     let params = params_for_level(level);
 
-    // Validate ek size
-    let expected_ek_len = params.k * 384 + 32;
-    if ek.len() != expected_ek_len {
-        return Err(AegisQError::InvalidParameter(
-            "encryption key has incorrect size",
-        ));
-    }
+    validate_public_key(ek, level)?;
 
     // Step 1: m ← random(32 bytes)
     let mut m = [0u8; 32];

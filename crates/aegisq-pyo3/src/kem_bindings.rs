@@ -244,7 +244,7 @@ pub fn serialize_public_key(public_key: &[u8]) -> PyResult<String> {
 ///
 /// Raises:
 ///     AegisQError: Si el string no es Base64 valido.
-///     InvalidParameterError: Si el tamano no coincide con el nivel.
+///     InvalidParameterError: Si la clave no es valida para el nivel.
 #[pyfunction]
 #[pyo3(signature = (b64, level=SecurityLevel::MlKem768))]
 pub fn deserialize_public_key<'py>(

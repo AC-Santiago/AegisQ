@@ -67,7 +67,7 @@ pub const fn transit_package_overhead(level: SecurityLevel) -> usize {
 /// Transit Package como `Vec<u8>`.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` si `recipient_public_key` tiene tamano incorrecto
+/// - `AegisQError::InvalidParameter` si `recipient_public_key` no es valida para el nivel
 /// - `AegisQError::RngError` si el CSPRNG del OS no esta disponible
 pub fn encrypt(
     recipient_public_key: &[u8],

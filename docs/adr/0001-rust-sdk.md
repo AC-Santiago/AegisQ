@@ -40,8 +40,8 @@ La clave lleva su nivel. Nonces, sales y secretos compartidos no salen del crate
 | `no_std` | `no_std` con `alloc` | Exigir `std` | Sin sistema operativo hay que aportar un backend de `getrandom` |
 | MSRV | 1.87, el mínimo que declara `ctutils`. Subirlo es MINOR y se anota en el changelog | Solo la última estable | Añadir un job de CI |
 | Compatibilidad | SemVer sobre la raíz del crate. Los formatos de 1.x se siguen leyendo. Los textos de error no son contrato | Prometer también `hazmat` | Congela los nombres de la tabla anterior |
-| Clave pública | `from_bytes` exige coeficientes menores que q (FIPS 203 §7.2) | Validar solo el tamaño, como Python | Rechaza claves que Python acepta. Conviene igualar Python |
-| Datos tras el final | Error | Ignorarlos, como Python | Los dos SDK difieren hasta que Python decida |
+| Clave pública | `from_bytes` exige coeficientes menores que q (FIPS 203 §7.2) | Validar solo el tamaño | Ninguno. Python hace la misma comprobación desde 1.7 |
+| Datos tras el final | Error en `update`, lleguen en el mismo bloque o en otro posterior | Ignorarlos | Difiere de Python, que lee de un iterador y solo rechaza lo que ya leyó en el bloque del final. Ninguno ve los datos que la aplicación no le entrega |
 | Contraseña vacía | Error al guardar. Se siguen leyendo archivos antiguos | Aceptarla, como Python | Diferencia menor con Python |
 
 ## Queda fuera

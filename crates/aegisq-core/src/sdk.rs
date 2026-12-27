@@ -10,7 +10,6 @@ use crate::error::AegisQError;
 use crate::hybrid;
 use crate::kem::{self, SecurityLevel};
 use crate::key_wrap;
-use crate::mlkem::params::Q;
 use crate::pem;
 use crate::stream::{self as frames, STREAM_OVERHEAD_PER_CHUNK, stream_header_size};
 
@@ -41,16 +40,7 @@ impl PublicKey {
             .ok_or(AegisQError::InvalidParameter(
                 "public key size does not match any security level",
             ))?;
-        // Two 12-bit coefficients every 3 bytes.
-        let reduced = bytes[..bytes.len() - RHO_SIZE].chunks_exact(3).all(|b| {
-            let (b0, b1, b2) = (u16::from(b[0]), u16::from(b[1]), u16::from(b[2]));
-            (b0 | (b1 & 0x0f) << 8) < Q && (b1 >> 4 | b2 << 4) < Q
-        });
-        if !reduced {
-            return Err(AegisQError::InvalidParameter(
-                "public key has a coefficient out of range",
-            ));
-        }
+        kem::validate_public_key(bytes, level)?;
         Ok(Self {
             bytes: bytes.to_vec(),
             level,
