@@ -8,7 +8,11 @@ from pathlib import Path
 import pytest
 
 from aegisq import AegisCipher, KeyPair
-from aegisq.keys import load_secret_key, save_secret_key
+from aegisq.keys import (
+    change_secret_key_password,
+    load_secret_key,
+    save_secret_key,
+)
 
 PASSWORD = b"password"
 
@@ -203,6 +207,70 @@ def test_failed_write_changes_nothing(
     assert os.listdir(tmp_path) == (["private.key"] if exists else [])
 
 
+def test_temporary_that_cannot_be_deleted_does_not_hide_the_error(
+    tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "private.key"
+    path.write_text("previous key")
+    monkeypatch.setattr(os, "fsync", _refuse(errno.ENOSPC))
+    monkeypatch.setattr(os, "unlink", _refuse(errno.EACCES))
+    with pytest.raises(OSError) as error:
+        save_secret_key(keypair, path, password=PASSWORD)
+    assert error.value.errno == errno.ENOSPC
+    assert path.read_text() == "previous key"
+
+
+@posix_only
+def test_open_file_without_a_name_is_written(tmp_path: Path, keypair: KeyPair) -> None:
+    with tempfile.TemporaryFile(dir=tmp_path) as file:
+        save_secret_key(keypair, f"/dev/fd/{file.fileno()}", password=PASSWORD)
+        file.seek(0)
+        assert file.read().startswith(b"-----BEGIN ENCRYPTED")
+    assert os.listdir(tmp_path) == []
+
+
+@posix_only
+def test_empty_file_that_is_already_open_gets_the_key(keypair: KeyPair) -> None:
+    with tempfile.NamedTemporaryFile() as file:
+        save_secret_key(keypair, file.name, password=PASSWORD)
+        assert file.read().startswith(b"-----BEGIN ENCRYPTED")
+
+
+@posix_only
+@pytest.mark.parametrize("exists", [True, False])
+@pytest.mark.parametrize("save", [True, False], ids=["save", "change"])
+def test_link_that_the_system_forbids_is_not_followed(
+    tmp_path: Path,
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+    exists: bool,
+    save: bool,
+) -> None:
+    # Imita fs.protected_symlinks: un enlace de otro usuario en /tmp.
+    target, link = tmp_path / "target", tmp_path / "link.key"
+    if exists:
+        target.write_text("another file")
+    link.symlink_to(target)
+
+    def guard(real: Callable[..., object]) -> Callable[..., object]:
+        def call(path: object, *args: object, **options: object) -> object:
+            if str(path) == str(link) and options.get("follow_symlinks", True):
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+            return real(path, *args, **options)
+
+        return call
+
+    monkeypatch.setattr(os, "stat", guard(os.stat))
+    monkeypatch.setattr(os, "open", guard(os.open))
+    with pytest.raises(PermissionError):
+        if save:
+            save_secret_key(keypair, link, password=PASSWORD)
+        else:
+            change_secret_key_password(link, password=PASSWORD, new_password=b"new")
+    assert target.exists() == exists
+    assert not exists or target.read_text() == "another file"
+
+
 def test_full_disk_is_never_written_in_place(
     tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -215,13 +283,14 @@ def test_full_disk_is_never_written_in_place(
     assert path.read_text() == "previous key"
 
 
+@pytest.mark.parametrize("code", [errno.EBUSY, errno.EXDEV, errno.ENAMETOOLONG])
 def test_file_that_cannot_be_replaced_is_written_in_place(
-    tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch, code: int
 ) -> None:
     # EBUSY: un archivo montado aparte, como los de un contenedor.
     path = tmp_path / "private.key"
     path.write_text("x" * 100_000)
-    monkeypatch.setattr(os, "replace", _refuse(errno.EBUSY))
+    monkeypatch.setattr(os, "replace", _refuse(code))
     save_secret_key(keypair, path, password=PASSWORD)
     assert _loads(path, keypair)
     assert os.listdir(tmp_path) == ["private.key"]

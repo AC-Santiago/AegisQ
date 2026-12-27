@@ -129,7 +129,7 @@ The blob contains `magic || version || level_id || Argon2id cost (6 B) || salt (
 
 If the file already exists, it is replaced without warning.
 
-**Since 1.10**, the new file is written next to the old one, checked, and put in its place in a single step. **If anything fails, the old file stays as it was.** If the process is killed or the power fails, a temporary file named `.aegisq-…` can remain in the folder; it is encrypted and you can delete it. If `path` is a symbolic link, the file it points to is replaced.
+**Since 1.10**, the new file is written next to the old one, checked, and put in its place in a single step. **If anything fails, the old file stays as it was.** If the process is killed or the power fails, a temporary file named `.aegisq-…` can remain in the folder; it is encrypted and you can delete it. If `path` is a symbolic link, the file it points to is replaced. Other names of the same file (hard links) keep the old key and its password, and a program that already had the file open keeps seeing the old one. An empty file is written directly, because it has no key to lose.
 
 :::caution[When the old key can still be lost]
 Some files cannot be replaced: the folder does not let you create files, the file is mounted on its own, as in some containers, or, on Windows, another program has it open. Then the key is written over the old one, as in all versions up to 1.9, and a power failure or a full disk at that moment can lose both. Before you overwrite a key that you still need, keep a copy.
@@ -144,7 +144,7 @@ Some files cannot be replaced: the folder does not let you create files, the fil
 chmod 600 private.key
 ```
 
-On Windows, all versions leave the file with the permissions of its folder.
+On Windows, all versions create the file with the permissions of its folder. Since 1.10, a file that is replaced also gets them, and loses any that you had set on it.
 :::
 
 ```python

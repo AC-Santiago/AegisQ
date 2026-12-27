@@ -16,6 +16,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   archivo de una vez. Si no se puede sustituir, porque la carpeta no deja crear archivos,
   está montado aparte o en Windows lo tiene abierto otro programa, escribe encima como
   antes. Un archivo de solo lectura se sigue rechazando.
+- **`change_secret_key_password` respeta los enlaces que el sistema prohíbe abrir** — En
+  carpetas compartidas como `/tmp`, seguía un enlace puesto por otro usuario.
 
 ---
 
