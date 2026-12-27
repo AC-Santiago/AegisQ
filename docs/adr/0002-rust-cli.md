@@ -1,6 +1,6 @@
 # ADR 0002 · CLI de Rust
 
-- **Estado:** propuesto. Decide Santiago. No hay código de producto.
+- **Estado:** aceptado por Santiago el 27 dic 2026. Publicar en crates.io sigue necesitando otro permiso.
 - **Fecha:** 2026-12-27. Base: `dd8fb91` (1.8.0-rc1).
 
 ## Contexto
