@@ -94,8 +94,10 @@ const fn barrett_reduce(a: u32) -> u16 {
 ///
 /// All operations are constant-time: no secret-dependent branches or
 /// memory accesses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FieldElement(u16);
+
+impl zeroize::DefaultIsZeroes for FieldElement {}
 
 impl FieldElement {
     /// Zero element of Z_q.

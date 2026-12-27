@@ -67,7 +67,6 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use crate::error::AegisQError;
 use crate::hybrid::{AES_GCM_NONCE_SIZE, AES_GCM_TAG_SIZE};
 use crate::kem::{self, SecurityLevel};
-use zeroize::Zeroizing;
 
 /// Tamaño en bytes del campo `chunk_size` y de los `len` per-frame (u32 BE).
 const CHUNK_SIZE_BYTES: usize = 4;
@@ -160,10 +159,9 @@ impl StreamEncryptor {
         chunk_size: u32,
     ) -> Result<(Vec<u8>, Self), AegisQError> {
         let encapsulated = kem::encapsulate(public_key, level)?;
-        let shared_secret = Zeroizing::new(encapsulated.shared_secret);
         let mut base_nonce = [0u8; AES_GCM_NONCE_SIZE];
         getrandom::fill(&mut base_nonce).map_err(|_| AegisQError::RngError)?;
-        let encryptor = Self::new(as_key(&shared_secret)?, base_nonce, chunk_size)?;
+        let encryptor = Self::new(as_key(&encapsulated.shared_secret)?, base_nonce, chunk_size)?;
 
         let mut header = Vec::with_capacity(stream_header_size(level));
         header.extend_from_slice(&encapsulated.capsule);
@@ -346,7 +344,7 @@ impl StreamDecryptor {
         let (base_nonce, rest) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
         let (chunk_size, _) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
 
-        let shared_secret = Zeroizing::new(kem::decapsulate(capsule, secret_key, level)?);
+        let shared_secret = kem::decapsulate(capsule, secret_key, level)?;
         Self::new(
             as_key(&shared_secret)?,
             *base_nonce,

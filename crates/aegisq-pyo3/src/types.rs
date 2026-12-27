@@ -7,7 +7,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyTuple};
 
-use aegisq_core::hazmat::kem::SecurityLevel as CoreSecurityLevel;
+use aegisq_core::hazmat::kem::{KeyPair as CoreKeyPair, SecurityLevel as CoreSecurityLevel};
 use aegisq_core::hazmat::{key_wrap, pem};
 
 use crate::error::core_error_to_pyerr;
@@ -64,12 +64,11 @@ impl SecurityLevel {
 /// Par de claves ML-KEM.
 ///
 /// Contiene la clave publica y la clave secreta como `bytes` de Python.
+/// El tipo del core limpia la clave secreta al soltarse. Las copias `bytes` que
+/// entrega a Python no se pueden limpiar.
 #[pyclass(skip_from_py_object)]
-#[derive(Clone)]
 pub struct KeyPair {
-    public_key_bytes: Vec<u8>,
-    secret_key_bytes: Vec<u8>,
-    level: SecurityLevel,
+    inner: CoreKeyPair,
 }
 
 #[pymethods]
@@ -77,19 +76,19 @@ impl KeyPair {
     /// Clave publica como bytes.
     #[getter]
     fn public_key<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(py, &self.public_key_bytes)
+        PyBytes::new(py, &self.inner.public_key)
     }
 
     /// Clave secreta como bytes.
     #[getter]
     fn secret_key<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(py, &self.secret_key_bytes)
+        PyBytes::new(py, &self.inner.secret_key)
     }
 
     /// Nivel de seguridad con el que se genero el par.
     #[getter]
     fn level(&self) -> SecurityLevel {
-        self.level
+        self.inner.level.into()
     }
 
     fn __repr__(&self) -> String {
@@ -98,8 +97,8 @@ impl KeyPair {
         // Nunca expone bytes crudos de la clave secreta, y la clave
         // publica solo se identifica via su fingerprint truncado.
         // Detalles: ver `aegisq_core::hazmat::kem::public_key_fingerprint`.
-        let fp = aegisq_core::hazmat::kem::public_key_fingerprint(&self.public_key_bytes);
-        alloc::format!("KeyPair(level={:?}, fp={})", self.level, fp)
+        let fp = aegisq_core::hazmat::kem::public_key_fingerprint(&self.inner.public_key);
+        alloc::format!("KeyPair(level={:?}, fp={})", self.level(), fp)
     }
 
     /// Serializa la clave publica a Base64 URL-safe sin padding.
@@ -107,7 +106,7 @@ impl KeyPair {
     /// Returns:
     ///     str: La clave publica en formato Base64 URL-safe sin padding `=`.
     fn public_key_b64(&self) -> String {
-        aegisq_core::hazmat::kem::public_key_to_b64(&self.public_key_bytes)
+        aegisq_core::hazmat::kem::public_key_to_b64(&self.inner.public_key)
     }
 
     // ── Serializacion v1.3.0 ────────────────────────────────────────
@@ -125,7 +124,7 @@ impl KeyPair {
     /// Returns:
     ///     str: La clave publica en formato PEM.
     fn public_key_pem(&self) -> String {
-        pem::encode(pem::PUBLIC_KEY, &self.public_key_bytes)
+        pem::encode(pem::PUBLIC_KEY, &self.inner.public_key)
     }
 
     /// Exporta la clave publica en formato JSON.
@@ -136,12 +135,12 @@ impl KeyPair {
     /// Returns:
     ///     str: La clave publica serializada como JSON.
     fn public_key_json(&self) -> String {
-        let level_name = match self.level {
+        let level_name = match self.level() {
             SecurityLevel::MlKem512 => "ML_KEM_512",
             SecurityLevel::MlKem768 => "ML_KEM_768",
             SecurityLevel::MlKem1024 => "ML_KEM_1024",
         };
-        let pk_b64 = aegisq_core::hazmat::kem::public_key_to_b64(&self.public_key_bytes);
+        let pk_b64 = aegisq_core::hazmat::kem::public_key_to_b64(&self.inner.public_key);
         alloc::format!(
             "{{\"algorithm\":\"ML-KEM\",\"level\":\"{}\",\"public_key\":\"{}\"}}",
             level_name,
@@ -202,12 +201,8 @@ extern crate alloc;
 
 impl KeyPair {
     /// Constructor interno (no expuesto a Python directamente).
-    pub fn new(public_key: Vec<u8>, secret_key: Vec<u8>, level: SecurityLevel) -> Self {
-        Self {
-            public_key_bytes: public_key,
-            secret_key_bytes: secret_key,
-            level,
-        }
+    pub fn new(inner: CoreKeyPair) -> Self {
+        Self { inner }
     }
 
     /// Helper privado: cifra la secret_key con la contrasena y retorna el blob binario.
@@ -218,6 +213,6 @@ impl KeyPair {
         &self,
         password: &[u8],
     ) -> Result<alloc::vec::Vec<u8>, aegisq_core::AegisQError> {
-        key_wrap::wrap_secret_key(&self.secret_key_bytes, password, self.level.into())
+        key_wrap::wrap_secret_key(&self.inner.secret_key, password, self.inner.level)
     }
 }

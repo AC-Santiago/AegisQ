@@ -11,6 +11,7 @@
 use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::math::ntt;
 use crate::mlkem::params::N;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 // ---------------------------------------------------------------------------
 // Poly — a polynomial in R_q = Z_q[X]/(X^256 + 1)
@@ -29,6 +30,16 @@ use crate::mlkem::params::N;
 pub struct Poly {
     pub(crate) coeffs: [FieldElement; N],
 }
+
+/// Every polynomial is cleared, public or not: telling them apart would need another
+/// type, and forgetting it once would leave a secret behind.
+impl Drop for Poly {
+    fn drop(&mut self) {
+        self.coeffs[..].zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for Poly {}
 
 impl Poly {
     /// Creates a zero polynomial (all coefficients = 0).
@@ -306,7 +317,7 @@ impl PolyVec {
     pub fn to_bytes(&self) -> alloc::vec::Vec<u8> {
         let mut buf = alloc::vec::Vec::with_capacity(self.len() * 384);
         for p in &self.polys {
-            buf.extend_from_slice(&p.to_bytes());
+            buf.extend_from_slice(Zeroizing::new(p.to_bytes()).as_slice());
         }
         buf
     }
@@ -319,8 +330,9 @@ impl PolyVec {
         let mut polys = alloc::vec::Vec::with_capacity(k);
         for i in 0..k {
             let chunk = &buf[i * 384..(i + 1) * 384];
-            let arr: [u8; 384] = chunk.try_into().expect("slice length mismatch");
-            polys.push(Poly::from_bytes(&arr));
+            polys.push(Poly::from_bytes(
+                chunk.try_into().expect("slice length mismatch"),
+            ));
         }
         Self { polys }
     }

@@ -21,7 +21,6 @@ use alloc::vec::Vec;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use getrandom::fill;
-use zeroize::Zeroizing;
 
 use crate::error::AegisQError;
 use crate::kem::{self, SecurityLevel};
@@ -77,7 +76,7 @@ pub fn encrypt(
     // 1. ML-KEM.Encaps: genera capsule + shared_secret (32 bytes)
     let encaps_result = kem::encapsulate(recipient_public_key, level)?;
     let capsule = encaps_result.capsule;
-    let shared_secret = Zeroizing::new(encaps_result.shared_secret);
+    let shared_secret = encaps_result.shared_secret;
 
     // 2. Generar nonce aleatorio de 12 bytes via OsRng
     let mut nonce_bytes = [0u8; AES_GCM_NONCE_SIZE];
@@ -156,7 +155,7 @@ pub fn decrypt(
     // 2. ML-KEM.Decaps: extraer shared_secret de la capsule
     //    Si el ciphertext KEM fue manipulado, implicit rejection produce un
     //    shared_secret pseudoaleatorio. Esto causara que AES-GCM falle el tag check.
-    let shared_secret = Zeroizing::new(kem::decapsulate(capsule, secret_key, level)?);
+    let shared_secret = kem::decapsulate(capsule, secret_key, level)?;
 
     // 3. AES-256-GCM decrypt
     //    Reconstruir el formato que aes-gcm espera: ciphertext || tag

@@ -58,10 +58,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   eligen un camino según bits secretos. Los binarios x86-64 examinados sí
   conservaban esos saltos. Los resultados no cambian. Tampoco equivale a una
   garantía de tiempo constante.
-- **Claves de AES en memoria** — Los objetos de cifrado limpian sus claves
-  expandidas al liberarse, con la feature `zeroize` de `aes-gcm`. No es un
-  borrado completo: pueden quedar copias en la pila y otros datos secretos se
-  liberan sin limpiar.
+- **Limpieza de memoria** — El core limpia al liberarlos los secretos de ML-KEM
+  (semillas, ruido, mensaje, polinomios y secreto compartido), las claves
+  derivadas, el estado de SHA3 y SHAKE y las claves expandidas de AES, también en
+  las rutas de error. `KeyPair` limpia su copia nativa de la clave privada.
+  **No es un borrado completo**: no alcanza a los `bytes` de Python, al texto
+  descifrado ni a las copias que el compilador deja en la pila. Las claves de AES
+  siguen dejando copias en ella. Generar claves cuesta entre un 3 y un 6 % más en
+  la máquina de pruebas, y encapsular y desencapsular, hasta un 3 %.
 - **Dependencias** — `aes-gcm` 0.11.1, `getrandom` 0.4.4 y `zeroize` 1.9.2. En
   macOS, `getrandom` usa ahora `CCRandomGenerateBytes`. Se retira `thiserror`,
   que no se usaba.

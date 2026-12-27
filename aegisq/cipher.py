@@ -42,9 +42,8 @@ Como **context manager** (zeroizacion proactiva al salir)::
         # registrado durante la sesion.
 
 Nota sobre zeroizacion:
-    Hoy ``encrypt()`` y ``decrypt()`` son one-shot: Rust zeroiza el buffer
-    del shared secret tras cada llamada, pero no todas las copias
-    intermedias. No hay retencion Python-side. El context manager se
+    Hoy ``encrypt()`` y ``decrypt()`` son one-shot: Rust zeroiza sus buffers
+    con secretos al liberarlos, pero pueden quedar copias en la pila. No hay retencion Python-side. El context manager se
     proporciona como contrato forward-compatible: si una API futura
     mantiene material criptografico Python-side, ese material se
     registra con ``_register_session_buffer`` y se zeroiza

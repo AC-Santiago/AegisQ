@@ -106,7 +106,7 @@ impl SecretKey {
     pub fn generate(level: SecurityLevel) -> Result<Self, AegisQError> {
         let pair = kem::generate_keypair(level)?;
         Ok(Self {
-            bytes: Zeroizing::new(pair.secret_key),
+            bytes: pair.secret_key,
             level,
         })
     }
