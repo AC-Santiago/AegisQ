@@ -8,11 +8,14 @@ Encrypt files for the owner of a public key, from the terminal. It uses
 
 ## Install
 
-You need Rust 1.87 or later. The command is called `aegisq`.
+It is not on crates.io yet. You need Rust 1.87 or later and a copy of this repository.
+From its root:
 
 ```bash
-cargo install aegisq-cli --locked
+cargo install --path crates/aegisq-cli --locked
 ```
+
+The command is called `aegisq`.
 
 ## Example
 
