@@ -1,0 +1,189 @@
+---
+title: Command Line
+description: How to encrypt and decrypt files from the terminal with the aegisq command, without writing code.
+---
+
+`aegisq` is a command that encrypts files from the terminal, without writing code. It uses the same core and the same formats as the Python package and the Rust crate: ML-KEM and AES-256-GCM.
+
+It works on Linux, macOS and Windows.
+
+:::caution[Beta software]
+It has not had an independent security audit and has no FIPS certification. Read the [limits](#limits) before you use it with important data.
+:::
+
+## Install
+
+You need Rust 1.87 or later. If you do not have it, install it from [rustup.rs](https://rustup.rs/). Then:
+
+```bash
+cargo install aegisq-cli --locked
+aegisq --version
+```
+
+The package is called `aegisq-cli` and the command, `aegisq`. You do not need Python. To update it, run the first line again.
+
+## Encrypt Your First File
+
+Alice wants to receive files that only she can open. She needs two keys: a public one, which she gives away, and a secret one, which she keeps.
+
+### 1. Alice creates her keys
+
+```bash
+aegisq keygen -o alice
+```
+
+```text
+Password for alice.key, shown only once:
+
+    •••••-•••••-•••••-•••••-•••••-•••••
+
+Without it the key is useless. Save it in a password manager.
+alice.key and alice.pub: ML-KEM-768, fingerprint 190d2884ffa5668a
+```
+
+| File | What it is | What to do with it |
+|---|---|---|
+| `alice.pub` | The public key | Give it to whoever wants to send her files |
+| `alice.key` | The secret key, protected by the password | Do not share it. Keep a copy |
+
+:::danger[The password is shown only once]
+Save it in a password manager, hyphens included. If you lose the password or `alice.key`, nobody can recover the files encrypted for that key.
+:::
+
+### 2. Someone else encrypts a file for Alice
+
+They only need `alice.pub`:
+
+```bash
+aegisq encrypt -r alice.pub report.pdf
+```
+
+```text
+report.pdf.aegisq: encrypted for 190d2884ffa5668a
+```
+
+The result is `report.pdf.aegisq`. It can be sent by email or uploaded to the cloud. The original file is still there, not encrypted.
+
+:::caution[Check whose key it is]
+Get `alice.pub` through a channel that you trust. If someone replaces it with their own, the file will be encrypted for them, and the command cannot know.
+:::
+
+### 3. Alice decrypts it
+
+```bash
+aegisq decrypt -k alice.key report.pdf.aegisq
+```
+
+```text
+Password for alice.key:
+report.pdf: decrypted and verified, 26 bytes
+```
+
+Nothing appears on the screen while you type the password. Wait for the question before you type or paste it: what arrives earlier could be visible.
+
+`report.pdf` only appears once the whole file has been verified. If the file is damaged, incomplete or altered, the command gives an error and does not create it.
+
+## See What a File Is
+
+`inspect` describes a key, or a file encrypted with the command, without the key or the password:
+
+```bash
+aegisq inspect report.pdf.aegisq
+```
+
+```text
+report.pdf.aegisq: encrypted stream for an ML-KEM-768 key, 26 bytes of data,
+complete. Not verified: that needs the key
+```
+
+This is a description, not a check: someone could have altered the file. Only `decrypt` verifies it. If the end of the file is missing, `inspect` says `INCOMPLETE`, or does not recognize it when little is left.
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `-o` | Name of the result. `keygen` requires it, without an extension. So does `decrypt`, if the file does not end in `.aegisq` |
+| `-r` | In `encrypt`, the public key of whoever will receive the file |
+| `-k` | In `decrypt`, the secret key that opens the file |
+| `--level` | In `keygen`, `512`, `768` or `1024`. `768` if you leave it out. See the [security levels](/api-reference/security-levels/) |
+| `--password-file` | In `keygen` and `decrypt`, reads the password from a file |
+| `--force` | Replaces files that already exist |
+| `--json` | Writes the result as a JSON object |
+
+Without `--force`, the command never replaces a file.
+
+:::danger[Take care with `keygen --force`]
+It replaces the previous secret key. What was encrypted for that key can no longer be opened.
+:::
+
+### Folders and several people
+
+The command encrypts one file for one key. For a folder, make a single file from it first:
+
+```bash
+tar -czf photos.tar.gz photos/
+aegisq encrypt -r alice.pub photos.tar.gz
+```
+
+To send it to several people, encrypt it once for each key, with a different name in `-o`.
+
+## Use It in Scripts
+
+In a script there is nobody to type the password: give it with `--password-file`. With `--json`, the result is one line that another program can read:
+
+```bash
+aegisq decrypt -k alice.key --password-file password.txt --json report.pdf.aegisq
+```
+
+```json
+{"type":"decrypted-file","bytes":26}
+```
+
+Protect that file so that only the account that runs the script can read it. There is no option to write the password in the command itself, because it would stay in the shell history.
+
+If you use a password of your own, make it long and random. The format does not slow down someone who tries many passwords, so one that is easy to remember protects little.
+
+The exit code says what happened. Errors go to the error output, never mixed with the result. `inspect` can end with `0` even if the end of the file is missing: look at `complete` in its JSON.
+
+| Code | Meaning |
+|---|---|
+| `0` | It finished correctly |
+| `1` | A system or file error, also if the result already exists |
+| `2` | The command is written incorrectly, or the password is missing |
+| `3` | `decrypt` could not open the file: wrong password or key, altered or incomplete data, or not an AegisQ file |
+| `4` | The key is not valid or is damaged, or `inspect` does not recognize the file |
+
+## Together with Python
+
+The keys and the `.aegisq` files are the same ones that [streaming](/api-reference/streaming/) uses in Python. This code opens the file that the command encrypted:
+
+```python
+from getpass import getpass
+
+from aegisq import AegisCipher, SecurityLevel
+from aegisq.keys import load_secret_key
+
+password = getpass("Password for alice.key: ").encode()
+secret_key = load_secret_key("alice.key", password=password)
+cipher = AegisCipher(SecurityLevel.ML_KEM_768)
+
+with open("report.pdf.aegisq", "rb") as src, open("report.partial", "wb") as out:
+    chunks = iter(lambda: src.read(65536), b"")
+    for piece in cipher.decrypt_stream(secret_key, chunks):
+        out.write(piece)
+```
+
+Use `report.partial` only if the code finishes without errors: until then, nothing has checked that it is complete. Unlike the command, this code does not limit who can read that file, and leaves it there if it fails: delete it.
+
+There are two exceptions. The command does not read public keys saved as JSON, which only Python opens. Nor does it read the packages of `AegisCipher.encrypt`, which are opened from Python or with the Rust crate.
+
+## Limits
+
+- **It does not prove who sent a file.** Anyone with your public key can encrypt for you.
+- **It does not hide the name or the size of the file.** `inspect` shows the exact size without the key.
+- **The fingerprint does not prove whose key it is.** It tells your own keys apart.
+- **If you interrupt a decryption,** for example with Ctrl-C, a file called `.aegisq-incomplete-…` can remain with part of the decrypted data. Delete it.
+- **Permissions depend on the system.** On Linux and macOS, only your account can read the secret key and the decrypted files. On Windows they get the permissions of the folder. On drives such as FAT or exFAT, it depends on how they are mounted.
+- **It does not delete the original file,** and it does not guarantee that secrets disappear completely from memory.
+
+The [security model](/internals/security-model/) explains what AegisQ protects and what is up to whoever uses it.
