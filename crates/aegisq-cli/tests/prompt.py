@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 if sys.platform == "win32":
@@ -35,6 +36,7 @@ def terminal(folder: Path, *args: str, answer: str | None = None) -> tuple[int, 
         except EOFError:
             break
         if answer is not None and "Password for" in shown:
+            time.sleep(0.5)  # the question is shown just before the echo is off
             process.write(answer + "\r")
             answer = None
     process.wait()
@@ -65,4 +67,4 @@ with tempfile.TemporaryDirectory() as name:
         code, shown = terminal(folder, *command, answer=password)
         assert code == 0 and password not in shown, (key, code, shown)
         assert (folder / f"{key}.out").read_bytes() == b"hello"
-print("The terminal shows the password once, asks for it and never echoes it")
+print("The terminal shows the password once, asks for it and does not echo it")

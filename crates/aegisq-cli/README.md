@@ -47,6 +47,9 @@ without the old secret key, what was encrypted for it is lost.
 `keygen` creates a random password of 150 bits and shows it **only once**. Save it in a
 password manager. Without it, nobody can open the secret key.
 
+When `decrypt` asks for the password, wait for the question before you type or paste it:
+what arrives earlier can be visible on the screen.
+
 You can use your own with `--password-file FILE`. Make it long and random: the format
 does not slow down guessing, so a password that a person can remember is weak. There is no
 option to write it in the command, because it would stay in the shell history.
