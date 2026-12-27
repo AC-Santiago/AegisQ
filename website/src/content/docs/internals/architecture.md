@@ -91,9 +91,11 @@ aegisq/
 │   │   │   ├── ntt.rs              # NTT forward/inverse/multiply
 │   │   │   └── kem.rs              # KeyGen/Encaps/Decaps across 3 levels
 │   │   └── src/
-│   │       ├── lib.rs              # Module roots + re-exports
-│   │       ├── error.rs            # AegisQError variants (thiserror)
-│   │       ├── kem.rs              # Public KEM API (traits + structs)
+│   │       ├── lib.rs              # Public API + `hazmat` feature
+│   │       ├── error.rs            # AegisQError variants
+│   │       ├── sdk.rs              # PublicKey, SecretKey and streaming
+│   │       ├── pem.rs              # PEM-like envelope for keys
+│   │       ├── kem.rs              # Internal KEM API
 │   │       ├── hybrid.rs           # AES-256-GCM + one-shot Transit Package
 │   │       ├── stream.rs           # StreamEncryptor/StreamDecryptor (v1.5.0)
 │   │       ├── kdf.rs              # HKDF-SHA3-256 (v1.3.0)
@@ -165,7 +167,7 @@ aegisq/
 | `use pyo3` | `aegisq-core` | ❌ Core must not know about Python |
 | Lattice arithmetic | `aegisq-pyo3` | ❌ FFI must not implement crypto |
 | `import _aegisq_core` | end-user code | ❌ Users must use the public `aegisq` API |
-| `use aegisq_core::mlkem::math` (public re-export) | `aegisq-pyo3` | � Internal math types must stay internal |
+| `use aegisq_core::hazmat::mlkem` | `aegisq-pyo3` | � Internal math types must stay internal |
 | `println!` / `eprintln!` | `aegisq-core` | ❌ `no_std` + potential side-channel leakage |
 
 ## Why Three Layers?

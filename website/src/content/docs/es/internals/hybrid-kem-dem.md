@@ -78,8 +78,10 @@ A diferencia del rechazo silencioso de ML-KEM, una falla en el auth tag de AES-G
 
 ## API Interna de Rust
 
+API interna, disponible solo con la feature `hazmat` de `aegisq-core`. No tiene promesa de compatibilidad.
+
 ```rust
-use aegisq_core::{hybrid, kem::SecurityLevel};
+use aegisq_core::{SecurityLevel, hazmat::hybrid};
 
 // Hybrid encrypt: ML-KEM encaps + AES-256-GCM
 let encrypted_package: Vec<u8> = hybrid::encrypt(

@@ -91,9 +91,11 @@ aegisq/
 │   │   │   ├── ntt.rs              # NTT forward/inverse/multiply
 │   │   │   └── kem.rs              # KeyGen/Encaps/Decaps en los 3 niveles
 │   │   └── src/
-│   │       ├── lib.rs              # Raíces de módulos + re-exports
-│   │       ├── error.rs            # Variantes de AegisQError (thiserror)
-│   │       ├── kem.rs              # API pública KEM (traits + structs)
+│   │       ├── lib.rs              # API pública + feature `hazmat`
+│   │       ├── error.rs            # Variantes de AegisQError
+│   │       ├── sdk.rs              # PublicKey, SecretKey y streaming
+│   │       ├── pem.rs              # Envoltura PEM-like de claves
+│   │       ├── kem.rs              # API interna KEM
 │   │       ├── hybrid.rs           # AES-256-GCM + Transit Package one-shot
 │   │       ├── stream.rs           # StreamEncryptor/StreamDecryptor (v1.5.0)
 │   │       ├── kdf.rs              # HKDF-SHA3-256 (v1.3.0)
@@ -165,7 +167,7 @@ aegisq/
 | `use pyo3` | `aegisq-core` | ❌ El core no debe conocer Python |
 | Aritmética de retículos | `aegisq-pyo3` | ❌ El FFI no debe implementar crypto |
 | `import _aegisq_core` | código de usuario final | ❌ Los usuarios deben usar la API pública `aegisq` |
-| `use aegisq_core::mlkem::math` (re-export público) | `aegisq-pyo3` | ❌ Los tipos internos de math deben permanecer internos |
+| `use aegisq_core::hazmat::mlkem` | `aegisq-pyo3` | ❌ Los tipos internos de math deben permanecer internos |
 | `println!` / `eprintln!` | `aegisq-core` | ❌ `no_std` + potencial fuga por canal lateral |
 
 ## ¿Por qué Tres Capas?
