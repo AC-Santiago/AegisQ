@@ -136,7 +136,7 @@ Hay archivos que no se pueden sustituir: la carpeta no deja crear archivos, el a
 :::
 
 :::caution[Permisos del archivo]
-**Desde 1.8**, en Linux y macOS solo el dueño puede leer y escribir el archivo (`0600`). Hasta 1.9, o cuando el archivo no se puede sustituir, un programa que ya tuviera abierto el anterior puede leer también la clave nueva, que está cifrada. En unidades sin permisos, como FAT o exFAT, la forma en que está montada la unidad decide quién puede leer el archivo.
+**Desde 1.8**, en Linux y macOS solo el dueño puede leer y escribir el archivo (`0600`). Hasta 1.9, o cuando el archivo está vacío o no se puede sustituir, un programa que ya tuviera abierto el anterior puede leer también la clave nueva, que está cifrada. En unidades sin permisos, como FAT o exFAT, la forma en que está montada la unidad decide quién puede leer el archivo.
 
 **Hasta 1.7**, los permisos dependen del `umask`, y otros usuarios del equipo suelen poder leer el archivo. Sigue cifrado con tu contraseña. Corrige los archivos que ya tengas y los que guardes con esas versiones:
 

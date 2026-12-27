@@ -136,7 +136,7 @@ Some files cannot be replaced: the folder does not let you create files, the fil
 :::
 
 :::caution[File permissions]
-**Since 1.8**, on Linux and macOS only the owner can read and write the file (`0600`). Up to 1.9, or when the file cannot be replaced, a program that already had the old file open can also read the new key, which is encrypted. On drives without permissions, such as FAT or exFAT, the way the drive is mounted decides who can read the file.
+**Since 1.8**, on Linux and macOS only the owner can read and write the file (`0600`). Up to 1.9, or when the file is empty or cannot be replaced, a program that already had the old file open can also read the new key, which is encrypted. On drives without permissions, such as FAT or exFAT, the way the drive is mounted decides who can read the file.
 
 **Up to 1.7**, the permissions depend on the `umask`, and other users of the computer can usually read the file. It is still encrypted with your password. Correct the files that you already have, and any file that you save with those versions:
 
