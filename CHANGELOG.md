@@ -9,24 +9,23 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
-### Fixed
-- **Compatibilidad de compilación con Rust 1.99 y macOS ARM** — El lockfile
-  actualiza PyO3 a 0.29.3 para corregir `clippy::clone_on_copy` generado por
-  `#[pyclass(from_py_object)]`. La opción `target-cpu=x86-64-v3` se limita a
-  destinos x86-64; ARM conserva los valores predeterminados del compilador.
-  Se mantienen `abi3-py311`, las comprobaciones de overflow en release y la
-  política de Clippy sin supresiones.
+---
+
+## [1.6.0] - 2026-12-27
+
+Versión compatible con 1.5.x. No cambia los parámetros ni los formatos de cifrado.
+Con ella, la línea 1.5.x deja de recibir parches.
+
+### Added
+- **Consulta de niveles de seguridad** — `SecurityLevel::all()` en Rust define
+  el catálogo de niveles admitidos. `SecurityLevel.all()` en Python devuelve
+  una tupla inmutable en el mismo orden (512, 768, 1024). El nivel predeterminado
+  sigue siendo ML-KEM-768.
 
 ### Changed
-- **Version bump en `develop` a `1.6.0-rc1`** — Después de publicar `v1.5.0`
-  a PyPI, `develop` debe estar en la prerelease de la siguiente versión
-  para que los tags `vX.Y.ZrcN` desde `develop` funcionen con `release.yml`
-  (publican en TestPyPI) sin que la metadata choque con la versión ya
-  publicada. Ver `AGENTS.md §12.7` para la convención completa.
-
-  Nota: en `Cargo.toml` y `pyproject.toml` se usa `1.6.0-rc1` (forma
-  SemVer con guión, requerida por Cargo). PEP 440 normaliza esa
-  forma a `1.6.0rc1` para mostrar en `pip` y en `__version__`.
+- **Publicación** — Toda versión valida sus cinco wheels y el sdist en su
+  plataforma antes de subirse. Una final exige que la última RC de TestPyPI
+  tenga el mismo contenido.
 
 ---
 
@@ -325,7 +324,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.1...v1.4.0

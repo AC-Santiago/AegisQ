@@ -1,6 +1,6 @@
 export const channels = {
   stable: { version: '1.5.1', base: '/', ref: 'v1.5.1' },
-  next: { version: '1.6.0-rc1', base: '/next/', ref: 'develop' },
+  next: { version: '1.6.0', base: '/next/', ref: 'develop' },
 };
 export const channel = process.env.AEGISQ_DOCS_CHANNEL || 'stable';
 if (!Object.hasOwn(channels, channel)) throw new Error(`Unknown documentation channel: ${channel}`);
