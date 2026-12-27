@@ -153,12 +153,14 @@ impl SecretKey {
 
     /// Encrypts the key with `password` for storage.
     ///
-    /// The format derives the key with HKDF, which does not slow down guessing.
-    /// Use a long random password, not one a person would remember.
+    /// The key is derived with Argon2id, which needs 64 MiB of memory and makes each guess
+    /// slow. A weak password is still weak: use a long random one. Versions up to 1.8
+    /// cannot read this format.
     ///
     /// # Errors
     /// - [`AegisQError::InvalidParameter`] if `password` is empty.
     /// - [`AegisQError::RngError`] if the system has no secure randomness.
+    /// - [`AegisQError::OutOfMemory`] if there is not enough memory for Argon2id.
     pub fn to_encrypted_pem(&self, password: &[u8]) -> Result<String, AegisQError> {
         if password.is_empty() {
             return Err(AegisQError::InvalidParameter("password must not be empty"));
@@ -168,13 +170,15 @@ impl SecretKey {
     }
 
     /// Reads a key written by [`to_encrypted_pem`](Self::to_encrypted_pem) or by
-    /// the Python package.
+    /// the Python package, of this version or an older one. A key saved by 1.9 or later
+    /// needs as much memory and time as saving it.
     ///
     /// # Errors
     /// - [`AegisQError::KeySerializationError`] if the text is not an encrypted key.
     /// - [`AegisQError::DecryptionFailed`] if the password is wrong or the text was altered.
     /// - [`AegisQError::InvalidParameter`] if the key was already damaged when it was
     ///   saved. Only damage to its public part or the hash of that part is detected.
+    /// - [`AegisQError::OutOfMemory`] if there is not enough memory for Argon2id.
     pub fn from_encrypted_pem(text: &str, password: &[u8]) -> Result<Self, AegisQError> {
         let blob = pem::decode(pem::ENCRYPTED_SECRET_KEY, text)?;
         let (bytes, level) = key_wrap::unwrap_secret_key(&blob, password)?;

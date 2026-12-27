@@ -30,10 +30,10 @@ Este documento distingue tres cosas: lo **medido** con un prototipo desechable, 
 
 ### 2. Dependencia
 
-`argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }`
+`argon2 = { version = "0.6.0", default-features = false, features = ["zeroize"] }`
 
 - **Leído.** Publicado el 27 ago 2026. MIT o Apache-2.0, `no_std`, Rust 1.85 o posterior. Es del mismo grupo que `aes-gcm` y `sha3`. RustSec no tiene avisos de `argon2`. El único de `blake2` es de 2019 y afecta a versiones antiguas.
-- **Medido.** Añade `argon2`, `blake2` y `base64ct`. El `Cargo.lock` gana también `password-hash` y `phc`, que no se compilan. El core compila con Rust 1.87, y `argon2`, además, para `thumbv7em` sin sistema operativo. Pasan `cargo audit` y `cargo deny`.
+- **Medido.** Añade `argon2`, `blake2` y `base64ct`. La feature `alloc` no hace falta, porque la memoria es propia. El core compila con Rust 1.87, y `argon2`, además, para `thumbv7em` sin sistema operativo. Pasan `cargo audit` y `cargo deny`.
 - **Borrado de memoria.** `hash_password_into` no borra los 64 MiB que reserva. Hay que usar `hash_password_into_with_memory` con memoria propia dentro de `Zeroizing`. Además, `argon2` no activa el borrado de `blake2`, por donde pasa la contraseña: hay que declarar `blake2` con la feature `zeroize`. Aun así, no es un borrado completo.
 
 ### 3. Parámetros

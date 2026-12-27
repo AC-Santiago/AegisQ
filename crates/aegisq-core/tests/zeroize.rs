@@ -5,10 +5,11 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use aegisq::SecurityLevel;
-use aegisq::hazmat::{hybrid, kem, key_wrap, mlkem::math::poly::Poly};
+use aegisq::hazmat::{hybrid, kem, key_wrap, mlkem::math::poly::Poly, pem};
+use argon2::{Algorithm, Argon2, Block, Params, Version};
 use sha3::{Digest, Sha3_256, Sha3_512};
 use shake::Shake256;
 use shake::digest::{ExtendableOutput, Update, XofReader};
@@ -18,6 +19,10 @@ type Needle = (&'static str, [u8; 16]);
 static NEEDLES: OnceLock<Vec<Needle>> = OnceLock::new();
 /// One bit for each needle found in a freed block.
 static FOUND: AtomicUsize = AtomicUsize::new(0);
+/// Only the memory of Argon2 is this large. All of it must be zero when it is freed.
+const LARGE: usize = 1024 * 1024;
+static LARGE_DIRTY: AtomicBool = AtomicBool::new(false);
+static LARGE_FREED: AtomicUsize = AtomicUsize::new(0);
 
 struct SearchOnFree;
 
@@ -32,6 +37,15 @@ unsafe impl GlobalAlloc for SearchOnFree {
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         if let Some(needles) = NEEDLES.get() {
             let bytes = unsafe { std::slice::from_raw_parts(block, layout.size()) };
+            if bytes.len() >= LARGE {
+                LARGE_FREED.fetch_add(1, Ordering::Relaxed);
+                // SAFETY: any bytes are a valid u128.
+                let (_, words, _) = unsafe { bytes.align_to::<u128>() };
+                if words.iter().any(|word| *word != 0) {
+                    LARGE_DIRTY.store(true, Ordering::Relaxed);
+                }
+                return unsafe { System.dealloc(block, layout) };
+            }
             for window in bytes.windows(16) {
                 for (bit, (_, needle)) in needles.iter().enumerate() {
                     if window == needle {
@@ -90,7 +104,9 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
     let d: [u8; 32] = std::array::from_fn(|i| 101 + i as u8);
     let z: [u8; 32] = std::array::from_fn(|i| 161 + i as u8);
     let m: [u8; 32] = std::array::from_fn(|i| 211 + i as u8);
-    let password = b"a password longer than 16 bytes";
+    let password = "contraseña de prueba".as_bytes();
+    let saved = include_str!("data/keys/v2-768.key");
+    let saved = pem::decode(pem::ENCRYPTED_SECRET_KEY, saved).unwrap();
 
     let keys = kem::generate_keypair_deterministic(&d, &z, level);
     let (pk, sk) = (&keys.public_key, &keys.secret_key);
@@ -103,6 +119,12 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
         let mut altered = result.capsule.clone();
         altered[0] ^= 1;
         let rejected = kem::decapsulate(&altered, sk, level).unwrap();
+        let mut wrap_key = [0; 32];
+        let mut memory = vec![Block::default(); 65_536];
+        let params = Params::new(65_536, 3, 1, None).unwrap();
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into_with_memory(password, &saved[12..28], &mut wrap_key, &mut memory)
+            .unwrap();
         let needles: Vec<Needle> = vec![
             ("control", *b"not a real value"),
             ("d", first_16(&d)),
@@ -120,6 +142,8 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
             ("PRF output in Encrypt", first_16(&prf(r, 0))),
             ("e1", coefficients(noise(&prf(r, k)))),
             ("rejection secret", first_16(&rejected)),
+            ("password", first_16(password)),
+            ("key derived from the password", first_16(&wrap_key)),
         ];
         assert!(NEEDLES.set(needles).is_ok());
         result.capsule
@@ -127,6 +151,9 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
 
     drop(NEEDLES.get().unwrap()[0].1.to_vec());
     assert_eq!(found(), ["control"], "the search must detect a dirty block");
+    drop(std::hint::black_box(vec![1u8; LARGE]));
+    assert!(LARGE_DIRTY.swap(false, Ordering::Relaxed));
+    LARGE_FREED.store(0, Ordering::Relaxed);
 
     drop(kem::generate_keypair_deterministic(&d, &z, level));
     assert_eq!(found(), [""; 0], "KeyGen");
@@ -150,6 +177,14 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
     drop(key_wrap::unwrap_secret_key(&blob, password).unwrap());
     assert_eq!(found(), [""; 0], "key wrap");
 
+    drop(key_wrap::unwrap_secret_key(&saved, password).unwrap());
+    assert_eq!(found(), [""; 0], "unwrap of a saved key");
+
+    let mut altered = saved.clone();
+    altered[100] ^= 1;
+    assert!(key_wrap::unwrap_secret_key(&altered, password).is_err());
+    assert_eq!(found(), [""; 0], "unwrap of an altered key");
+
     let mut damaged = sk.to_vec();
     let hash_start = damaged.len() - 64;
     damaged[hash_start] ^= 1;
@@ -158,6 +193,9 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
     drop(std::hint::black_box(damaged));
     assert!(key_wrap::unwrap_secret_key(&blob, password).is_err());
     assert_eq!(found(), [""; 0], "unwrap of a damaged key");
+
+    assert_eq!(LARGE_FREED.load(Ordering::Relaxed), 6);
+    assert!(!LARGE_DIRTY.load(Ordering::Relaxed), "memory of Argon2");
 
     drop(keys);
     assert_eq!(found(), [""; 0], "KeyPair");
