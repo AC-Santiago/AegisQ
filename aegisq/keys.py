@@ -235,7 +235,7 @@ def save_secret_key(
     AES-256-GCM y una clave derivada de ``password`` con Argon2id. Las versiones
     hasta 1.8 no abren las llaves guardadas desde 1.9.
 
-    Si el archivo ya existe, lo sustituye sin avisar. Desde 1.10, la llave nueva se
+    Si el archivo ya existe, lo sustituye sin avisar. Desde 1.9.1, la llave nueva se
     escribe al lado, se comprueba y ocupa su lugar de una vez: si algo falla, la
     anterior queda como estaba. Si no se puede sustituir, porque la carpeta no deja
     crear archivos, esta montado aparte o en Windows otro programa lo tiene abierto,
