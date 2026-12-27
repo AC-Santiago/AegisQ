@@ -1,49 +1,16 @@
-//! Aritmetica en el campo Z_q donde q = 3329.
-//!
-//! Implementa operaciones modulares con reduccion Barrett
-//! para evitar divisiones costosas. Todas las operaciones
-//! son en tiempo constante para prevenir side-channel attacks.
-//!
-//! FIPS 203 §4.2 — Operaciones aritmeticas sobre Z_q.
-//!
-//! Fase 1 de la hoja de ruta.
+//! Aritmetica en Z_q, q = 3329 (FIPS 203 §4.2). Los valores pueden ser secretos: ni saltos,
+//! ni divisiones, ni accesos a memoria que dependan de ellos.
 
 use crate::mlkem::params::Q;
 
-// ---------------------------------------------------------------------------
-// Barrett reduction constants
-// ---------------------------------------------------------------------------
-// Barrett constant: floor(2^26 / Q) = floor(67_108_864 / 3329) = 20159
-// Used to approximate division by Q using only shifts and multiplies.
-//
-// For any a in [0, Q^2), Barrett reduction computes a mod Q without division:
-//   t = ((a as u64) * BARRETT_MULTIPLIER) >> BARRETT_SHIFT
-//   r = a - t * Q
-//   if r >= Q { r -= Q }
-//
-// The shift of 26 bits is chosen to provide sufficient precision for
-// inputs up to Q*Q - 1 = 3329*3329 - 1 = 11_082_240 which fits in u32.
+// Barrett: for a in [0, Q^2), (a * MULTIPLIER) >> SHIFT is at most 1 below a / Q, so one
+// conditional subtraction gives a mod Q.
 const BARRETT_SHIFT: u32 = 26;
 const BARRETT_MULTIPLIER: u64 = 20158; // floor(2^26 / 3329)
 
-// ---------------------------------------------------------------------------
-// Constant-time helpers
-// ---------------------------------------------------------------------------
-
-/// Reduces a value in [0, 2*Q) to [0, Q) without branching.
+/// Reduces a value in [0, 2*Q) to [0, Q) without branching: the sign of x - Q is the mask.
 ///
-/// Constant-time: uses arithmetic right shift to produce a mask.
-///
-/// Algorithm:
-///   1. Compute diff = x - Q (wrapping subtraction in u16)
-///   2. Interpret diff as i16 and arithmetic-right-shift by 15
-///      → mask = 0xFFFF if x < Q (diff was negative), 0x0000 if x >= Q
-///   3. result = diff + (Q & mask)
-///      → if x >= Q: diff = x-Q, mask = 0  → result = x - Q  (reduced)
-///      → if x <  Q: diff wrapped, mask = 0xFFFF → result = (x-Q wrapping) + Q = x
-///
-/// Note: when x < Q, `x.wrapping_sub(Q)` produces `x + 65536 - Q` as a u16.
-/// Adding Q back: `(x + 65536 - Q) + Q = x + 65536`, which truncated to u16 is `x`.
+/// For x < Q the subtraction wraps, and adding Q back undoes it.
 #[inline]
 const fn ct_reduce_once(x: u16) -> u16 {
     let diff = x.wrapping_sub(Q);
@@ -51,7 +18,7 @@ const fn ct_reduce_once(x: u16) -> u16 {
     diff.wrapping_add(Q & mask)
 }
 
-/// Constant-time mask: returns 0xFFFF if x != 0, 0x0000 if x == 0.
+/// Without branching: 0xFFFF if x != 0, 0x0000 if x == 0.
 #[inline]
 const fn ct_nonzero_mask_u16(x: u16) -> u16 {
     let x32 = x as u32;
@@ -59,22 +26,7 @@ const fn ct_nonzero_mask_u16(x: u16) -> u16 {
     0u16.wrapping_sub(v as u16)
 }
 
-// ---------------------------------------------------------------------------
-// Barrett reduction
-// ---------------------------------------------------------------------------
-
-/// Barrett reduction: computes `a mod Q` for `a` in [0, Q*Q).
-///
-/// This avoids expensive division by using a precomputed multiplier.
-/// The algorithm:
-///   1. t = (a * BARRETT_MULTIPLIER) >> BARRETT_SHIFT  (approximate quotient)
-///   2. r = a - t * Q                                  (approximate remainder)
-///   3. if r >= Q: r -= Q                               (correct off-by-one)
-///
-/// For inputs in [0, Q*Q) = [0, 11_082_241), the approximation error
-/// is at most 1, so a single conditional subtraction suffices.
-///
-/// Constant-time: only multiplies, shifts, and a branchless conditional subtract.
+/// `a mod Q` for `a` in [0, Q*Q). `a` may be secret: no division and no branch.
 #[inline]
 const fn barrett_reduce(a: u32) -> u16 {
     let t = ((a as u64 * BARRETT_MULTIPLIER) >> BARRETT_SHIFT) as u32;
@@ -82,18 +34,8 @@ const fn barrett_reduce(a: u32) -> u16 {
     ct_reduce_once(r)
 }
 
-// ---------------------------------------------------------------------------
-// FieldElement
-// ---------------------------------------------------------------------------
-
-/// Element of the field Z_q where q = 3329.
-///
-/// Invariant: the inner value is always in [0, Q) after construction
-/// via public APIs. Internal intermediate values may temporarily exceed Q
-/// but are always reduced before being exposed.
-///
-/// All operations are constant-time: no secret-dependent branches or
-/// memory accesses.
+/// Element of Z_q, always in [0, Q). It may be secret: do not branch on it or use it as
+/// an address.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FieldElement(u16);
 
@@ -106,9 +48,7 @@ impl FieldElement {
     /// Multiplicative identity of Z_q.
     pub const ONE: Self = Self(1);
 
-    /// Creates a `FieldElement` from a `u16`, reducing mod Q.
-    ///
-    /// Accepts any u16 value. The result is always in [0, Q).
+    /// Reduces any `u16` mod Q.
     ///
     /// The value may be secret, so this must not use `%`. The quotient is exact:
     /// Q * 20159 = 2^26 + 447, and `u16::MAX` * 447 < 2^26. The product fits in
@@ -122,17 +62,8 @@ impl FieldElement {
         Self(value.wrapping_sub(quotient.wrapping_mul(Q)))
     }
 
-    /// Creates a `FieldElement` from a value already known to be in [0, Q).
-    ///
-    /// # Safety (logical)
-    /// The caller MUST guarantee that `value < Q`. This is not `unsafe`
-    /// in the Rust memory-safety sense, but violating the precondition
-    /// will produce incorrect cryptographic results.
-    ///
-    /// This function exists only for performance-critical internal paths
-    /// where the invariant is maintained by construction (e.g., after
-    /// Barrett reduction).
-    #[allow(dead_code)] // Used by NTT and poly modules in later phases
+    /// The caller MUST guarantee `value < Q`: otherwise the cryptographic results are wrong.
+    #[allow(dead_code)]
     #[inline]
     pub(crate) const fn from_reduced(value: u16) -> Self {
         debug_assert!(value < Q);
@@ -145,41 +76,28 @@ impl FieldElement {
         self.0
     }
 
-    /// Modular addition: (self + rhs) mod Q.
-    ///
-    /// Constant-time: uses conditional subtraction instead of branching.
-    /// Since both inputs are < Q, the sum is < 2*Q, so one reduction suffices.
+    /// Addition mod Q. The sum is < 2*Q, so one reduction suffices.
     #[inline]
     pub const fn add(self, rhs: Self) -> Self {
         let sum = self.0.wrapping_add(rhs.0);
         Self(ct_reduce_once(sum))
     }
 
-    /// Modular subtraction: (self - rhs) mod Q.
-    ///
-    /// Constant-time: adds Q before subtracting to avoid underflow,
-    /// then reduces. Since both inputs are < Q, (self + Q - rhs) is in [1, 2*Q-1],
-    /// which ct_reduce_once handles.
+    /// Subtraction mod Q. Adding Q first avoids the underflow.
     #[inline]
     pub const fn sub(self, rhs: Self) -> Self {
         let diff = self.0.wrapping_add(Q).wrapping_sub(rhs.0);
         Self(ct_reduce_once(diff))
     }
 
-    /// Modular multiplication: (self * rhs) mod Q.
-    ///
-    /// Uses Barrett reduction to avoid division.
-    /// Constant-time: Barrett reduction uses only multiplies and shifts.
+    /// Multiplication mod Q.
     #[inline]
     pub const fn mul(self, rhs: Self) -> Self {
         let product = self.0 as u32 * rhs.0 as u32;
         Self(barrett_reduce(product))
     }
 
-    /// Modular negation: (-self) mod Q.
-    ///
-    /// Constant-time: uses a mask to handle the zero case.
-    /// If self == 0, returns 0. Otherwise, returns Q - self.
+    /// Negation mod Q. The mask handles zero without branching.
     #[inline]
     pub const fn neg(self) -> Self {
         let nonzero_mask = ct_nonzero_mask_u16(self.0);
@@ -187,15 +105,9 @@ impl FieldElement {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // --- FieldElement construction ---
 
     #[test]
     fn test_new_reduces_mod_q() {
@@ -221,8 +133,6 @@ mod tests {
         assert_eq!(FieldElement::ONE.value(), 1);
     }
 
-    // --- Addition ---
-
     #[test]
     fn test_add_no_wrap() {
         let a = FieldElement::new(100);
@@ -234,7 +144,6 @@ mod tests {
     fn test_add_wrap() {
         let a = FieldElement::new(3000);
         let b = FieldElement::new(500);
-        // 3000 + 500 = 3500 → 3500 - 3329 = 171
         assert_eq!(a.add(b).value(), 171);
     }
 
@@ -247,9 +156,8 @@ mod tests {
 
     #[test]
     fn test_add_max_values() {
-        let a = FieldElement::new(Q - 1); // 3328
-        let b = FieldElement::new(Q - 1); // 3328
-        // 3328 + 3328 = 6656 → 6656 - 3329 = 3327
+        let a = FieldElement::new(Q - 1);
+        let b = FieldElement::new(Q - 1);
         assert_eq!(a.add(b).value(), 3327);
     }
 
@@ -268,8 +176,6 @@ mod tests {
         assert_eq!(a.add(b).add(c).value(), a.add(b.add(c)).value());
     }
 
-    // --- Subtraction ---
-
     #[test]
     fn test_sub_no_wrap() {
         let a = FieldElement::new(500);
@@ -281,7 +187,6 @@ mod tests {
     fn test_sub_wrap() {
         let a = FieldElement::new(100);
         let b = FieldElement::new(200);
-        // 100 - 200 mod 3329 = 3229
         assert_eq!(a.sub(b).value(), 3229);
     }
 
@@ -300,11 +205,8 @@ mod tests {
     #[test]
     fn test_sub_from_zero() {
         let a = FieldElement::new(100);
-        // 0 - 100 mod 3329 = 3229
         assert_eq!(FieldElement::ZERO.sub(a).value(), 3229);
     }
-
-    // --- Multiplication ---
 
     #[test]
     fn test_mul_small() {
@@ -317,7 +219,6 @@ mod tests {
     fn test_mul_wrap() {
         let a = FieldElement::new(2000);
         let b = FieldElement::new(3);
-        // 2000 * 3 = 6000 → 6000 mod 3329 = 2671
         assert_eq!(a.mul(b).value(), 2671);
     }
 
@@ -337,8 +238,8 @@ mod tests {
 
     #[test]
     fn test_mul_max_values() {
-        let a = FieldElement::new(Q - 1); // 3328
-        let b = FieldElement::new(Q - 1); // 3328
+        let a = FieldElement::new(Q - 1);
+        let b = FieldElement::new(Q - 1);
         let expected = (3328u32 * 3328u32 % Q as u32) as u16;
         assert_eq!(a.mul(b).value(), expected);
     }
@@ -368,8 +269,6 @@ mod tests {
         assert_eq!(lhs.value(), rhs.value());
     }
 
-    // --- Negation ---
-
     #[test]
     fn test_neg_basic() {
         let a = FieldElement::new(100);
@@ -395,11 +294,8 @@ mod tests {
 
     #[test]
     fn test_neg_one() {
-        // -1 mod 3329 = 3328
         assert_eq!(FieldElement::ONE.neg().value(), Q - 1);
     }
-
-    // --- Barrett reduction ---
 
     #[test]
     fn test_barrett_reduce_small_range() {
@@ -434,8 +330,6 @@ mod tests {
         assert_eq!(BARRETT_MULTIPLIER, expected);
     }
 
-    // --- ct_reduce_once ---
-
     #[test]
     fn test_ct_reduce_once_below_q() {
         for x in 0..Q {
@@ -447,33 +341,26 @@ mod tests {
     fn test_ct_reduce_once_at_and_above_q() {
         assert_eq!(ct_reduce_once(Q), 0);
         assert_eq!(ct_reduce_once(Q + 1), 1);
-        // Maximum valid input: 2*Q - 1
         assert_eq!(ct_reduce_once(2 * Q - 1), Q - 1);
     }
 
-    // --- FIPS 203 mathematical properties ---
-
-    /// FIPS 203 uses zeta = 17 as the primitive 256th root of unity in Z_q.
-    /// Verify: 17^256 mod 3329 == 1 and 17^128 mod 3329 != 1.
+    /// FIPS 203: zeta = 17 is a primitive 256th root of unity in Z_q.
     #[test]
     fn test_zeta_is_primitive_256th_root() {
         let zeta = FieldElement::new(crate::mlkem::params::ZETA);
         let mut power = FieldElement::ONE;
 
-        // zeta^128 must NOT be 1 (otherwise order divides 128, not primitive)
         for _ in 0..128 {
             power = power.mul(zeta);
         }
         assert_ne!(power.value(), 1, "zeta^128 should not be 1");
 
-        // zeta^256 MUST be 1
         for _ in 128..256 {
             power = power.mul(zeta);
         }
         assert_eq!(power.value(), 1, "zeta^256 must be 1");
     }
 
-    /// Verify q = 3329 is prime by trial division.
     #[test]
     fn test_q_is_prime() {
         let q = Q as u32;
@@ -484,15 +371,12 @@ mod tests {
         }
     }
 
-    /// Verify Fermat's little theorem: a^(q-1) == 1 for a != 0.
     #[test]
     fn test_fermat_little_theorem() {
-        // Test a few representative values
         for &a_val in &[1u16, 2, 17, 100, 1000, 3328] {
             let a = FieldElement::new(a_val);
             let mut result = FieldElement::ONE;
-            // Compute a^(Q-1) by repeated squaring
-            let exp = Q - 1; // 3328
+            let exp = Q - 1;
             let mut base = a;
             let mut e = exp;
             while e > 0 {
@@ -506,11 +390,8 @@ mod tests {
         }
     }
 
-    /// Comprehensive: verify all operations for every element in Z_q.
-    /// (Only runs add/sub on boundaries; full exhaustive is too slow for all pairs.)
     #[test]
     fn test_add_sub_inverse_exhaustive() {
-        // For every a, verify a + (-a) == 0 and a - a == 0
         for a_val in 0..Q {
             let a = FieldElement::new(a_val);
             assert_eq!(a.add(a.neg()).value(), 0, "a + (-a) != 0 for a={a_val}");

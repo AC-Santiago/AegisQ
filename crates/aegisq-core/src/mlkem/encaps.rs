@@ -1,13 +1,3 @@
-//! ML-KEM Encapsulation — FIPS 203.
-//!
-//! Implements:
-//! - K-PKE.Encrypt (Algorithm 13): Inner CPA encryption
-//! - ML-KEM.Encaps (Algorithm 16): Outer CCA-secure encapsulation
-//!
-//! The public API is `ml_kem_encaps()` which produces a capsule and shared secret.
-//!
-//! Fase 8 de la hoja de ruta.
-
 use crate::error::AegisQError;
 use crate::kem::{SecurityLevel, validate_public_key};
 use crate::mlkem::math::compress::{compress_poly, decompress};
@@ -17,7 +7,6 @@ use crate::mlkem::sampling::{hash_g, hash_h, sample_noise_poly, sample_ntt};
 use getrandom::fill;
 use zeroize::Zeroizing;
 
-/// Wrapper around getrandom to provide try_fill_bytes method.
 struct OsRng;
 
 impl OsRng {
@@ -26,30 +15,7 @@ impl OsRng {
     }
 }
 
-// ---------------------------------------------------------------------------
-// K-PKE.Encrypt — FIPS 203 Algorithm 13
-// ---------------------------------------------------------------------------
-
-/// K-PKE.Encrypt — FIPS 203 Algorithm 13.
-///
-/// Encrypts a 32-byte message `m` under the CPA encryption key `ek_pke`
-/// using randomness coins `r_coins`.
-///
-/// Steps:
-/// 1. Parse ek_pke as (t̂ || ρ) where t̂ is k polynomials (each 384 bytes)
-/// 2. Â[i,j] = SampleNTT(ρ, i, j)
-/// 3. y[i]  = CBD_η₁(PRF(r_coins, i))       for i in 0..k
-/// 4. e₁[i] = CBD_η₂(PRF(r_coins, k+i))     for i in 0..k
-/// 5. e₂    = CBD_η₂(PRF(r_coins, 2k))
-/// 6. ŷ = NTT(y)
-/// 7. u = NTT⁻¹(Â^T · ŷ) + e₁
-/// 8. μ = Decompress₁(ByteDecode₁(m))
-/// 9. v = NTT⁻¹(t̂^T · ŷ) + e₂ + μ
-/// 10. c₁ = ByteEncode_{du}(Compress_{du}(u))
-/// 11. c₂ = ByteEncode_{dv}(Compress_{dv}(v))
-/// 12. Return c = c₁ || c₂
-///
-/// This function is also used internally by Decaps for re-encryption verification.
+/// K-PKE.Encrypt, FIPS 203 Algorithm 13. Decaps also uses it to re-encrypt.
 pub(crate) fn k_pke_encrypt(
     ek_pke: &[u8],
     m: &[u8; 32],
@@ -62,13 +28,10 @@ pub(crate) fn k_pke_encrypt(
     let du = params.du;
     let dv = params.dv;
 
-    // Step 1: Parse ek_pke as (t̂ || ρ)
-    // t̂ is k * 384 bytes, ρ is 32 bytes
     let t_hat_bytes = &ek_pke[..k * 384];
     let rho = &ek_pke[k * 384..k * 384 + 32];
     let t_hat = PolyVec::from_bytes(t_hat_bytes, k);
 
-    // Step 2: Regenerate matrix Â in NTT domain from ρ
     let mut a_hat = alloc::vec::Vec::with_capacity(k * k);
     for i in 0..k {
         for j in 0..k {
@@ -76,31 +39,25 @@ pub(crate) fn k_pke_encrypt(
         }
     }
 
-    // Step 3: Generate randomness vector y with CBD(η₁), nonces 0..k-1
     let mut y = PolyVec::zero(k);
     for i in 0..k {
         *y.poly_mut(i) = sample_noise_poly(r_coins, i as u8, eta1);
     }
 
-    // Step 4: Generate error vector e₁ with CBD(η₂), nonces k..2k-1
     let mut e1 = PolyVec::zero(k);
     for i in 0..k {
         *e1.poly_mut(i) = sample_noise_poly(r_coins, (k + i) as u8, eta2);
     }
 
-    // Step 5: Generate error polynomial e₂ with CBD(η₂), nonce 2k
     let e2 = sample_noise_poly(r_coins, (2 * k) as u8, eta2);
 
-    // Step 6: ŷ = NTT(y)
     y.ntt();
 
-    // Step 7: u = NTT⁻¹(Â^T · ŷ) + e₁
-    // Â^T[j,i] = Â[i,j], so the j-th row of Â^T is the j-th column of Â
+    // Row j of Â^T is column j of Â.
     let mut u = PolyVec::zero(k);
     for j in 0..k {
         let u_j = u.poly_mut(j);
         for i in 0..k {
-            // Â^T[j,i] = Â[i,j] = a_hat[i * k + j]
             let product = a_hat[i * k + j].ntt_multiply(y.poly(i));
             u_j.add_assign(&product);
         }
@@ -108,19 +65,13 @@ pub(crate) fn k_pke_encrypt(
         u_j.add_assign(e1.poly(j));
     }
 
-    // Step 8: μ = Decompress₁(ByteDecode₁(m))
-    // m is 32 bytes = 256 bits, each bit is a coefficient
-    // Decompress₁(b) maps 0 → 0, 1 → round(Q/2) = 1665
     let mu = decode_message(m);
 
-    // Step 9: v = NTT⁻¹(t̂^T · ŷ) + e₂ + μ
-    // t̂^T · ŷ is the inner product of t̂ and ŷ in NTT domain
     let mut v = t_hat.inner_product_ntt(&y);
     v.ntt_inverse();
     v.add_assign(&e2);
     v.add_assign(&mu);
 
-    // Step 10: c₁ = ByteEncode_{du}(Compress_{du}(u))
     // In Decaps this is c', which must stay secret: the caller clears `c`.
     let mut c = alloc::vec::Vec::with_capacity(k * N * du / 8 + N * dv / 8);
     for i in 0..k {
@@ -128,20 +79,13 @@ pub(crate) fn k_pke_encrypt(
         c.extend_from_slice(&Zeroizing::new(compressed.encode_d(du)));
     }
 
-    // Step 11: c₂ = ByteEncode_{dv}(Compress_{dv}(v)), and c = c₁ || c₂
     let compressed_v = compress_poly(&v, dv as u32);
     c.extend_from_slice(&Zeroizing::new(compressed_v.encode_d(dv)));
 
     c
 }
 
-/// Decode a 32-byte message into a polynomial.
-///
-/// Each bit of `m` becomes a coefficient:
-///   bit 0 → Decompress₁(0) = 0
-///   bit 1 → Decompress₁(1) = round(Q/2) = 1665
-///
-/// FIPS 203: μ = Decompress₁(ByteDecode₁(m))
+/// μ = Decompress₁(ByteDecode₁(m)), FIPS 203 Algorithm 13: a 1 bit becomes round(Q/2) = 1665.
 fn decode_message(m: &[u8; 32]) -> Poly {
     let mut poly = Poly::zero();
     for i in 0..N {
@@ -153,14 +97,8 @@ fn decode_message(m: &[u8; 32]) -> Poly {
     poly
 }
 
-/// Encode a polynomial back to a 32-byte message.
-///
-/// Each coefficient is compressed to 1 bit:
-///   Compress₁(x) maps x to {0, 1}
-///
-/// FIPS 203: m = ByteEncode₁(Compress₁(v - e₂ - μ_recovered))
-/// Used in K-PKE.Decrypt (Phase 9).
-#[allow(dead_code)] // Used by decaps.rs in Phase 9
+/// m = ByteEncode₁(Compress₁(w)), FIPS 203 Algorithm 14.
+#[allow(dead_code)]
 pub(crate) fn encode_message(p: &Poly) -> Zeroizing<[u8; 32]> {
     use crate::mlkem::math::compress::compress;
     let mut m = Zeroizing::new([0u8; 32]);
@@ -171,26 +109,7 @@ pub(crate) fn encode_message(p: &Poly) -> Zeroizing<[u8; 32]> {
     m
 }
 
-// ---------------------------------------------------------------------------
-// ML-KEM.Encaps — FIPS 203 Algorithm 16
-// ---------------------------------------------------------------------------
-
-/// ML-KEM.Encaps — FIPS 203 Algorithm 16.
-///
-/// Generates a shared secret and capsule from the recipient's public key.
-///
-/// Steps:
-/// 1. m ← random(32 bytes)
-/// 2. (K, r) = G(m || H(ek))
-/// 3. c = K-PKE.Encrypt(ek, m, r)
-/// 4. Return (K, c)
-///
-/// # Arguments
-/// - `ek`: The recipient's ML-KEM encryption (public) key
-/// - `level`: The security level (must match the key's level)
-///
-/// # Returns
-/// `(shared_secret, capsule)` — the 32-byte shared secret and the capsule (ciphertext)
+/// ML-KEM.Encaps, FIPS 203 Algorithm 16. Returns `(shared_secret, capsule)`.
 ///
 /// # Errors
 /// - `AegisQError::InvalidParameter` if `ek` has the wrong size or a coefficient >= q
@@ -201,20 +120,16 @@ pub fn ml_kem_encaps(
 ) -> Result<(Zeroizing<alloc::vec::Vec<u8>>, alloc::vec::Vec<u8>), AegisQError> {
     validate_public_key(ek, level)?;
 
-    // Step 1: m ← random(32 bytes)
     let mut m = Zeroizing::new([0u8; 32]);
     OsRng
         .try_fill_bytes(&mut *m)
         .map_err(|_| AegisQError::RngError)?;
 
-    // Steps 2-4
     Ok(ml_kem_encaps_deterministic(ek, &m, level))
 }
 
-/// ML-KEM.Encaps from an explicit message: the shared part of [`ml_kem_encaps`], and
-/// the entry point for KAT vectors. Outside this module, never use it in production.
-///
-/// `ek` must already be validated.
+/// ML-KEM.Encaps from a given message: the shared part of [`ml_kem_encaps`], and for KAT
+/// vectors. Never use it alone in production. `ek` must already be validated.
 pub(crate) fn ml_kem_encaps_deterministic(
     ek: &[u8],
     m: &[u8; 32],
@@ -234,16 +149,10 @@ pub(crate) fn ml_kem_encaps_deterministic(
     (Zeroizing::new(shared_secret.to_vec()), capsule)
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mlkem::keygen::{ml_kem_keygen, ml_kem_keygen_deterministic};
-
-    // --- Capsule size verification ---
 
     #[test]
     fn test_encaps_512_capsule_size() {
@@ -287,8 +196,6 @@ mod tests {
         assert_eq!(ss.len(), 32, "shared secret size");
     }
 
-    // --- Deterministic encaps is consistent ---
-
     #[test]
     fn test_encaps_deterministic_consistent() {
         let d = [0x42u8; 32];
@@ -304,8 +211,6 @@ mod tests {
         assert_eq!(ss1, ss2, "deterministic encaps: same shared secret");
         assert_eq!(c1, c2, "deterministic encaps: same capsule");
     }
-
-    // --- Different messages produce different results ---
 
     #[test]
     fn test_encaps_different_messages() {
@@ -328,8 +233,6 @@ mod tests {
         assert_ne!(c1, c2, "different messages should give different capsules");
     }
 
-    // --- Random encaps produces different results each time ---
-
     #[test]
     fn test_encaps_random_different() {
         let level = SecurityLevel::MlKem768;
@@ -345,18 +248,14 @@ mod tests {
         assert_ne!(c1, c2, "random encaps should produce different capsules");
     }
 
-    // --- Invalid ek size is rejected ---
-
     #[test]
     fn test_encaps_invalid_ek_size() {
         let level = SecurityLevel::MlKem768;
-        let bad_ek = alloc::vec![0u8; 100]; // Wrong size
+        let bad_ek = alloc::vec![0u8; 100];
 
         let result = ml_kem_encaps(&bad_ek, level);
         assert!(result.is_err(), "encaps should reject wrong ek size");
     }
-
-    // --- Encode/decode message roundtrip ---
 
     #[test]
     fn test_message_encode_decode_roundtrip() {
@@ -372,8 +271,6 @@ mod tests {
         assert_eq!(m, *m_recovered, "message encode/decode roundtrip failed");
     }
 
-    // --- Message decoding maps bits correctly ---
-
     #[test]
     fn test_message_decode_bits() {
         let mut m = [0u8; 32];
@@ -381,14 +278,11 @@ mod tests {
 
         let poly = decode_message(&m);
 
-        // Bit 0 → 0, Bit 1 → 1665, Bit 2 → 0, etc.
         assert_eq!(poly.coeffs()[0].value(), 0);
         assert_eq!(poly.coeffs()[1].value(), 1665);
         assert_eq!(poly.coeffs()[2].value(), 0);
         assert_eq!(poly.coeffs()[3].value(), 1665);
     }
-
-    // --- All levels produce valid capsule and shared secret ---
 
     #[test]
     fn test_encaps_all_levels() {
@@ -407,34 +301,20 @@ mod tests {
         }
     }
 
-    // --- Capsule structure: c₁ and c₂ sizes ---
-
     #[test]
     fn test_capsule_component_sizes() {
-        // For ML-KEM-768: du=10, dv=4, k=3
-        // c₁ = k * N * du / 8 = 3 * 256 * 10 / 8 = 960
-        // c₂ = N * dv / 8 = 256 * 4 / 8 = 128
-        // total = 960 + 128 = 1088
         let level = SecurityLevel::MlKem768;
         let params = params_for_level(level);
         let c1_len = params.k * N * params.du / 8;
         let c2_len = N * params.dv / 8;
         assert_eq!(c1_len + c2_len, level.capsule_size());
 
-        // For ML-KEM-512: du=10, dv=4, k=2
-        // c₁ = 2 * 256 * 10 / 8 = 640
-        // c₂ = 256 * 4 / 8 = 128
-        // total = 768
         let level = SecurityLevel::MlKem512;
         let params = params_for_level(level);
         let c1_len = params.k * N * params.du / 8;
         let c2_len = N * params.dv / 8;
         assert_eq!(c1_len + c2_len, level.capsule_size());
 
-        // For ML-KEM-1024: du=11, dv=5, k=4
-        // c₁ = 4 * 256 * 11 / 8 = 1408
-        // c₂ = 256 * 5 / 8 = 160
-        // total = 1568
         let level = SecurityLevel::MlKem1024;
         let params = params_for_level(level);
         let c1_len = params.k * N * params.du / 8;

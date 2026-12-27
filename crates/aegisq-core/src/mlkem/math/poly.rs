@@ -1,31 +1,11 @@
-//! Operaciones sobre polinomios en R_q = Z_q[X]/(X^256 + 1).
-//!
-//! Define el tipo `Poly` (array de 256 coeficientes en Z_q)
-//! y operaciones basicas: suma, resta, multiplicacion via NTT,
-//! y serializacion a/desde bytes.
-//!
-//! FIPS 203 — Polynomial arithmetic in R_q.
-//!
-//! Fase 3 de la hoja de ruta.
+//! Polinomios en R_q = Z_q[X]/(X^256 + 1).
 
 use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::math::ntt;
 use crate::mlkem::params::N;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-// ---------------------------------------------------------------------------
-// Poly — a polynomial in R_q = Z_q[X]/(X^256 + 1)
-// ---------------------------------------------------------------------------
-
-/// A polynomial in R_q = Z_q[X]/(X^256 + 1) with 256 coefficients in Z_q.
-///
-/// The polynomial f(X) = sum_{i=0}^{255} f_i * X^i is stored as
-/// `coeffs[i] = f_i` where each `f_i` is a `FieldElement` in [0, Q).
-///
-/// Polynomials may exist in either the coefficient domain (normal) or
-/// the NTT domain. The caller is responsible for tracking which domain
-/// a polynomial is in — this is a zero-cost abstraction that avoids
-/// runtime flags.
+/// Polynomial in R_q. The caller tracks whether it is in the coefficient or the NTT domain.
 #[derive(Clone)]
 pub struct Poly {
     pub(crate) coeffs: [FieldElement; N],
@@ -66,11 +46,7 @@ impl Poly {
         &mut self.coeffs
     }
 
-    // --- Arithmetic operations ---
-
-    /// Polynomial addition: (self + rhs) mod Q, coefficient-wise.
-    ///
-    /// Both polynomials must be in the same domain (both coefficient or both NTT).
+    /// Coefficient-wise addition. Both polynomials must be in the same domain.
     pub fn add(&self, rhs: &Self) -> Self {
         let mut result = Self::zero();
         for i in 0..N {
@@ -79,9 +55,7 @@ impl Poly {
         result
     }
 
-    /// Polynomial subtraction: (self - rhs) mod Q, coefficient-wise.
-    ///
-    /// Both polynomials must be in the same domain.
+    /// Coefficient-wise subtraction. Both polynomials must be in the same domain.
     pub fn sub(&self, rhs: &Self) -> Self {
         let mut result = Self::zero();
         for i in 0..N {
@@ -104,48 +78,24 @@ impl Poly {
         }
     }
 
-    // --- NTT domain operations ---
-
-    /// Forward NTT: transform from coefficient domain to NTT domain (in-place).
-    ///
-    /// FIPS 203 Algorithm 9.
+    /// Forward NTT in place, FIPS 203 Algorithm 9.
     pub fn ntt(&mut self) {
         ntt::ntt(&mut self.coeffs);
     }
 
-    /// Inverse NTT: transform from NTT domain to coefficient domain (in-place).
-    ///
-    /// FIPS 203 Algorithm 10.
+    /// Inverse NTT in place, FIPS 203 Algorithm 10.
     pub fn ntt_inverse(&mut self) {
         ntt::ntt_inverse(&mut self.coeffs);
     }
 
-    /// Pointwise multiplication in NTT domain: self * rhs.
-    ///
-    /// Both polynomials MUST be in the NTT domain. The result is also
-    /// in the NTT domain. Use `ntt_inverse()` on the result to get
-    /// back to coefficient domain.
-    ///
-    /// FIPS 203 Algorithm 11 (BaseCaseMultiply), applied to all 128 pairs.
+    /// Product of two polynomials in the NTT domain, FIPS 203 Algorithm 11 on each pair.
     pub fn ntt_multiply(&self, rhs: &Self) -> Self {
         let mut result = Self::zero();
         ntt::ntt_multiply(&self.coeffs, &rhs.coeffs, &mut result.coeffs);
         result
     }
 
-    // --- Serialization (FIPS 203 §4.2.2) ---
-
-    /// Encodes a polynomial to bytes.
-    ///
-    /// Each coefficient is a 12-bit value (since Q = 3329 < 2^12 = 4096).
-    /// Packs two coefficients into 3 bytes:
-    ///   byte0 = c0[7:0]
-    ///   byte1 = c1[3:0] || c0[11:8]
-    ///   byte2 = c1[11:4]
-    ///
-    /// Output size: 256 * 12 / 8 = 384 bytes.
-    ///
-    /// FIPS 203 ByteEncode_12 (Algorithm 5 with d=12).
+    /// ByteEncode_12, FIPS 203 Algorithm 5.
     pub fn to_bytes(&self) -> [u8; 384] {
         let mut buf = [0u8; 384];
         for i in 0..128 {
@@ -158,21 +108,14 @@ impl Poly {
         buf
     }
 
-    /// Decodes a polynomial from bytes (inverse of `to_bytes`).
-    ///
-    /// Reads 384 bytes and unpacks 256 twelve-bit coefficients.
-    /// Coefficients are reduced mod Q.
-    ///
-    /// FIPS 203 ByteDecode_12 (Algorithm 6 with d=12).
+    /// ByteDecode_12, FIPS 203 Algorithm 6. Coefficients are reduced mod Q.
     pub fn from_bytes(buf: &[u8; 384]) -> Self {
         let mut poly = Self::zero();
         for i in 0..128 {
             let b0 = buf[3 * i] as u32;
             let b1 = buf[3 * i + 1] as u32;
             let b2 = buf[3 * i + 2] as u32;
-            // c0 = b0 | (b1 & 0xF) << 8
             let c0 = (b0 | ((b1 & 0x0F) << 8)) as u16;
-            // c1 = (b1 >> 4) | b2 << 4
             let c1 = (((b1 >> 4) | (b2 << 4)) & 0xFFF) as u16;
             poly.coeffs[2 * i] = FieldElement::new(c0);
             poly.coeffs[2 * i + 1] = FieldElement::new(c1);
@@ -180,14 +123,7 @@ impl Poly {
         poly
     }
 
-    /// Encodes a polynomial with d-bit coefficients (d < 12).
-    ///
-    /// Used for compressed coefficients where each value is in [0, 2^d).
-    /// Packs coefficients into a byte array of size `256 * d / 8`.
-    ///
-    /// FIPS 203 ByteEncode_d (Algorithm 5).
-    ///
-    /// Returns a Vec since the output size depends on `d`.
+    /// ByteEncode_d for d < 12, FIPS 203 Algorithm 5.
     pub fn encode_d(&self, d: usize) -> alloc::vec::Vec<u8> {
         let out_len = N * d / 8;
         let mut buf = alloc::vec![0u8; out_len];
@@ -203,11 +139,7 @@ impl Poly {
         buf
     }
 
-    /// Decodes a polynomial with d-bit coefficients (d < 12).
-    ///
-    /// Inverse of `encode_d`. Each coefficient is in [0, 2^d).
-    ///
-    /// FIPS 203 ByteDecode_d (Algorithm 6).
+    /// ByteDecode_d for d < 12, FIPS 203 Algorithm 6.
     pub fn decode_d(buf: &[u8], d: usize) -> Self {
         let mut poly = Self::zero();
         let mut bit_pos = 0usize;
@@ -225,13 +157,7 @@ impl Poly {
     }
 }
 
-// ---------------------------------------------------------------------------
-// PolyVec — vector of polynomials
-// ---------------------------------------------------------------------------
-
-/// A vector of `k` polynomials, where `k` depends on the security level.
-///
-/// Used to represent matrix rows/columns and vector operations in ML-KEM.
+/// Vector of `k` polynomials.
 pub struct PolyVec {
     polys: alloc::vec::Vec<Poly>,
 }
@@ -297,10 +223,7 @@ impl PolyVec {
         Self { polys }
     }
 
-    /// Inner product in NTT domain: sum_i(self[i] * rhs[i]).
-    ///
-    /// Both vectors must be in the NTT domain. Returns a single polynomial
-    /// in the NTT domain.
+    /// Inner product of two vectors in the NTT domain.
     pub fn inner_product_ntt(&self, rhs: &Self) -> Poly {
         debug_assert_eq!(self.len(), rhs.len());
         let mut result = Poly::zero();
@@ -311,9 +234,7 @@ impl PolyVec {
         result
     }
 
-    /// Encodes all polynomials to bytes (12-bit encoding).
-    ///
-    /// Output size: k * 384 bytes.
+    /// ByteEncode_12 of each polynomial.
     pub fn to_bytes(&self) -> alloc::vec::Vec<u8> {
         let mut buf = alloc::vec::Vec::with_capacity(self.len() * 384);
         for p in &self.polys {
@@ -322,9 +243,7 @@ impl PolyVec {
         buf
     }
 
-    /// Decodes a polynomial vector from bytes (12-bit encoding).
-    ///
-    /// `buf` must have length `k * 384`.
+    /// ByteDecode_12 of `k` polynomials. `buf` must have length `k * 384`.
     pub fn from_bytes(buf: &[u8], k: usize) -> Self {
         debug_assert_eq!(buf.len(), k * 384);
         let mut polys = alloc::vec::Vec::with_capacity(k);
@@ -337,10 +256,6 @@ impl PolyVec {
         Self { polys }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -378,8 +293,6 @@ mod tests {
         }
     }
 
-    // --- Poly construction ---
-
     #[test]
     fn test_zero_poly() {
         let p = Poly::zero();
@@ -399,8 +312,6 @@ mod tests {
         assert_eq!(p.coeffs[2].value(), 0);
     }
 
-    // --- Arithmetic ---
-
     #[test]
     fn test_add() {
         let mut a_coeffs = [FieldElement::ZERO; N];
@@ -415,7 +326,6 @@ mod tests {
         let c = a.add(&b);
 
         assert_eq!(c.coeffs[0].value(), 300);
-        // 3000 + 500 = 3500 → 3500 - 3329 = 171
         assert_eq!(c.coeffs[1].value(), 171);
     }
 
@@ -430,7 +340,6 @@ mod tests {
         let b = Poly::from_coeffs(b_coeffs);
         let c = a.sub(&b);
 
-        // 100 - 200 mod 3329 = 3229
         assert_eq!(c.coeffs[0].value(), 3229);
     }
 
@@ -447,8 +356,6 @@ mod tests {
             assert_eq!(b.coeffs[i].value(), a.coeffs[i].value(), "at index {i}");
         }
     }
-
-    // --- NTT roundtrip ---
 
     #[test]
     fn test_ntt_roundtrip() {
@@ -470,8 +377,6 @@ mod tests {
             );
         }
     }
-
-    // --- NTT multiplication ---
 
     #[test]
     fn test_ntt_multiply_by_one() {
@@ -500,8 +405,6 @@ mod tests {
             );
         }
     }
-
-    // --- Serialization ---
 
     #[test]
     fn test_to_from_bytes_roundtrip() {
@@ -538,7 +441,6 @@ mod tests {
 
     #[test]
     fn test_to_from_bytes_max() {
-        // All coefficients at Q-1 = 3328
         let coeffs = [FieldElement::new(Q - 1); N];
         let p = Poly::from_coeffs(coeffs);
 
@@ -551,7 +453,6 @@ mod tests {
 
     #[test]
     fn test_encode_decode_d_roundtrip() {
-        // Test with d=4 (values in [0, 16))
         let mut coeffs = [FieldElement::ZERO; N];
         for (i, coeff) in coeffs.iter_mut().enumerate() {
             *coeff = FieldElement::new((i % 16) as u16);
@@ -573,7 +474,6 @@ mod tests {
 
     #[test]
     fn test_encode_decode_d_10() {
-        // Test with d=10 (values in [0, 1024))
         let mut coeffs = [FieldElement::ZERO; N];
         for (i, coeff) in coeffs.iter_mut().enumerate() {
             *coeff = FieldElement::new(((i * 7 + 3) % 1024) as u16);
@@ -595,7 +495,6 @@ mod tests {
 
     #[test]
     fn test_encode_decode_d_1() {
-        // Test with d=1 (binary polynomial, values 0 or 1)
         let mut coeffs = [FieldElement::ZERO; N];
         for (i, coeff) in coeffs.iter_mut().enumerate() {
             *coeff = FieldElement::new((i % 2) as u16);
@@ -603,7 +502,7 @@ mod tests {
         let p = Poly::from_coeffs(coeffs);
 
         let encoded = p.encode_d(1);
-        assert_eq!(encoded.len(), 32); // 256 bits = 32 bytes
+        assert_eq!(encoded.len(), 32);
 
         let p2 = Poly::decode_d(&encoded, 1);
         for i in 0..N {
@@ -614,8 +513,6 @@ mod tests {
             );
         }
     }
-
-    // --- PolyVec ---
 
     #[test]
     fn test_polyvec_zero() {
@@ -641,13 +538,10 @@ mod tests {
 
     #[test]
     fn test_polyvec_inner_product_ntt() {
-        // Inner product of unit vectors should give the product of their first elements
         let mut a = PolyVec::zero(2);
         let mut b = PolyVec::zero(2);
 
-        // Set a[0] = constant polynomial 1, a[1] = 0
         a.poly_mut(0).coeffs[0] = FieldElement::new(1);
-        // Set b[0] = constant polynomial 2, b[1] = 0
         b.poly_mut(0).coeffs[0] = FieldElement::new(2);
 
         a.ntt();
@@ -656,7 +550,6 @@ mod tests {
         let mut result = a.inner_product_ntt(&b);
         result.ntt_inverse();
 
-        // Should be 1 * 2 = 2 (constant polynomial)
         assert_eq!(result.coeffs[0].value(), 2);
         for (i, coeff) in result.coeffs.iter().enumerate().skip(1) {
             assert_eq!(coeff.value(), 0, "non-zero at {i}");

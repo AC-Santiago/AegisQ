@@ -1,9 +1,3 @@
-//! API publica KEM del crate.
-//!
-//! Define los traits y structs para operaciones de Key Encapsulation Mechanism.
-//! Este modulo expone la interfaz publica que consume la capa PyO3,
-//! sin exponer detalles internos de `mlkem/math/`.
-
 use crate::error::AegisQError;
 use crate::mlkem::decaps::ml_kem_decaps;
 use crate::mlkem::encaps::{ml_kem_encaps, ml_kem_encaps_deterministic};
@@ -93,8 +87,6 @@ pub struct DeterministicEncapsulationResult {
     pub m: [u8; 32],
 }
 
-// --- Funciones publicas ---
-
 /// Genera un par de claves ML-KEM para el nivel de seguridad dado.
 ///
 /// Corresponde a FIPS 203 Alg. 15 (ML-KEM.KeyGen).
@@ -114,13 +106,6 @@ pub fn generate_keypair(level: SecurityLevel) -> Result<KeyPair, AegisQError> {
 ///
 /// Corresponde a FIPS 203 Alg. 16 (ML-KEM.Encaps).
 ///
-/// # Arguments
-/// - `public_key`: The recipient's public key (encryption key)
-/// - `level`: The security level (must match the key's level)
-///
-/// # Returns
-/// An `EncapsulationResult` containing the capsule and the 32-byte shared secret.
-///
 /// # Errors
 /// - `AegisQError::InvalidParameter` if `public_key` is not valid for the level
 /// - `AegisQError::RngError` if the OS CSPRNG is unavailable
@@ -139,17 +124,8 @@ pub fn encapsulate(
 ///
 /// Corresponde a FIPS 203 Alg. 17 (ML-KEM.Decaps).
 ///
-/// **CRITICAL:** This function NEVER returns an error for invalid ciphertext
-/// (implicit rejection, FIPS 203 §7.3). Instead, it silently returns a
-/// pseudorandom shared secret derived from `z || H(c)`.
-///
-/// # Arguments
-/// - `capsule`: The capsule (ciphertext) received from the sender
-/// - `secret_key`: The recipient's secret key (decapsulation key)
-/// - `level`: The security level (must match the key's level)
-///
-/// # Returns
-/// A 32-byte shared secret.
+/// Never returns an error for an invalid ciphertext (implicit rejection, FIPS 203 §7.3):
+/// the result is then a pseudorandom secret.
 ///
 /// # Errors
 /// - `AegisQError::InvalidParameter` if `capsule` has the wrong size or `secret_key`
@@ -162,22 +138,8 @@ pub fn decapsulate(
     ml_kem_decaps(capsule, secret_key, level)
 }
 
-// --- Funciones deterministas para KAT vector validation ---
-
-/// Genera un par de claves ML-KEM usando seeds especificos.
-///
-/// Esta version es DETERMINISTA y debe usarse SOLO para validacion
-/// con vectores KAT conocidos. NO usar en produccion.
-///
-/// Corresponde a FIPS 203 Alg. 15 (ML-KEM.KeyGen).
-///
-/// # Arguments
-/// - `d`: Seed de 32 bytes para generacion de claves K-PKE
-/// - `z`: Seed de 32 bytes para el contenido de la clave secreta
-/// - `level`: Nivel de seguridad ML-KEM
-///
-/// # Returns
-/// Un `KeyPair` con las claves generadas.
+/// KeyGen (FIPS 203 Alg. 15) con seeds dados. DETERMINISTA: solo para vectores KAT,
+/// nunca en produccion.
 pub fn generate_keypair_deterministic(d: &[u8; 32], z: &[u8; 32], level: SecurityLevel) -> KeyPair {
     let (public_key, secret_key) = ml_kem_keygen_deterministic(d, z, level);
     KeyPair {
@@ -187,20 +149,8 @@ pub fn generate_keypair_deterministic(d: &[u8; 32], z: &[u8; 32], level: Securit
     }
 }
 
-/// Encapsula un shared secret usando un mensaje especifico.
-///
-/// Esta version es DETERMINISTA y debe usarse SOLO para validacion
-/// con vectores KAT conocidos. NO usar en produccion.
-///
-/// Corresponde a FIPS 203 Alg. 16 (ML-KEM.Encaps).
-///
-/// # Arguments
-/// - `public_key`: Clave publica del receptor
-/// - `m`: Mensaje de 32 bytes a encapsular
-/// - `level`: Nivel de seguridad ML
-///
-/// # Returns
-/// Un `DeterministicEncapsulationResult` con la capsula, shared secret y el mensaje usado.
+/// Encaps (FIPS 203 Alg. 16) con un mensaje dado. DETERMINISTA: solo para vectores KAT,
+/// nunca en produccion.
 ///
 /// # Errors
 /// - `AegisQError::InvalidParameter` si la clave publica no es valida
@@ -219,36 +169,12 @@ pub fn encapsulate_deterministic(
     })
 }
 
-// ── Serializacion de llaves publicas ─────────────────────────────────────
-
-/// Serializa una llave publica ML-KEM a Base64 URL-safe sin padding.
-///
-/// Produce un string seguro para usar en URLs, headers HTTP, bases de datos
-/// y cualquier contexto que requiera texto ASCII. El formato es Base64 URL-safe
-/// sin padding (`=`) segun RFC 4648 §5.
-///
-/// # Arguments
-/// - `public_key`: La llave publica como slice de bytes.
-///
-/// # Returns
-/// Un `String` con la representacion Base64 URL-safe sin padding de la llave.
-///
-/// # Note
-/// Solo la llave PUBLICA debe serializarse con esta funcion.
-/// La llave secreta NO debe exportarse sin cifrado de contrasena adicional.
+/// Base64 URL-safe sin padding (RFC 4648 §5). Solo para la llave PUBLICA.
 pub fn public_key_to_b64(public_key: &[u8]) -> alloc::string::String {
     URL_SAFE_NO_PAD.encode(public_key)
 }
 
-/// Deserializa una llave publica ML-KEM desde Base64 URL-safe sin padding.
-///
-/// Acepta tanto Base64 con padding (`=`) como sin padding para maxima
-/// interoperabilidad, aunque el formato canonico de AegisQ es sin padding.
-///
-/// # Arguments
-/// - `b64`: El string Base64 URL-safe a decodificar.
-/// - `level`: El nivel de seguridad esperado. Se usa para validar que el tamano
-///   de los bytes decodificados corresponde a una llave publica valida.
+/// Lee una llave publica en Base64 URL-safe, con o sin padding, y la valida.
 ///
 /// # Errors
 /// - `AegisQError::Base64DecodeError` si el string no es Base64 valido.
@@ -258,9 +184,7 @@ pub fn public_key_from_b64(
     b64: &str,
     level: SecurityLevel,
 ) -> Result<alloc::vec::Vec<u8>, AegisQError> {
-    // Trim surrounding whitespace (e.g., trailing `\n` from env vars or files)
-    // before decoding. Only `=` padding was being stripped before, which caused
-    // spurious decode failures on otherwise-valid Base64.
+    // Env vars and files often add a trailing newline.
     let b64 = b64.trim();
     let bytes = URL_SAFE_NO_PAD
         .decode(b64.trim_end_matches('='))
@@ -275,27 +199,18 @@ mod tests {
     use super::*;
     use alloc::format;
 
-    /// `public_key_from_b64` must accept strings with surrounding whitespace
-    /// (e.g. trailing `\n` from env vars or files) and still decode them to
-    /// the original public key bytes.
     #[test]
     fn public_key_from_b64_trims_whitespace() {
-        // Generate a real ML-KEM-768 keypair to get a valid 1184-byte public key
         let keypair = generate_keypair(SecurityLevel::MlKem768).unwrap();
         let pk_b64 = public_key_to_b64(&keypair.public_key);
 
-        // Wrap the canonical Base64 with the kinds of whitespace that appear
-        // when reading from env vars or trailing-newline-terminated files.
         let with_whitespace = format!("\n  {}\t\n", pk_b64);
 
-        // The decode must succeed and yield exactly the original bytes.
         let decoded = public_key_from_b64(&with_whitespace, SecurityLevel::MlKem768)
             .expect("decode should succeed with surrounding whitespace");
         assert_eq!(decoded, keypair.public_key);
     }
 }
-
-// ── Validacion de tamano de llaves (v1.3.0) ─────────────────────────────
 
 /// Comprueba una llave publica antes de usarla (FIPS 203 §7.2): tamano del nivel
 /// y coeficientes menores que q. La llave es publica: no requiere tiempo constante.
@@ -344,31 +259,8 @@ pub fn validate_secret_key(sk: &[u8], level: SecurityLevel) -> Result<(), AegisQ
     Ok(())
 }
 
-/// Fingerprint publico de una clave ML-KEM: primeros 8 bytes de
-/// `SHA3-256(public_key)`, hex-encodeados en minusculas.
-///
-/// Usado por `__repr__` de `KeyPair` para identificar inequivocamente
-/// la clave publica sin filtrar material criptografico. La eleccion de
-/// SHA3-256 (funcion `H` de FIPS 203 §4.1) y un truncamiento a 8 bytes
-/// (64 bits) es deliberada:
-///
-/// - SHA3-256 ya esta en el workspace (crate `sha3`), sin nuevas deps.
-/// - 8 bytes dan 2^64 valores distintos — suficiente para que dos
-///   `KeyPair` diferentes colisionen con probabilidad < 2^-32, que es
-///   el orden de magnitud tipico de los fingerprints de certificados.
-/// - 8 bytes NO permiten invertir el hash ni recuperar la clave
-///   publica (que es publica de todos modos, asi que esto no es una
-///   preocupacion de secreto, solo de tamano del repr).
-///
-/// Devuelve una `String` hex de 16 caracteres ASCII. Es seguro
-/// formatearla en logs, repr, excepciones y mensajes de error.
-///
-/// Args:
-///     public_key: Bytes de la clave publica (longitud dependiente del
-///         nivel ML-KEM, validada o no por el caller).
-///
-/// Returns:
-///     String hex de 16 caracteres en lowercase.
+/// Primeros 8 bytes de SHA3-256(clave publica) en hex. Identifica la clave en `repr` y logs
+/// sin mostrarla.
 pub fn public_key_fingerprint(public_key: &[u8]) -> alloc::string::String {
     use sha3::{Digest, Sha3_256};
     let mut hasher = Sha3_256::new();
@@ -385,7 +277,6 @@ pub fn public_key_fingerprint(public_key: &[u8]) -> alloc::string::String {
 mod validation_tests {
     use super::*;
 
-    /// Escribe `value` en el coeficiente de 12 bits `index` de t_hat.
     fn set_coefficient(pk: &mut [u8], index: usize, value: u16) {
         let [low, high] = value.to_le_bytes();
         let b = &mut pk[index / 2 * 3..][..3];
