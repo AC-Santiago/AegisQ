@@ -101,7 +101,8 @@ class MlKem:
             Shared secret de 32 bytes como ``bytes``.
 
         Raises:
-            DecapsulationError: Solo para errores estructurales (tamano incorrecto).
+            InvalidParameterError: Si la capsula o la clave secreta tienen
+                tamano incorrecto.
         """
         return bytes(_decapsulate(capsule, secret_key, self._level))
 
