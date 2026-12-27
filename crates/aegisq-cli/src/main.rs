@@ -15,11 +15,14 @@ Encrypt files with ML-KEM and AES-256-GCM.
   aegisq keygen  -o NAME [--level 512|768|1024] [--password-file FILE]
   aegisq encrypt -r KEY.pub [-o OUT] FILE
   aegisq decrypt -k KEY.key [-o OUT] [--password-file FILE] FILE
+  aegisq passwd  -k KEY.key [--password-file FILE] [--new-password-file FILE]
   aegisq inspect FILE
 
 keygen writes NAME.key, protected by a password, and NAME.pub. It creates a random
 password and shows it once, unless you give your own with --password-file.
 encrypt writes FILE.aegisq. decrypt removes that suffix.
+passwd changes the password of KEY.key, and updates a key saved by an older version. It
+creates the new password like keygen, unless you give your own with --new-password-file.
 inspect needs no key, so it cannot verify what it shows.
 
   --force  replace existing files     --json     one JSON object on stdout
@@ -30,8 +33,9 @@ If you replace a secret key, you can no longer decrypt what was encrypted for it
 Exit codes: 0 done
             1 file or system error, also if the output already exists
             2 wrong usage
-            3 wrong password or key, or altered or incomplete data
-            4 not a file that AegisQ can use, or a damaged key
+            3 wrong password, or a file that this key cannot decrypt: it is for
+              another key, altered, incomplete or not from AegisQ
+            4 not a valid key, or a file that inspect does not recognize
 ";
 
 /// Exit code and message.
@@ -55,6 +59,7 @@ struct Args {
     key: Option<PathBuf>,
     level: Option<String>,
     password_file: Option<PathBuf>,
+    new_password_file: Option<PathBuf>,
     force: bool,
     json: bool,
     given: Vec<&'static str>,
@@ -108,6 +113,10 @@ fn parse() -> Result<Args, lexopt::Error> {
                 args.password_file = Some(parser.value()?.into());
                 "--password-file"
             }
+            Long("new-password-file") => {
+                args.new_password_file = Some(parser.value()?.into());
+                "--new-password-file"
+            }
             Long("force") => {
                 args.force = true;
                 "--force"
@@ -144,10 +153,11 @@ fn run() -> Res<String> {
         Some("keygen") => commands::keygen(&args),
         Some("encrypt") => commands::encrypt(&args),
         Some("decrypt") => commands::decrypt(&args),
+        Some("passwd") => commands::passwd(&args),
         Some("inspect") => commands::inspect(&args),
         _ => fail(
             2,
-            "expected keygen, encrypt, decrypt or inspect. Try aegisq --help",
+            "expected keygen, encrypt, decrypt, passwd or inspect. Try aegisq --help",
         ),
     }?;
     text.push('\n');

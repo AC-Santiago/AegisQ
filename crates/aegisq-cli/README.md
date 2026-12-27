@@ -8,7 +8,12 @@ Encrypt files for the owner of a public key, from the terminal. It uses
 
 ## Install
 
-With Rust 1.87 or later:
+Download it for Linux, macOS or Windows from the
+[releases](https://github.com/AC-Santiago/AegisQ/releases?q=aegisq-cli). They are not signed
+with an Apple or Microsoft certificate, so the system can show a warning. Check where a file
+comes from with `gh attestation verify FILE -R AC-Santiago/AegisQ`.
+
+Or build it, with Rust 1.87 or later:
 
 ```bash
 cargo install aegisq-cli --locked
@@ -51,9 +56,13 @@ password manager. Without it, nobody can open the secret key.
 When `decrypt` asks for the password, wait for the question before you type or paste it:
 what arrives earlier can be visible on the screen.
 
-You can use your own with `--password-file FILE`. Make it long and random: the format
-does not slow down guessing, so a password that a person can remember is weak. There is no
-option to write it in the command, because it would stay in the shell history.
+You can use your own with `--password-file FILE`. Make it long and random: the format makes
+each guess slow, with Argon2id and 64 MiB of memory, but a weak password is still weak. There
+is no option to write it in the command, because it would stay in the shell history.
+
+`aegisq passwd -k ana.key` changes the password. It also updates the keys saved by version 0.1,
+whose format does not slow down guessing; `inspect` says which ones. Copies keep the old
+password. **Version 0.1, and AegisQ 1.8 or earlier, cannot open the keys saved by this one.**
 
 ## Limits
 

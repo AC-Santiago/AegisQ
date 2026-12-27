@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 use aegisq::{
@@ -6,7 +7,7 @@ use aegisq::{
 };
 
 use crate::files::{Output, check_free, read_key, read_pieces, suffixed};
-use crate::{Args, Failure, Res, fail, password};
+use crate::{Args, Failure, Res, at, fail, password};
 
 const SUFFIX: &str = "aegisq";
 
@@ -34,14 +35,8 @@ pub fn keygen(args: &Args) -> Res<String> {
     check_free(&secret_path, args.force)?;
     check_free(&public_path, args.force)?;
 
-    let (password, show) = match &args.password_file {
-        Some(path) => (password::from_file(path)?, None),
-        None if password::can_show() => {
-            let password = password::random()?;
-            (password.clone().into_bytes(), Some(password))
-        }
-        None => return fail(2, "without a terminal, keygen needs --password-file"),
-    };
+    let (password, show) =
+        password::new(args.password_file.as_deref(), "keygen", "--password-file")?;
 
     let secret = SecretKey::generate(level).map_err(system)?;
     let public = secret.public_key();
@@ -192,7 +187,47 @@ fn open_key(path: &Path, password_file: Option<&Path>) -> Res<SecretKey> {
                 path.display()
             ),
         ),
+        AegisQError::OutOfMemory => system(e),
         _ => Failure(4, format!("{}: the secret key is damaged", path.display())),
+    })
+}
+
+pub fn passwd(args: &Args) -> Res<String> {
+    args.allow(&["-k", "--password-file", "--new-password-file", "--json"])?;
+    let Some(path) = &args.key else {
+        return fail(2, "passwd needs -k KEY.key");
+    };
+    let key = open_key(path, args.password_file.as_deref())?;
+    let (password, show) = password::new(
+        args.new_password_file.as_deref(),
+        "passwd",
+        "--new-password-file",
+    )?;
+
+    let pem = key.to_encrypted_pem(&password).map_err(system)?;
+    let fingerprint = key.public_key().fingerprint();
+    // This file can be the only copy of the key: the new one must open before it replaces it.
+    let again = SecretKey::from_encrypted_pem(&pem, &password).map_err(system)?;
+    if again.public_key().fingerprint() != fingerprint {
+        return fail(1, "the new file does not open. Nothing was changed");
+    }
+    // Through a link, the key itself changes, and not the link.
+    let dest = fs::canonicalize(path).map_err(at(path))?;
+    let mut output = Output::create(dest, true, true)?;
+    output.write(pem.as_bytes())?;
+    if let Some(password) = show {
+        password::show(&password, path)?;
+    }
+    output.publish()?;
+
+    let level = number(key.level());
+    Ok(if args.json {
+        format!(r#"{{"type":"password-changed","level":{level},"fingerprint":"{fingerprint}"}}"#)
+    } else {
+        format!(
+            "{}: password changed, fingerprint {fingerprint}. Older copies keep the old password",
+            path.display()
+        )
     })
 }
 
@@ -226,14 +261,28 @@ fn inspect_key(file: &Path) -> Res<Option<(String, String)>> {
     }
     Ok(SecretKey::encrypted_pem_level(&text).ok().map(|level| {
         let level = number(level);
+        let format = if is_format_1(&text) { 1 } else { 2 };
+        let old = match format {
+            1 => ", saved by version 1.8 or older, which does not slow down guessing: update it with passwd",
+            _ => "",
+        };
         (
-            format!(r#"{{"type":"encrypted-secret-key","level":{level},"verified":false}}"#),
             format!(
-                "secret key protected by a password, ML-KEM-{level}. \
+                r#"{{"type":"encrypted-secret-key","level":{level},"format":{format},"verified":false}}"#
+            ),
+            format!(
+                "secret key protected by a password, ML-KEM-{level}{old}. \
                  Not verified: that needs the password"
             ),
         )
     }))
+}
+
+/// Of a text that `encrypted_pem_level` accepts. In Base64, "QVFQSwE" is "AQPK" and a 1.
+fn is_format_1(text: &str) -> bool {
+    const BEGIN: &str = "-----BEGIN ENCRYPTED ML-KEM PRIVATE KEY-----";
+    let body = text.split_once(BEGIN).map_or("", |(_, body)| body);
+    body.trim_start().starts_with("QVFQSwE")
 }
 
 fn inspect_stream(file: &Path) -> Res<(String, String)> {
