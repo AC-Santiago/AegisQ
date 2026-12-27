@@ -229,6 +229,8 @@ Después de un release, `develop` debe avanzar a la siguiente prerelease mediant
 un PR de bump aislado en `pyproject.toml` y los manifiestos de ambos crates,
 manteniendo los lockfiles coherentes. No mezclar cambios funcionales ni asumir que
 la rama `main` o su versión de checkout siempre coinciden con el último PyPI.
+En otro PR, subir `RUST_VERSION` en `release.yml` a la versión estable de Rust:
+la RC y la final deben usar la misma.
 
 ### 12.5 TestPyPI antes de producción
 
