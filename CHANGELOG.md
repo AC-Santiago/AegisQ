@@ -33,6 +33,10 @@ formatos de cifrado.
 
 ### Changed
 - PyO3 pasa de 0.29.2 a 0.29.3.
+- **README** — Describe con precisión los límites de seguridad: la limpieza de
+  memoria no cubre todas las claves ni las copias de Python, y
+  `EphemeralSession` no garantiza forward secrecy. El comportamiento es el
+  mismo que en 1.5.0.
 
 ## [1.5.0] - 2026-08-21
 
@@ -293,7 +297,8 @@ formatos de cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.0...v1.3.1
