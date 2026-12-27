@@ -22,6 +22,17 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   destinos x86-64; ARM conserva los valores predeterminados del compilador.
   Se mantienen `abi3-py311`, las comprobaciones de overflow en release y la
   política de Clippy sin supresiones.
+- **Datos truncados al cifrar en streaming** — `encrypt_stream` cifraba un bloque
+  vacío como si fuera el final del stream. `decrypt_stream` paraba ahí y omitía,
+  sin ningún error, todo lo que venía después. Ahora los bloques vacíos se
+  omiten al cifrar. Afecta a 1.5.0 y solo a iterables que producen bloques
+  vacíos. El patrón documentado, `iter(lambda: f.read(65536), b"")`, no los
+  produce. **No borres los archivos afectados:** los datos siguen cifrados en
+  ellos y se pueden recuperar con la clave secreta. Si conservas el original,
+  compara y vuelve a cifrar.
+- **Docstrings** — `EphemeralSession` ya no promete borrar la clave en memoria ni
+  forward secrecy, y se corrigen el error documentado de `MlKem.decapsulate` y
+  el ejemplo de `aegisq.keys`. El comportamiento no cambia.
 - **Tipos de excepciones en Python** — El stub ya no declara
   `InvalidParameterError` como subclase de `ValueError`. El comportamiento
   en ejecución no cambia. Si capturabas este error con `except ValueError`,
