@@ -1,6 +1,6 @@
 # ADR 0003 · Claves con contraseña y Argon2
 
-- **Estado:** propuesto. Nada de esto está programado en el producto.
+- **Estado:** aceptado por Santiago el 27 dic 2026, con las cinco decisiones del final. Publicar sigue necesitando otro permiso.
 - **Fecha:** 2026-12-27. Base: `c22f941` (1.9.0-rc1).
 
 ## Contexto
@@ -114,7 +114,7 @@ Este documento distingue tres cosas: lo **medido** con un prototipo desechable, 
 | Clave ya dañada al guardarla | `InvalidParameter` | `InvalidParameterError` | 4 |
 | **No hay memoria (nuevo)** | `OutOfMemory` | `MemoryError`, el de Python | 1 |
 
-**El último necesita aprobación.** En Rust no rompe nada, porque `AegisQError` es `non_exhaustive`. En Python no hereda de `AegisQError`. El prototipo lo devuelve sin abortar con `ulimit` y en WebAssembly. No sirve cuando Linux mata el proceso.
+**El último es nuevo.** En Rust no rompe nada, porque `AegisQError` es `non_exhaustive`. En Python no hereda de `AegisQError`. El prototipo lo devuelve sin abortar con `ulimit` y en WebAssembly. No sirve cuando Linux mata el proceso.
 
 ### 9. Pruebas
 
@@ -134,7 +134,7 @@ Este documento distingue tres cosas: lo **medido** con un prototipo desechable, 
 - **Canales laterales.** Argon2id accede a la memoria según la contraseña después de la primera mitad de la primera pasada. Es así por diseño, y nuestra comprobación de ramas no lo cubre.
 - **Sin medir:** móviles, ARM, macOS, Windows, navegadores y ataques con GPU.
 
-## Decisiones para Santiago
+## Decisiones aprobadas
 
 1. Añadir `argon2` y `blake2` como dependencias del core.
 2. Aprobar el formato v2, con 64 MiB, 3 pasadas y 1 carril.
