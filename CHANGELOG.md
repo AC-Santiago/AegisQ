@@ -11,6 +11,82 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [1.7.0] - 2026-12-27
+
+Versión compatible con 1.6.x en formatos: los paquetes, streams y claves íntegras se
+leen en ambos sentidos. **Cambian algunos errores**: ver «Changed».
+
+### Added
+- **Crate de Rust `aegisq`, sin publicar todavía** — Ofrece `PublicKey`,
+  `SecretKey`, `StreamEncryptor` y `StreamDecryptor`. Lee y escribe los mismos
+  paquetes, streams y claves PEM que Python; no lee claves en JSON. El paquete se llamaba
+  `aegisq-core` y nunca se publicó con ese nombre. Tiene su propio README. Diseño en
+  `docs/adr/0001-rust-sdk.md`.
+
+### Changed
+- **Módulos internos de Rust** — `kem`, `hybrid`, `stream`, `key_wrap` y `mlkem`
+  solo son accesibles con la feature `hazmat`.
+- **Datos después del final de un stream** — `decrypt_stream` lanza
+  `DecryptionError` si en el bloque donde termina el stream hay más datos.
+  Hasta 1.6 los omitía sin error. **Si juntas varios streams en un archivo,
+  revisa tu código**: leyéndolo por bloques solo se obtenía el primero, y lo
+  descifrado con versiones anteriores puede estar incompleto.
+  - **No detecta todos los casos.** Si el corte entre bloques cae justo en el
+    final del stream, termina sin error y el resto queda sin leer. Para exigir
+    un solo stream por archivo, comprueba al terminar que `file.read(1)` esté
+    vacío.
+  - Los archivos ya unidos siguen siendo válidos. La guía de streaming incluye
+    una función para separarlos.
+  - Leer varios streams seguidos del mismo iterador sigue funcionando si cada
+    uno termina en su propio bloque. No se pide nada después del final.
+- **Paquete fuente de PyPI** — El sdist ya no lleva las pruebas, los benches ni el
+  ejemplo de Rust.
+- **Claves públicas no válidas** — Al cifrar, encapsular o cargar una clave
+  pública se rechazan los coeficientes iguales o mayores que q (FIPS 203 §7.2)
+  con `InvalidParameterError`, como ya ocurría con un tamaño incorrecto. Las
+  claves generadas por AegisQ no se ven afectadas.
+- **Claves privadas dañadas** — Al cargar una clave privada, descifrar o
+  desencapsular se comprueba que su parte pública coincide con el hash guardado
+  (FIPS 203 §7.3). Si no coincide, el error es `InvalidParameterError`. Antes,
+  descifrar daba `DecryptionError` y `decapsulate` devolvía un secreto incorrecto
+  sin avisar. **Si capturas solo `DecryptionError` al descifrar, revisa tu
+  código.** No detecta daños en el resto de la clave (`s` y `z`). Las claves
+  íntegras de versiones anteriores siguen cargando.
+
+### Fixed
+- **Bloque vacío en el core** — `encrypt_chunk` lo rechaza en vez de emitir un
+  final de stream válido. `encrypt_stream` de Python ya los omitía desde 1.5.1.
+- **Límite de bloques** — Un stream admite 2^32 - 1 bloques de datos. Al llegar
+  al límite devuelve un error en vez de abortar.
+- **Final de stream en el módulo nativo** — `finalize()` del descifrador de
+  `_aegisq_core` da `DecryptionError` con un stream cortado. Antes terminaba sin
+  error. `decrypt_stream` no la usa y ya detectaba el corte.
+
+### Security
+- **Divisiones por q sobre datos secretos** — `compress`, `FieldElement::new` y
+  la decodificación de polinomios usan multiplicación y desplazamiento. Los
+  resultados no cambian. La extensión x86-64 examinada no contenía esas
+  divisiones, pero sí las compilaciones a WebAssembly y las optimizadas para
+  tamaño. No equivale a una garantía de tiempo constante.
+- **Condiciones sobre datos secretos** — `encode_d` y `field_sub_small` ya no
+  eligen un camino según bits secretos. Los binarios x86-64 examinados sí
+  conservaban esos saltos. Los resultados no cambian. Tampoco equivale a una
+  garantía de tiempo constante.
+- **Limpieza de memoria** — El core limpia al liberarlos los secretos de ML-KEM
+  (semillas, ruido, mensaje, polinomios y secreto compartido), las claves
+  derivadas, el estado de SHA3 y SHAKE y las claves expandidas de AES, también en
+  las rutas de error. `KeyPair` limpia su copia nativa de la clave privada.
+  **No es un borrado completo**: no alcanza a los `bytes` de Python, al texto
+  descifrado ni a las copias que el compilador deja en la pila. Las claves de AES
+  siguen dejando copias en ella. Generar claves cuesta entre un 3 y un 6 % más en
+  la máquina de pruebas, y encapsular y desencapsular, hasta un 3 %.
+- **Dependencias** — `aes-gcm` 0.11.1, `getrandom` 0.4.4 y `zeroize` 1.9.2. En
+  macOS, `getrandom` usa ahora `CCRandomGenerateBytes`. Se retira `thiserror`,
+  que no se usaba. El módulo nativo usa PyO3 0.30.1, sin cambios en la API de
+  Python.
+
+---
+
 ## [1.6.0] - 2026-12-27
 
 Versión compatible con 1.5.x. No cambia los parámetros ni los formatos de cifrado.
@@ -324,7 +400,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.4.0...v1.5.0

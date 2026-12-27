@@ -33,12 +33,13 @@
 //! - **nonce_i** = `i.to_be_bytes() || base_nonce[4..12]` (12 bytes)
 //! - **aad_i**   = `i.to_be_bytes()` (4 bytes)
 //!
-//! The 4-byte chunk index is XORed into the upper 4 bytes of the
-//! 12-byte base nonce. The lower 8 bytes stay constant per stream.
+//! The 4-byte chunk index replaces the first 4 bytes of the 12-byte
+//! base nonce. The other 8 bytes stay constant per stream.
 //!
 //! # Limits
 //!
-//! - Max chunks per stream: 2^32 (≈ 256 PiB at 64 KiB/chunk).
+//! - Max data chunks per stream: 2^32 - 1 (≈ 256 TiB at 64 KiB/chunk). The last
+//!   index is reserved for the EOF marker.
 //! - Max chunk ciphertext size: `chunk_size` (set at construction).
 //! - Hard cap on chunk_size: 16 MiB (prevents runaway memory).
 //!
@@ -65,6 +66,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 
 use crate::error::AegisQError;
 use crate::hybrid::{AES_GCM_NONCE_SIZE, AES_GCM_TAG_SIZE};
+use crate::kem::{self, SecurityLevel};
 
 /// Tamaño en bytes del campo `chunk_size` y de los `len` per-frame (u32 BE).
 const CHUNK_SIZE_BYTES: usize = 4;
@@ -74,8 +76,8 @@ const CHUNK_SIZE_BYTES: usize = 4;
 /// descontrolado.
 pub const MAX_CHUNK_SIZE: u32 = 16 * 1024 * 1024;
 
-/// Tamaño máximo del counter de chunk index (2^32 - 1).
-const MAX_CHUNK_INDEX: u64 = 1u64 << 32;
+/// Indice reservado para el EOF marker: ningun chunk de datos puede usarlo.
+const LAST_INDEX: u32 = u32::MAX;
 
 /// Tamaño del input que se valida en cada chunk: ciphertext (variable) + tag (16).
 /// Se usa para que PyO3 pueda verificar longitudes antes de copiar.
@@ -84,8 +86,15 @@ pub const STREAM_OVERHEAD_PER_CHUNK: usize = 4 + 16;
 /// Tamano del header del Transit Package en modo stream.
 ///
 /// Equivale a `capsule_size + 12 (nonce) + 4 (chunk_size)`.
-pub const fn stream_header_size(level: crate::kem::SecurityLevel) -> usize {
+pub const fn stream_header_size(level: SecurityLevel) -> usize {
     level.capsule_size() + AES_GCM_NONCE_SIZE + CHUNK_SIZE_BYTES
+}
+
+/// Ve el shared secret ML-KEM como clave AES-256, sin copiarlo.
+fn as_key(shared_secret: &[u8]) -> Result<&[u8; 32], AegisQError> {
+    shared_secret
+        .try_into()
+        .map_err(|_| AegisQError::InvalidParameter("shared_secret length is not 32 bytes"))
 }
 
 /// Deriva el nonce AES-GCM para el chunk `i`.
@@ -108,17 +117,14 @@ fn chunk_aad(chunk_index: u32) -> [u8; CHUNK_SIZE_BYTES] {
 }
 
 /// Codifica un frame de longitud variable: `[len BE u32 || ciphertext || tag]`.
-fn encode_frame(chunk_index: u32, ciphertext: &[u8], tag: &[u8; AES_GCM_TAG_SIZE]) -> Vec<u8> {
+fn encode_frame(ciphertext: &[u8], tag: &[u8; AES_GCM_TAG_SIZE]) -> Result<Vec<u8>, AegisQError> {
     let mut frame = Vec::with_capacity(CHUNK_SIZE_BYTES + ciphertext.len() + AES_GCM_TAG_SIZE);
-    // SAFETY: ciphertext.len() <= chunk_size <= MAX_CHUNK_SIZE (16 MiB) < u32::MAX.
-    // Aun asi validamos antes para no emitir un frame inconsistente.
     let len = u32::try_from(ciphertext.len())
-        .expect("ciphertext length exceeds u32::MAX: chunk_size contract violated");
+        .map_err(|_| AegisQError::InvalidParameter("chunk does not fit in a frame"))?;
     frame.extend_from_slice(&len.to_be_bytes());
     frame.extend_from_slice(ciphertext);
     frame.extend_from_slice(tag);
-    let _ = chunk_index; // chunk_index no entra en el frame plano; vive en nonce/aad.
-    frame
+    Ok(frame)
 }
 
 /// Cifrador de stream AES-256-GCM con nonces secuenciales.
@@ -127,6 +133,7 @@ fn encode_frame(chunk_index: u32, ciphertext: &[u8], tag: &[u8; AES_GCM_TAG_SIZE
 /// Llamar a `encrypt_chunk` produce un frame listo para enviar; llamar a
 /// `finalize` cierra el stream con un EOF marker.
 pub struct StreamEncryptor {
+    /// Limpia sus claves de ronda al soltarse (feature `zeroize` de `aes-gcm`).
     cipher: Aes256Gcm,
     /// Nonce base aleatorio por stream (8 bytes random + 4 bytes que se
     /// reemplazan con el chunk_index).
@@ -138,7 +145,34 @@ pub struct StreamEncryptor {
 }
 
 impl StreamEncryptor {
+    /// Encapsula para `public_key` y retorna el header del stream y su cifrador.
+    ///
+    /// Es la unica via de construccion fuera del modulo: la clave y el nonce base
+    /// son nuevos en cada stream. El llamador no los elige; el nonce va en el header.
+    ///
+    /// Errors:
+    ///     AegisQError::InvalidParameter si la clave o `chunk_size` no son validos.
+    ///     AegisQError::RngError si el CSPRNG no esta disponible.
+    pub fn for_recipient(
+        public_key: &[u8],
+        level: SecurityLevel,
+        chunk_size: u32,
+    ) -> Result<(Vec<u8>, Self), AegisQError> {
+        let encapsulated = kem::encapsulate(public_key, level)?;
+        let mut base_nonce = [0u8; AES_GCM_NONCE_SIZE];
+        getrandom::fill(&mut base_nonce).map_err(|_| AegisQError::RngError)?;
+        let encryptor = Self::new(as_key(&encapsulated.shared_secret)?, base_nonce, chunk_size)?;
+
+        let mut header = Vec::with_capacity(stream_header_size(level));
+        header.extend_from_slice(&encapsulated.capsule);
+        header.extend_from_slice(&base_nonce);
+        header.extend_from_slice(&chunk_size.to_be_bytes());
+        Ok((header, encryptor))
+    }
+
     /// Construye un nuevo cifrador de stream.
+    ///
+    /// Privado: repetir `shared_secret` y `base_nonce` en dos streams rompe AES-GCM.
     ///
     /// Args:
     ///     shared_secret: 32 bytes generados por ML-KEM.Encaps.
@@ -148,7 +182,7 @@ impl StreamEncryptor {
     ///
     /// Errors:
     ///     AegisQError::InvalidParameter si chunk_size == 0 o > 16 MiB.
-    pub fn new(
+    fn new(
         shared_secret: &[u8; 32],
         base_nonce: [u8; AES_GCM_NONCE_SIZE],
         chunk_size: u32,
@@ -187,17 +221,23 @@ impl StreamEncryptor {
     /// (`len || ciphertext || tag`).
     ///
     /// Errors:
-    ///     AegisQError::InvalidParameter si plaintext > chunk_size o si
-    ///         se alcanzo el limite de 2^32 chunks.
+    ///     AegisQError::InvalidParameter si plaintext esta vacio (su frame seria
+    ///         un EOF marker valido), si excede chunk_size o si se alcanzo el
+    ///         limite de 2^32 - 1 chunks.
     pub fn encrypt_chunk(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, AegisQError> {
+        if plaintext.is_empty() {
+            return Err(AegisQError::InvalidParameter(
+                "plaintext chunk must not be empty",
+            ));
+        }
         if plaintext.len() as u64 > self.chunk_size as u64 {
             return Err(AegisQError::InvalidParameter(
                 "plaintext exceeds configured chunk_size",
             ));
         }
-        if (self.chunk_index as u64) + 1 > MAX_CHUNK_INDEX {
+        if self.chunk_index == LAST_INDEX {
             return Err(AegisQError::InvalidParameter(
-                "stream exhausted: 2^32 chunks maximum",
+                "stream exhausted: 2^32 - 1 chunks maximum",
             ));
         }
 
@@ -223,7 +263,7 @@ impl StreamEncryptor {
         let mut tag = [0u8; AES_GCM_TAG_SIZE];
         tag.copy_from_slice(tag_slice);
 
-        let frame = encode_frame(self.chunk_index, ciphertext, &tag);
+        let frame = encode_frame(ciphertext, &tag)?;
         self.chunk_index += 1;
         Ok(frame)
     }
@@ -234,11 +274,7 @@ impl StreamEncryptor {
     /// El EOF marker usa `chunk_index` como nonce y AAD, igual que un
     /// chunk normal, asi que su tamano es exactamente 20 bytes
     /// (4 bytes de len + 16 bytes de tag).
-    pub fn finalize(mut self) -> Result<Vec<u8>, AegisQError> {
-        // Zeroize el shared_secret cuando el encryptor se destruye.
-        // Aes256Gcm contiene el key; zeroizamos via Drop no es trivial
-        // porque KeyInit no expone el key. Por seguridad, sobreescribimos
-        // el chunk_index a MAX_CHUNK_INDEX para invalidar posteriores usos.
+    pub fn finalize(self) -> Result<Vec<u8>, AegisQError> {
         let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
         let aad = chunk_aad(self.chunk_index);
 
@@ -264,27 +300,13 @@ impl StreamEncryptor {
         let mut tag = [0u8; AES_GCM_TAG_SIZE];
         tag.copy_from_slice(tag_slice);
 
-        let frame = encode_frame(self.chunk_index, &[], &tag);
-        // Forzamos Drop del shared_secret al final del scope via ManuallyDrop
-        // seria fragil; en su lugar, dejamos que el compilador lo limpie.
-        // El cipher Aes256Gcm mantiene internamente el key; al hacer `self`
-        // move-only into finalize, se libera cuando finalize retorna.
-        let _ = &mut self;
+        let frame = encode_frame(&[], &tag)?;
         Ok(frame)
     }
 
     /// Acceso de solo lectura al `base_nonce` (lo usa el header builder).
     pub fn base_nonce(&self) -> &[u8; AES_GCM_NONCE_SIZE] {
         &self.base_nonce
-    }
-}
-
-impl Drop for StreamEncryptor {
-    fn drop(&mut self) {
-        // Sobrescribimos campos sensibles antes de soltar la memoria.
-        // El cipher Aes256Gcm no expone el key para zeroize; pero el
-        // base_nonce es public-key-derived, no es secreto.
-        self.chunk_index = 0;
     }
 }
 
@@ -303,8 +325,35 @@ pub struct StreamDecryptor {
 }
 
 impl StreamDecryptor {
+    /// Desencapsula el header de un stream y construye su descifrador.
+    ///
+    /// Los bytes de `header` posteriores a `stream_header_size(level)` se ignoran.
+    ///
+    /// Errors:
+    ///     AegisQError::InvalidParameter si el header o la clave son invalidos.
+    pub fn from_header(
+        header: &[u8],
+        secret_key: &[u8],
+        level: SecurityLevel,
+    ) -> Result<Self, AegisQError> {
+        const TOO_SHORT: AegisQError =
+            AegisQError::InvalidParameter("stream header too short for the given security level");
+        let (capsule, rest) = header
+            .split_at_checked(level.capsule_size())
+            .ok_or(TOO_SHORT)?;
+        let (base_nonce, rest) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
+        let (chunk_size, _) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
+
+        let shared_secret = kem::decapsulate(capsule, secret_key, level)?;
+        Self::new(
+            as_key(&shared_secret)?,
+            *base_nonce,
+            u32::from_be_bytes(*chunk_size),
+        )
+    }
+
     /// Construye un nuevo descifrador de stream.
-    pub fn new(
+    fn new(
         shared_secret: &[u8; 32],
         base_nonce: [u8; AES_GCM_NONCE_SIZE],
         chunk_size: u32,
@@ -349,7 +398,7 @@ impl StreamDecryptor {
                 "ciphertext exceeds configured chunk_size",
             ));
         }
-        if self.eof_seen {
+        if self.eof_seen || self.chunk_index == LAST_INDEX {
             return Err(AegisQError::DecryptionFailed);
         }
 
@@ -404,7 +453,7 @@ impl StreamDecryptor {
             Ok(plaintext) => {
                 if plaintext.is_empty() {
                     self.eof_seen = true;
-                    self.chunk_index += 1;
+                    self.chunk_index = self.chunk_index.saturating_add(1);
                     Ok(())
                 } else {
                     // El tag verifico pero el plaintext no es vacio. Algo
@@ -429,14 +478,9 @@ impl StreamDecryptor {
         self.chunk_index
     }
 
+    /// True si el EOF marker ya fue verificado.
     pub fn eof_seen(&self) -> bool {
         self.eof_seen
-    }
-}
-
-impl Drop for StreamDecryptor {
-    fn drop(&mut self) {
-        self.chunk_index = 0;
     }
 }
 
@@ -452,6 +496,13 @@ mod tests {
         let mut n = [0u8; AES_GCM_NONCE_SIZE];
         getrandom::fill(&mut n).expect("OsRng");
         n
+    }
+
+    /// Deja de compilar si se pierde la feature `zeroize` de `aes-gcm`.
+    #[test]
+    fn aes_key_schedule_is_zeroized_on_drop() {
+        fn requires<T: zeroize::ZeroizeOnDrop>() {}
+        requires::<Aes256Gcm>();
     }
 
     #[test]
@@ -497,10 +548,12 @@ mod tests {
 
         let mut plaintexts = Vec::new();
         for chunk in &chunks {
-            // encrypt_chunk accepts empty plaintext (the EOF marker is
-            // produced separately via finalize).
             if chunk.is_empty() {
-                // Skip empty plaintexts here; covered by stream-of-empty.
+                // An empty frame would be a valid EOF marker.
+                assert!(matches!(
+                    enc.encrypt_chunk(chunk),
+                    Err(AegisQError::InvalidParameter(_))
+                ));
                 continue;
             }
             let frame = enc.encrypt_chunk(chunk).unwrap();
@@ -591,6 +644,25 @@ mod tests {
         let big = vec![0u8; 32];
         let result = enc.encrypt_chunk(&big);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn last_index_is_reserved_for_eof() {
+        let base = random_base_nonce();
+        let mut enc = StreamEncryptor::new(&[7u8; 32], base, 16).unwrap();
+        let mut dec = StreamDecryptor::new(&[7u8; 32], base, 16).unwrap();
+        enc.chunk_index = LAST_INDEX - 1;
+        dec.chunk_index = LAST_INDEX - 1;
+
+        let frame = enc.encrypt_chunk(b"x").unwrap();
+        dec.decrypt_chunk(&frame[4..5], frame[5..].try_into().unwrap())
+            .unwrap();
+        assert!(enc.encrypt_chunk(b"x").is_err());
+        assert!(dec.decrypt_chunk(b"x", &[0; 16]).is_err());
+
+        let eof = enc.finalize().unwrap();
+        dec.process_eof(eof[4..].try_into().unwrap()).unwrap();
+        dec.finalize().unwrap();
     }
 
     #[test]

@@ -1,0 +1,39 @@
+name: Latest compatible dependencies
+
+# Users of the Rust crate do not get our Cargo.lock. Not a pull request check: a new
+# version of a dependency must not block unrelated changes.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Core without Cargo.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Resolve the latest compatible versions
+        run: |
+          rm Cargo.lock
+          cargo generate-lockfile
+          git diff --stat -- Cargo.lock
+          cargo tree -p aegisq -e normal
+
+      - name: Test the public API
+        run: cargo test -p aegisq --locked
+
+      - name: Test with hazmat
+        run: cargo test -p aegisq --features hazmat --locked

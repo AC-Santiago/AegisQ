@@ -36,7 +36,7 @@ def __init__(self, level: SecurityLevel = SecurityLevel.ML_KEM_768) -> None
 
 ### Propiedades
 
-### `public_key` {#public_key}
+### `public_key`
 
 Clave pública de solo lectura. No existe un getter público de clave secreta; es encapsulación de API, no protección frente a inspección de código o memoria del proceso. El acceso después del cierre lanza `SessionExpiredError`.
 
@@ -47,7 +47,7 @@ print(session.public_key)  # bytes — compartir con el emisor
 
 ### Métodos
 
-### `encrypt(plaintext, recipient_public_key)` {#encrypt}
+### `encrypt(plaintext, recipient_public_key)`
 
 ```python
 def encrypt(self, plaintext: bytes, recipient_public_key: bytes) -> bytes
@@ -55,7 +55,7 @@ def encrypt(self, plaintext: bytes, recipient_public_key: bytes) -> bytes
 
 Cifra datos usando el esquema híbrido ML-KEM + AES-256-GCM.
 
-### `decrypt(encrypted_package)` {#decrypt}
+### `decrypt(encrypted_package)`
 
 ```python
 def decrypt(self, encrypted_package: bytes) -> bytes
@@ -63,7 +63,7 @@ def decrypt(self, encrypted_package: bytes) -> bytes
 
 Descifra un Transit Package usando la clave secreta efímera.
 
-### `close()` {#close}
+### `close()`
 
 ```python
 def close(self) -> None

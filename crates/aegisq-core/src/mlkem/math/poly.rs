@@ -10,7 +10,8 @@
 
 use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::math::ntt;
-use crate::mlkem::params::{N, Q};
+use crate::mlkem::params::N;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 // ---------------------------------------------------------------------------
 // Poly — a polynomial in R_q = Z_q[X]/(X^256 + 1)
@@ -29,6 +30,16 @@ use crate::mlkem::params::{N, Q};
 pub struct Poly {
     pub(crate) coeffs: [FieldElement; N],
 }
+
+/// Every polynomial is cleared, public or not: telling them apart would need another
+/// type, and forgetting it once would leave a secret behind.
+impl Drop for Poly {
+    fn drop(&mut self) {
+        self.coeffs[..].zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for Poly {}
 
 impl Poly {
     /// Creates a zero polynomial (all coefficients = 0).
@@ -163,8 +174,8 @@ impl Poly {
             let c0 = (b0 | ((b1 & 0x0F) << 8)) as u16;
             // c1 = (b1 >> 4) | b2 << 4
             let c1 = (((b1 >> 4) | (b2 << 4)) & 0xFFF) as u16;
-            poly.coeffs[2 * i] = FieldElement::new(c0 % Q);
-            poly.coeffs[2 * i + 1] = FieldElement::new(c1 % Q);
+            poly.coeffs[2 * i] = FieldElement::new(c0);
+            poly.coeffs[2 * i + 1] = FieldElement::new(c1);
         }
         poly
     }
@@ -184,9 +195,8 @@ impl Poly {
         for coeff in &self.coeffs {
             let val = coeff.value() as u32;
             for bit in 0..d {
-                if (val >> bit) & 1 == 1 {
-                    buf[bit_pos / 8] |= 1 << (bit_pos % 8);
-                }
+                // The bit may be secret (re-encryption in Decaps): do not branch on it.
+                buf[bit_pos / 8] |= (((val >> bit) & 1) as u8) << (bit_pos % 8);
                 bit_pos += 1;
             }
         }
@@ -307,7 +317,7 @@ impl PolyVec {
     pub fn to_bytes(&self) -> alloc::vec::Vec<u8> {
         let mut buf = alloc::vec::Vec::with_capacity(self.len() * 384);
         for p in &self.polys {
-            buf.extend_from_slice(&p.to_bytes());
+            buf.extend_from_slice(Zeroizing::new(p.to_bytes()).as_slice());
         }
         buf
     }
@@ -320,8 +330,9 @@ impl PolyVec {
         let mut polys = alloc::vec::Vec::with_capacity(k);
         for i in 0..k {
             let chunk = &buf[i * 384..(i + 1) * 384];
-            let arr: [u8; 384] = chunk.try_into().expect("slice length mismatch");
-            polys.push(Poly::from_bytes(&arr));
+            polys.push(Poly::from_bytes(
+                chunk.try_into().expect("slice length mismatch"),
+            ));
         }
         Self { polys }
     }
@@ -334,6 +345,38 @@ impl PolyVec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mlkem::params::Q;
+
+    /// `encode_d` before removing its branch.
+    fn encode_d_branching(p: &Poly, d: usize) -> alloc::vec::Vec<u8> {
+        let mut buf = alloc::vec![0u8; N * d / 8];
+        let mut bit_pos = 0usize;
+        for coeff in &p.coeffs {
+            for bit in 0..d {
+                if (coeff.value() >> bit) & 1 == 1 {
+                    buf[bit_pos / 8] |= 1 << (bit_pos % 8);
+                }
+                bit_pos += 1;
+            }
+        }
+        buf
+    }
+
+    #[test]
+    fn test_encode_d_matches_branching_version_for_every_value() {
+        for d in [1usize, 4, 5, 10, 11] {
+            let values = 1usize << d;
+            // Bit alignment repeats every 8 coefficients: shift each value through all.
+            for start in (0..values).step_by(N) {
+                for shift in 0..8 {
+                    let p = Poly::from_coeffs(core::array::from_fn(|i| {
+                        FieldElement::new(((start + i + shift) % values) as u16)
+                    }));
+                    assert_eq!(p.encode_d(d), encode_d_branching(&p, d), "d={d}");
+                }
+            }
+        }
+    }
 
     // --- Poly construction ---
 

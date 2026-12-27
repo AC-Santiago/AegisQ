@@ -9,12 +9,13 @@
 //! Fase 8 de la hoja de ruta.
 
 use crate::error::AegisQError;
-use crate::kem::SecurityLevel;
+use crate::kem::{SecurityLevel, validate_public_key};
 use crate::mlkem::math::compress::{compress_poly, decompress};
 use crate::mlkem::math::poly::{Poly, PolyVec};
 use crate::mlkem::params::{MlKemParams, N, params_for_level};
 use crate::mlkem::sampling::{hash_g, hash_h, sample_noise_poly, sample_ntt};
 use getrandom::fill;
+use zeroize::Zeroizing;
 
 /// Wrapper around getrandom to provide try_fill_bytes method.
 struct OsRng;
@@ -52,7 +53,7 @@ impl OsRng {
 pub(crate) fn k_pke_encrypt(
     ek_pke: &[u8],
     m: &[u8; 32],
-    r_coins: &[u8; 32],
+    r_coins: &[u8],
     params: &MlKemParams,
 ) -> alloc::vec::Vec<u8> {
     let k = params.k;
@@ -64,18 +65,14 @@ pub(crate) fn k_pke_encrypt(
     // Step 1: Parse ek_pke as (t̂ || ρ)
     // t̂ is k * 384 bytes, ρ is 32 bytes
     let t_hat_bytes = &ek_pke[..k * 384];
-    let rho: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&ek_pke[k * 384..k * 384 + 32]);
-        buf
-    };
+    let rho = &ek_pke[k * 384..k * 384 + 32];
     let t_hat = PolyVec::from_bytes(t_hat_bytes, k);
 
     // Step 2: Regenerate matrix Â in NTT domain from ρ
     let mut a_hat = alloc::vec::Vec::with_capacity(k * k);
     for i in 0..k {
         for j in 0..k {
-            a_hat.push(sample_ntt(&rho, i as u8, j as u8));
+            a_hat.push(sample_ntt(rho, i as u8, j as u8));
         }
     }
 
@@ -101,7 +98,7 @@ pub(crate) fn k_pke_encrypt(
     // Â^T[j,i] = Â[i,j], so the j-th row of Â^T is the j-th column of Â
     let mut u = PolyVec::zero(k);
     for j in 0..k {
-        let mut u_j = Poly::zero();
+        let u_j = u.poly_mut(j);
         for i in 0..k {
             // Â^T[j,i] = Â[i,j] = a_hat[i * k + j]
             let product = a_hat[i * k + j].ntt_multiply(y.poly(i));
@@ -109,7 +106,6 @@ pub(crate) fn k_pke_encrypt(
         }
         u_j.ntt_inverse();
         u_j.add_assign(e1.poly(j));
-        *u.poly_mut(j) = u_j;
     }
 
     // Step 8: μ = Decompress₁(ByteDecode₁(m))
@@ -125,20 +121,16 @@ pub(crate) fn k_pke_encrypt(
     v.add_assign(&mu);
 
     // Step 10: c₁ = ByteEncode_{du}(Compress_{du}(u))
-    let mut c1 = alloc::vec::Vec::with_capacity(k * N * du / 8);
+    // In Decaps this is c', which must stay secret: the caller clears `c`.
+    let mut c = alloc::vec::Vec::with_capacity(k * N * du / 8 + N * dv / 8);
     for i in 0..k {
         let compressed = compress_poly(u.poly(i), du as u32);
-        c1.extend_from_slice(&compressed.encode_d(du));
+        c.extend_from_slice(&Zeroizing::new(compressed.encode_d(du)));
     }
 
-    // Step 11: c₂ = ByteEncode_{dv}(Compress_{dv}(v))
+    // Step 11: c₂ = ByteEncode_{dv}(Compress_{dv}(v)), and c = c₁ || c₂
     let compressed_v = compress_poly(&v, dv as u32);
-    let c2 = compressed_v.encode_d(dv);
-
-    // Step 12: c = c₁ || c₂
-    let mut c = alloc::vec::Vec::with_capacity(c1.len() + c2.len());
-    c.extend_from_slice(&c1);
-    c.extend_from_slice(&c2);
+    c.extend_from_slice(&Zeroizing::new(compressed_v.encode_d(dv)));
 
     c
 }
@@ -169,9 +161,9 @@ fn decode_message(m: &[u8; 32]) -> Poly {
 /// FIPS 203: m = ByteEncode₁(Compress₁(v - e₂ - μ_recovered))
 /// Used in K-PKE.Decrypt (Phase 9).
 #[allow(dead_code)] // Used by decaps.rs in Phase 9
-pub(crate) fn encode_message(p: &Poly) -> [u8; 32] {
+pub(crate) fn encode_message(p: &Poly) -> Zeroizing<[u8; 32]> {
     use crate::mlkem::math::compress::compress;
-    let mut m = [0u8; 32];
+    let mut m = Zeroizing::new([0u8; 32]);
     for i in 0..N {
         let bit = compress(p.coeffs()[i], 1);
         m[i / 8] |= (bit as u8) << (i % 8);
@@ -201,81 +193,45 @@ pub(crate) fn encode_message(p: &Poly) -> [u8; 32] {
 /// `(shared_secret, capsule)` — the 32-byte shared secret and the capsule (ciphertext)
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` if `ek` has the wrong size
+/// - `AegisQError::InvalidParameter` if `ek` has the wrong size or a coefficient >= q
 /// - `AegisQError::RngError` if the OS CSPRNG is unavailable
 pub fn ml_kem_encaps(
     ek: &[u8],
     level: SecurityLevel,
-) -> Result<(alloc::vec::Vec<u8>, alloc::vec::Vec<u8>), AegisQError> {
-    let params = params_for_level(level);
-
-    // Validate ek size
-    let expected_ek_len = params.k * 384 + 32;
-    if ek.len() != expected_ek_len {
-        return Err(AegisQError::InvalidParameter(
-            "encryption key has incorrect size",
-        ));
-    }
+) -> Result<(Zeroizing<alloc::vec::Vec<u8>>, alloc::vec::Vec<u8>), AegisQError> {
+    validate_public_key(ek, level)?;
 
     // Step 1: m ← random(32 bytes)
-    let mut m = [0u8; 32];
+    let mut m = Zeroizing::new([0u8; 32]);
     OsRng
-        .try_fill_bytes(&mut m)
+        .try_fill_bytes(&mut *m)
         .map_err(|_| AegisQError::RngError)?;
 
-    // Step 2: (K, r) = G(m || H(ek))
-    let h_ek = hash_h(ek);
-    let mut g_input = [0u8; 64];
-    g_input[..32].copy_from_slice(&m);
-    g_input[32..].copy_from_slice(&h_ek);
-    let g_output = hash_g(&g_input);
-
-    let shared_secret = g_output[..32].to_vec();
-    let r_coins: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&g_output[32..64]);
-        buf
-    };
-
-    // Step 3: c = K-PKE.Encrypt(ek, m, r)
-    let capsule = k_pke_encrypt(ek, &m, &r_coins, &params);
-
-    // Zeroize sensitive intermediates
-    use zeroize::Zeroize;
-    m.zeroize();
-
-    Ok((shared_secret, capsule))
+    // Steps 2-4
+    Ok(ml_kem_encaps_deterministic(ek, &m, level))
 }
 
-/// Deterministic variant of ML-KEM.Encaps for testing and for Decaps re-encryption.
+/// ML-KEM.Encaps from an explicit message: the shared part of [`ml_kem_encaps`], and
+/// the entry point for KAT vectors. Outside this module, never use it in production.
 ///
-/// Takes an explicit message `m` instead of generating it randomly.
-/// This is used by:
-/// - Tests (KAT vector validation)
-/// - Decaps (re-encryption check in Algorithm 17)
+/// `ek` must already be validated.
 pub(crate) fn ml_kem_encaps_deterministic(
     ek: &[u8],
     m: &[u8; 32],
     level: SecurityLevel,
-) -> (alloc::vec::Vec<u8>, alloc::vec::Vec<u8>) {
+) -> (Zeroizing<alloc::vec::Vec<u8>>, alloc::vec::Vec<u8>) {
     let params = params_for_level(level);
 
     let h_ek = hash_h(ek);
-    let mut g_input = [0u8; 64];
+    let mut g_input = Zeroizing::new([0u8; 64]);
     g_input[..32].copy_from_slice(m);
     g_input[32..].copy_from_slice(&h_ek);
-    let g_output = hash_g(&g_input);
+    let g_output = hash_g(&*g_input);
+    let (shared_secret, r_coins) = g_output.split_at(32);
 
-    let shared_secret = g_output[..32].to_vec();
-    let r_coins: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&g_output[32..64]);
-        buf
-    };
+    let capsule = k_pke_encrypt(ek, m, r_coins, &params);
 
-    let capsule = k_pke_encrypt(ek, m, &r_coins, &params);
-
-    (shared_secret, capsule)
+    (Zeroizing::new(shared_secret.to_vec()), capsule)
 }
 
 // ---------------------------------------------------------------------------
@@ -413,7 +369,7 @@ mod tests {
         let poly = decode_message(&m);
         let m_recovered = encode_message(&poly);
 
-        assert_eq!(m, m_recovered, "message encode/decode roundtrip failed");
+        assert_eq!(m, *m_recovered, "message encode/decode roundtrip failed");
     }
 
     // --- Message decoding maps bits correctly ---

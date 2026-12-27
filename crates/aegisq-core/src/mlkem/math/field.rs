@@ -94,8 +94,10 @@ const fn barrett_reduce(a: u32) -> u16 {
 ///
 /// All operations are constant-time: no secret-dependent branches or
 /// memory accesses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FieldElement(u16);
+
+impl zeroize::DefaultIsZeroes for FieldElement {}
 
 impl FieldElement {
     /// Zero element of Z_q.
@@ -107,9 +109,17 @@ impl FieldElement {
     /// Creates a `FieldElement` from a `u16`, reducing mod Q.
     ///
     /// Accepts any u16 value. The result is always in [0, Q).
+    ///
+    /// The value may be secret, so this must not use `%`. The quotient is exact:
+    /// Q * 20159 = 2^26 + 447, and `u16::MAX` * 447 < 2^26. The product fits in
+    /// 31 bits.
     #[inline]
     pub const fn new(value: u16) -> Self {
-        Self(value % Q)
+        const RECIPROCAL: u32 = BARRETT_MULTIPLIER as u32 + 1; // ceil(2^26 / Q)
+        let quotient = ((value as u32 * RECIPROCAL) >> BARRETT_SHIFT) as u16;
+        // SAFETY: quotient = floor(value / Q), so quotient * Q <= value and neither
+        // operation wraps. `wrapping_*` omits checks that prevent vectorization.
+        Self(value.wrapping_sub(quotient.wrapping_mul(Q)))
     }
 
     /// Creates a `FieldElement` from a value already known to be in [0, Q).
@@ -196,6 +206,13 @@ mod tests {
         assert_eq!(FieldElement::new(3330).value(), 1);
         assert_eq!(FieldElement::new(6658).value(), 0); // 2*Q
         assert_eq!(FieldElement::new(u16::MAX).value(), u16::MAX % Q);
+    }
+
+    #[test]
+    fn test_new_matches_remainder_for_every_u16() {
+        for x in 0..=u16::MAX {
+            assert_eq!(FieldElement::new(x).value(), x % Q, "x={x}");
+        }
     }
 
     #[test]

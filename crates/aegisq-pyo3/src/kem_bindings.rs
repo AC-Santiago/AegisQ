@@ -8,29 +8,7 @@ use pyo3::types::PyBytes;
 
 use crate::error::core_error_to_pyerr;
 use crate::types::{KeyPair, SecurityLevel};
-use aegisq_core::kem::{public_key_from_b64, public_key_to_b64};
-
-/// Resultado de encapsulacion determinista.
-#[allow(dead_code)]
-#[derive(Clone)]
-pub struct DeterministicEncapsulationResult {
-    /// Capsula (ciphertext).
-    pub capsule: Vec<u8>,
-    /// Shared secret (32 bytes).
-    pub shared_secret: Vec<u8>,
-    /// Mensaje `m` usado (32 bytes).
-    pub m: [u8; 32],
-}
-
-impl From<aegisq_core::kem::DeterministicEncapsulationResult> for DeterministicEncapsulationResult {
-    fn from(core_result: aegisq_core::kem::DeterministicEncapsulationResult) -> Self {
-        DeterministicEncapsulationResult {
-            capsule: core_result.capsule,
-            shared_secret: core_result.shared_secret,
-            m: core_result.m,
-        }
-    }
-}
+use aegisq::hazmat::kem::{public_key_from_b64, public_key_to_b64};
 
 /// Genera un par de claves ML-KEM para el nivel de seguridad dado.
 ///
@@ -46,12 +24,12 @@ impl From<aegisq_core::kem::DeterministicEncapsulationResult> for DeterministicE
 #[pyfunction]
 #[pyo3(signature = (level=SecurityLevel::MlKem768))]
 pub fn generate_keypair(py: Python<'_>, level: SecurityLevel) -> PyResult<KeyPair> {
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
 
-    let result = py.detach(|| aegisq_core::kem::generate_keypair(core_level));
+    let result = py.detach(|| aegisq::hazmat::kem::generate_keypair(core_level));
 
     match result {
-        Ok(kp) => Ok(KeyPair::new(kp.public_key, kp.secret_key, level)),
+        Ok(kp) => Ok(KeyPair::new(kp)),
         Err(e) => Err(core_error_to_pyerr(e)),
     }
 }
@@ -71,9 +49,9 @@ pub fn encapsulate<'py>(
     public_key: &[u8],
     level: SecurityLevel,
 ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
 
-    let result = py.detach(|| aegisq_core::kem::encapsulate(public_key, core_level));
+    let result = py.detach(|| aegisq::hazmat::kem::encapsulate(public_key, core_level));
 
     match result {
         Ok(enc_result) => {
@@ -105,9 +83,9 @@ pub fn decapsulate<'py>(
     secret_key: &[u8],
     level: SecurityLevel,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
 
-    let result = py.detach(|| aegisq_core::kem::decapsulate(capsule, secret_key, core_level));
+    let result = py.detach(|| aegisq::hazmat::kem::decapsulate(capsule, secret_key, core_level));
 
     match result {
         Ok(shared_secret) => Ok(PyBytes::new(py, &shared_secret)),
@@ -154,13 +132,13 @@ pub fn generate_keypair_deterministic(
 
     let d_array: [u8; 32] = d.try_into().unwrap();
     let z_array: [u8; 32] = z.try_into().unwrap();
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
 
     let result = py.detach(|| {
-        aegisq_core::kem::generate_keypair_deterministic(&d_array, &z_array, core_level)
+        aegisq::hazmat::kem::generate_keypair_deterministic(&d_array, &z_array, core_level)
     });
 
-    Ok(KeyPair::new(result.public_key, result.secret_key, level))
+    Ok(KeyPair::new(result))
 }
 
 /// Encapsula un shared secret usando un mensaje especifico.
@@ -199,10 +177,11 @@ pub fn encapsulate_deterministic<'py>(
     }
 
     let m_array: [u8; 32] = m.try_into().unwrap();
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
 
-    let result =
-        py.detach(|| aegisq_core::kem::encapsulate_deterministic(public_key, &m_array, core_level));
+    let result = py.detach(|| {
+        aegisq::hazmat::kem::encapsulate_deterministic(public_key, &m_array, core_level)
+    });
 
     match result {
         Ok(enc_result) => {
@@ -240,7 +219,7 @@ pub fn serialize_public_key(public_key: &[u8]) -> PyResult<String> {
 ///
 /// Raises:
 ///     AegisQError: Si el string no es Base64 valido.
-///     InvalidParameterError: Si el tamano no coincide con el nivel.
+///     InvalidParameterError: Si la clave no es valida para el nivel.
 #[pyfunction]
 #[pyo3(signature = (b64, level=SecurityLevel::MlKem768))]
 pub fn deserialize_public_key<'py>(
@@ -248,7 +227,7 @@ pub fn deserialize_public_key<'py>(
     b64: &str,
     level: SecurityLevel,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
     match public_key_from_b64(b64, core_level) {
         Ok(bytes) => Ok(PyBytes::new(py, &bytes)),
         Err(e) => Err(core_error_to_pyerr(e)),

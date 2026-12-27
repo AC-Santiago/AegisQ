@@ -8,7 +8,11 @@ use crate::error::AegisQError;
 use crate::mlkem::decaps::ml_kem_decaps;
 use crate::mlkem::encaps::{ml_kem_encaps, ml_kem_encaps_deterministic};
 use crate::mlkem::keygen::{ml_kem_keygen, ml_kem_keygen_deterministic};
+use crate::mlkem::params::Q;
+use crate::mlkem::sampling::hash_h;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 /// Nivel de seguridad ML-KEM segun FIPS 203.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -66,7 +70,7 @@ pub struct KeyPair {
     /// Clave publica (encryption key).
     pub public_key: alloc::vec::Vec<u8>,
     /// Clave secreta (decapsulation key).
-    pub secret_key: alloc::vec::Vec<u8>,
+    pub secret_key: Zeroizing<alloc::vec::Vec<u8>>,
     /// Nivel de seguridad con el que se genero.
     pub level: SecurityLevel,
 }
@@ -76,7 +80,7 @@ pub struct EncapsulationResult {
     /// Capsula (ciphertext KEM) para enviar al receptor.
     pub capsule: alloc::vec::Vec<u8>,
     /// Shared secret de 32 bytes.
-    pub shared_secret: alloc::vec::Vec<u8>,
+    pub shared_secret: Zeroizing<alloc::vec::Vec<u8>>,
 }
 
 /// Resultado de una encapsulacion determinista (para KAT vector validation).
@@ -84,7 +88,7 @@ pub struct DeterministicEncapsulationResult {
     /// Capsula (ciphertext KEM) para enviar al receptor.
     pub capsule: alloc::vec::Vec<u8>,
     /// Shared secret de 32 bytes.
-    pub shared_secret: alloc::vec::Vec<u8>,
+    pub shared_secret: Zeroizing<alloc::vec::Vec<u8>>,
     /// Mensaje `m` usado (32 bytes) — útil para debugging.
     pub m: [u8; 32],
 }
@@ -118,7 +122,7 @@ pub fn generate_keypair(level: SecurityLevel) -> Result<KeyPair, AegisQError> {
 /// An `EncapsulationResult` containing the capsule and the 32-byte shared secret.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` if `public_key` has the wrong size
+/// - `AegisQError::InvalidParameter` if `public_key` is not valid for the level
 /// - `AegisQError::RngError` if the OS CSPRNG is unavailable
 pub fn encapsulate(
     public_key: &[u8],
@@ -148,13 +152,13 @@ pub fn encapsulate(
 /// A 32-byte shared secret.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` if `capsule` or `secret_key` have wrong sizes
-///   (structural errors only — NOT for invalid ciphertext content)
+/// - `AegisQError::InvalidParameter` if `capsule` has the wrong size or `secret_key`
+///   is not valid (NOT for invalid ciphertext content)
 pub fn decapsulate(
     capsule: &[u8],
     secret_key: &[u8],
     level: SecurityLevel,
-) -> Result<alloc::vec::Vec<u8>, AegisQError> {
+) -> Result<Zeroizing<alloc::vec::Vec<u8>>, AegisQError> {
     ml_kem_decaps(capsule, secret_key, level)
 }
 
@@ -199,20 +203,13 @@ pub fn generate_keypair_deterministic(d: &[u8; 32], z: &[u8; 32], level: Securit
 /// Un `DeterministicEncapsulationResult` con la capsula, shared secret y el mensaje usado.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` si el tamano de la clave publica es incorrecto
+/// - `AegisQError::InvalidParameter` si la clave publica no es valida
 pub fn encapsulate_deterministic(
     public_key: &[u8],
     m: &[u8; 32],
     level: SecurityLevel,
 ) -> Result<DeterministicEncapsulationResult, AegisQError> {
-    // Validate ek size
-    let params = crate::mlkem::params::params_for_level(level);
-    let expected_ek_len = params.k * 384 + 32;
-    if public_key.len() != expected_ek_len {
-        return Err(AegisQError::InvalidParameter(
-            "encryption key publica tiene tamano incorrecto",
-        ));
-    }
+    validate_public_key(public_key, level)?;
 
     let (shared_secret, capsule) = ml_kem_encaps_deterministic(public_key, m, level);
     Ok(DeterministicEncapsulationResult {
@@ -255,8 +252,8 @@ pub fn public_key_to_b64(public_key: &[u8]) -> alloc::string::String {
 ///
 /// # Errors
 /// - `AegisQError::Base64DecodeError` si el string no es Base64 valido.
-/// - `AegisQError::InvalidParameter` si el tamano de los bytes decodificados
-///   no corresponde al tamano de llave publica del nivel indicado.
+/// - `AegisQError::InvalidParameter` si los bytes decodificados no son una
+///   llave publica valida del nivel indicado.
 pub fn public_key_from_b64(
     b64: &str,
     level: SecurityLevel,
@@ -269,13 +266,7 @@ pub fn public_key_from_b64(
         .decode(b64.trim_end_matches('='))
         .map_err(|_| AegisQError::Base64DecodeError("invalid base64 URL-safe string"))?;
 
-    let expected = level.public_key_size();
-    if bytes.len() != expected {
-        return Err(AegisQError::InvalidParameter(
-            "decoded public key has incorrect size for the specified security level",
-        ));
-    }
-
+    validate_public_key(&bytes, level)?;
     Ok(bytes)
 }
 
@@ -306,29 +297,48 @@ mod tests {
 
 // ── Validacion de tamano de llaves (v1.3.0) ─────────────────────────────
 
-/// Valida que los bytes corresponden al tamano esperado de una llave publica para el nivel dado.
+/// Comprueba una llave publica antes de usarla (FIPS 203 §7.2): tamano del nivel
+/// y coeficientes menores que q. La llave es publica: no requiere tiempo constante.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` si el tamano no coincide.
-pub fn validate_public_key_size(pk: &[u8], level: SecurityLevel) -> Result<(), AegisQError> {
+/// - `AegisQError::InvalidParameter` si alguna de las dos comprobaciones falla.
+pub fn validate_public_key(pk: &[u8], level: SecurityLevel) -> Result<(), AegisQError> {
     let expected = level.public_key_size();
     if pk.len() != expected {
         return Err(AegisQError::InvalidParameter(
             "public key size does not match the specified security level",
         ));
     }
+    // t_hat || rho: dos coeficientes de 12 bits cada 3 bytes, y 32 bytes de semilla.
+    let reduced = pk[..expected - 32].chunks_exact(3).all(|b| {
+        let (b0, b1, b2) = (u16::from(b[0]), u16::from(b[1]), u16::from(b[2]));
+        (b0 | (b1 & 0x0f) << 8) < Q && (b1 >> 4 | b2 << 4) < Q
+    });
+    if !reduced {
+        return Err(AegisQError::InvalidParameter(
+            "public key has a coefficient out of range",
+        ));
+    }
     Ok(())
 }
 
-/// Valida que los bytes corresponden al tamano esperado de una llave secreta para el nivel dado.
+/// Comprueba una llave secreta antes de usarla (FIPS 203 §7.3): tamano del nivel y
+/// H(ek) guardado igual al calculado. No detecta danos en `dk_pke` ni en `z`.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` si el tamano no coincide.
-pub fn validate_secret_key_size(sk: &[u8], level: SecurityLevel) -> Result<(), AegisQError> {
-    let expected = level.secret_key_size();
-    if sk.len() != expected {
+/// - `AegisQError::InvalidParameter` si alguna de las dos comprobaciones falla.
+pub fn validate_secret_key(sk: &[u8], level: SecurityLevel) -> Result<(), AegisQError> {
+    if sk.len() != level.secret_key_size() {
         return Err(AegisQError::InvalidParameter(
             "secret key size does not match the specified security level",
+        ));
+    }
+    // dk = dk_pke || ek || H(ek) || z, y dk_pke mide lo que ek sin su semilla.
+    let ek_size = level.public_key_size();
+    let (ek, rest) = sk[ek_size - 32..].split_at(ek_size);
+    if !bool::from(hash_h(ek).ct_eq(&rest[..32])) {
+        return Err(AegisQError::InvalidParameter(
+            "secret key is damaged: its public key does not match the stored hash",
         ));
     }
     Ok(())
@@ -375,8 +385,51 @@ pub fn public_key_fingerprint(public_key: &[u8]) -> alloc::string::String {
 mod validation_tests {
     use super::*;
 
+    /// Escribe `value` en el coeficiente de 12 bits `index` de t_hat.
+    fn set_coefficient(pk: &mut [u8], index: usize, value: u16) {
+        let [low, high] = value.to_le_bytes();
+        let b = &mut pk[index / 2 * 3..][..3];
+        if index.is_multiple_of(2) {
+            b[0] = low;
+            b[1] = b[1] & 0xf0 | high;
+        } else {
+            b[1] = b[1] & 0x0f | low << 4;
+            b[2] = low >> 4 | high << 4;
+        }
+    }
+
     #[test]
-    fn validate_public_key_size_accepts_correct_sizes() {
+    fn every_public_key_use_rejects_coefficients_from_q() {
+        for &level in SecurityLevel::all() {
+            let valid = generate_keypair(level).unwrap().public_key;
+            let last = (valid.len() - 32) / 3 * 2 - 1;
+            for index in [0, 1, last - 1, last] {
+                for (value, accepted) in [(3328, true), (3329, false), (4095, false)] {
+                    let mut pk = valid.clone();
+                    set_coefficient(&mut pk, index, value);
+                    let results = [
+                        validate_public_key(&pk, level),
+                        encapsulate(&pk, level).map(drop),
+                        encapsulate_deterministic(&pk, &[0; 32], level).map(drop),
+                        public_key_from_b64(&public_key_to_b64(&pk), level).map(drop),
+                        crate::hybrid::encrypt(&pk, b"x", level).map(drop),
+                        crate::stream::StreamEncryptor::for_recipient(&pk, level, 64).map(drop),
+                    ];
+                    for (use_case, result) in results.into_iter().enumerate() {
+                        let expected = match result {
+                            Ok(()) => accepted,
+                            Err(AegisQError::InvalidParameter(_)) => !accepted,
+                            Err(_) => false,
+                        };
+                        assert!(expected, "{level:?} {index} {value} use {use_case}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn validate_public_key_accepts_correct_sizes() {
         for level in [
             SecurityLevel::MlKem512,
             SecurityLevel::MlKem768,
@@ -384,50 +437,63 @@ mod validation_tests {
         ] {
             let pk = alloc::vec![0u8; level.public_key_size()];
             assert!(
-                validate_public_key_size(&pk, level).is_ok(),
+                validate_public_key(&pk, level).is_ok(),
                 "valid size for {level:?} must be accepted"
             );
         }
     }
 
     #[test]
-    fn validate_public_key_size_rejects_wrong_sizes() {
+    fn validate_public_key_rejects_wrong_sizes() {
         let pk = alloc::vec![0u8; 100];
         assert!(matches!(
-            validate_public_key_size(&pk, SecurityLevel::MlKem768),
+            validate_public_key(&pk, SecurityLevel::MlKem768),
             Err(AegisQError::InvalidParameter(_))
         ));
     }
 
     #[test]
-    fn validate_public_key_size_rejects_empty() {
+    fn validate_public_key_rejects_empty() {
         let pk: &[u8] = &[];
         assert!(matches!(
-            validate_public_key_size(pk, SecurityLevel::MlKem768),
+            validate_public_key(pk, SecurityLevel::MlKem768),
             Err(AegisQError::InvalidParameter(_))
         ));
     }
 
     #[test]
-    fn validate_secret_key_size_accepts_correct_sizes() {
-        for level in [
-            SecurityLevel::MlKem512,
-            SecurityLevel::MlKem768,
-            SecurityLevel::MlKem1024,
-        ] {
-            let sk = alloc::vec![0u8; level.secret_key_size()];
-            assert!(
-                validate_secret_key_size(&sk, level).is_ok(),
-                "valid size for {level:?} must be accepted"
-            );
+    fn secret_key_check_covers_public_key_and_hash_only() {
+        for &level in SecurityLevel::all() {
+            let valid = generate_keypair(level).unwrap().secret_key;
+            let ek_start = level.public_key_size() - 32;
+            let z_start = valid.len() - 32;
+            assert!(validate_secret_key(&valid, level).is_ok());
+            for at in [
+                0,
+                ek_start - 1,
+                ek_start,
+                z_start - 33,
+                z_start - 32,
+                z_start - 1,
+                z_start,
+            ] {
+                let mut sk = valid.clone();
+                sk[at] ^= 1;
+                let covered = (ek_start..z_start).contains(&at);
+                assert_eq!(
+                    validate_secret_key(&sk, level).is_err(),
+                    covered,
+                    "{level:?} {at}"
+                );
+            }
         }
     }
 
     #[test]
-    fn validate_secret_key_size_rejects_wrong_sizes() {
+    fn validate_secret_key_rejects_wrong_sizes() {
         let sk = alloc::vec![0u8; 100];
         assert!(matches!(
-            validate_secret_key_size(&sk, SecurityLevel::MlKem768),
+            validate_secret_key(&sk, SecurityLevel::MlKem768),
             Err(AegisQError::InvalidParameter(_))
         ));
     }

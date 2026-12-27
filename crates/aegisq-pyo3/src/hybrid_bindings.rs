@@ -21,7 +21,7 @@ use crate::types::SecurityLevel;
 ///     [ML-KEM Capsule | AES Nonce (12B) | Auth Tag (16B) | Ciphertext]
 ///
 /// Raises:
-///     InvalidParameterError: Si la clave publica tiene tamano incorrecto.
+///     InvalidParameterError: Si la clave publica no es valida para el nivel.
 ///     RngError: Si el CSPRNG del OS no esta disponible.
 #[pyfunction]
 #[pyo3(signature = (recipient_public_key, plaintext, level=SecurityLevel::MlKem768))]
@@ -31,10 +31,10 @@ pub fn encrypt_hybrid<'py>(
     plaintext: &[u8],
     level: SecurityLevel,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
 
     let result =
-        py.detach(|| aegisq_core::hybrid::encrypt(recipient_public_key, plaintext, core_level));
+        py.detach(|| aegisq::hazmat::hybrid::encrypt(recipient_public_key, plaintext, core_level));
 
     match result {
         Ok(package) => Ok(PyBytes::new(py, &package)),
@@ -63,10 +63,10 @@ pub fn decrypt_hybrid<'py>(
     secret_key: &[u8],
     level: SecurityLevel,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let core_level: aegisq_core::kem::SecurityLevel = level.into();
+    let core_level: aegisq::hazmat::kem::SecurityLevel = level.into();
 
     let result =
-        py.detach(|| aegisq_core::hybrid::decrypt(encrypted_package, secret_key, core_level));
+        py.detach(|| aegisq::hazmat::hybrid::decrypt(encrypted_package, secret_key, core_level));
 
     match result {
         Ok(plaintext) => Ok(PyBytes::new(py, &plaintext)),

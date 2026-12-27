@@ -1,10 +1,11 @@
-//! Tipos de error para aegisq-core.
+//! Tipos de error para el crate.
 //!
 //! Define la jerarquia de errores del motor criptografico.
 //! Estos errores se mapean a excepciones Python en la capa PyO3.
 
 /// Errores que pueden ocurrir en operaciones criptograficas de AegisQ.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AegisQError {
     /// Parametros invalidos (tamano de buffer incorrecto, nivel invalido).
     InvalidParameter(&'static str),
@@ -28,6 +29,8 @@ pub enum AegisQError {
     /// Error al parsear o serializar el formato de llave (PEM header, JSON, magic bytes).
     KeySerializationError(&'static str),
 }
+
+impl core::error::Error for AegisQError {}
 
 impl core::fmt::Display for AegisQError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

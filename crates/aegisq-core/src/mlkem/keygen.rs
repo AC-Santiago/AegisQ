@@ -10,10 +10,11 @@
 
 use crate::error::AegisQError;
 use crate::kem::SecurityLevel;
-use crate::mlkem::math::poly::{Poly, PolyVec};
+use crate::mlkem::math::poly::PolyVec;
 use crate::mlkem::params::{MlKemParams, params_for_level};
 use crate::mlkem::sampling::{hash_g, hash_h, sample_noise_poly, sample_ntt};
 use getrandom::fill;
+use zeroize::Zeroizing;
 
 /// Wrapper around getrandom to provide try_fill_bytes method.
 struct OsRng;
@@ -34,7 +35,7 @@ impl OsRng {
 /// - `dk_pke`: Decryption key = ByteEncode₁₂(ŝ)
 struct CpaKeyPair {
     ek_pke: alloc::vec::Vec<u8>,
-    dk_pke: alloc::vec::Vec<u8>,
+    dk_pke: Zeroizing<alloc::vec::Vec<u8>>,
 }
 
 /// K-PKE.KeyGen — FIPS 203 Algorithm 12.
@@ -56,20 +57,11 @@ fn k_pke_keygen(d: &[u8; 32], params: &MlKemParams) -> CpaKeyPair {
 
     // Step 1: (ρ, σ) = G(d || k)
     // FIPS 203: G takes (d || k) where k is the dimension as a single byte
-    let mut g_input = alloc::vec::Vec::with_capacity(33);
-    g_input.extend_from_slice(d);
-    g_input.push(k as u8);
-    let g_output = hash_g(&g_input);
-    let rho: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&g_output[0..32]);
-        buf
-    };
-    let sigma: [u8; 32] = {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(&g_output[32..64]);
-        buf
-    };
+    let mut g_input = Zeroizing::new([0u8; 33]);
+    g_input[..32].copy_from_slice(d);
+    g_input[32] = k as u8;
+    let g_output = hash_g(&*g_input);
+    let (rho, sigma) = g_output.split_at(32);
 
     // Step 2: Generate matrix Â in NTT domain from ρ
     // Â is a k×k matrix of polynomials. Â[i][j] = SampleNTT(ρ, i, j)
@@ -77,20 +69,20 @@ fn k_pke_keygen(d: &[u8; 32], params: &MlKemParams) -> CpaKeyPair {
     let mut a_hat = alloc::vec::Vec::with_capacity(k * k);
     for i in 0..k {
         for j in 0..k {
-            a_hat.push(sample_ntt(&rho, i as u8, j as u8));
+            a_hat.push(sample_ntt(rho, i as u8, j as u8));
         }
     }
 
     // Step 3: Generate secret vector s with CBD(η₁), nonces 0..k-1
     let mut s = PolyVec::zero(k);
     for i in 0..k {
-        *s.poly_mut(i) = sample_noise_poly(&sigma, i as u8, eta1);
+        *s.poly_mut(i) = sample_noise_poly(sigma, i as u8, eta1);
     }
 
     // Step 4: Generate error vector e with CBD(η₁), nonces k..2k-1
     let mut e = PolyVec::zero(k);
     for i in 0..k {
-        *e.poly_mut(i) = sample_noise_poly(&sigma, (k + i) as u8, eta1);
+        *e.poly_mut(i) = sample_noise_poly(sigma, (k + i) as u8, eta1);
     }
 
     // Step 5: ŝ = NTT(s), ê = NTT(e)
@@ -101,23 +93,22 @@ fn k_pke_keygen(d: &[u8; 32], params: &MlKemParams) -> CpaKeyPair {
     // t̂[i] = sum_j(Â[i,j] ◦ ŝ[j]) + ê[i]
     let mut t_hat = PolyVec::zero(k);
     for i in 0..k {
-        let mut t_i = Poly::zero();
+        let t_i = t_hat.poly_mut(i);
         for j in 0..k {
             let product = a_hat[i * k + j].ntt_multiply(s.poly(j));
             t_i.add_assign(&product);
         }
         t_i.add_assign(e.poly(i));
-        *t_hat.poly_mut(i) = t_i;
     }
 
     // Step 7: ek_pke = ByteEncode₁₂(t̂) || ρ
     let t_hat_bytes = t_hat.to_bytes(); // k * 384 bytes
     let mut ek_pke = alloc::vec::Vec::with_capacity(t_hat_bytes.len() + 32);
     ek_pke.extend_from_slice(&t_hat_bytes);
-    ek_pke.extend_from_slice(&rho);
+    ek_pke.extend_from_slice(rho);
 
     // Step 8: dk_pke = ByteEncode₁₂(ŝ)
-    let dk_pke = s.to_bytes(); // k * 384 bytes
+    let dk_pke = Zeroizing::new(s.to_bytes()); // k * 384 bytes
 
     CpaKeyPair { ek_pke, dk_pke }
 }
@@ -142,41 +133,19 @@ fn k_pke_keygen(d: &[u8; 32], params: &MlKemParams) -> CpaKeyPair {
 /// Returns `AegisQError::RngError` if the OS CSPRNG is unavailable.
 pub fn ml_kem_keygen(
     level: SecurityLevel,
-) -> Result<(alloc::vec::Vec<u8>, alloc::vec::Vec<u8>), AegisQError> {
-    let params = params_for_level(level);
-
+) -> Result<(alloc::vec::Vec<u8>, Zeroizing<alloc::vec::Vec<u8>>), AegisQError> {
     // Step 1: Generate random seeds d and z (32 bytes each)
-    let mut d = [0u8; 32];
-    let mut z = [0u8; 32];
+    let mut d = Zeroizing::new([0u8; 32]);
+    let mut z = Zeroizing::new([0u8; 32]);
     OsRng
-        .try_fill_bytes(&mut d)
+        .try_fill_bytes(&mut *d)
         .map_err(|_| AegisQError::RngError)?;
     OsRng
-        .try_fill_bytes(&mut z)
+        .try_fill_bytes(&mut *z)
         .map_err(|_| AegisQError::RngError)?;
 
-    // Step 2: K-PKE.KeyGen(d) → (ek_pke, dk_pke)
-    let cpa_keys = k_pke_keygen(&d, &params);
-
-    // Step 3: ek = ek_pke
-    let ek = cpa_keys.ek_pke;
-
-    // Step 4: dk = dk_pke || ek || H(ek) || z
-    let h_ek = hash_h(&ek);
-    let dk_len = cpa_keys.dk_pke.len() + ek.len() + 32 + 32;
-    let mut dk = alloc::vec::Vec::with_capacity(dk_len);
-    dk.extend_from_slice(&cpa_keys.dk_pke);
-    dk.extend_from_slice(&ek);
-    dk.extend_from_slice(&h_ek);
-    dk.extend_from_slice(&z);
-
-    // Zeroize sensitive intermediate values
-    // d and z are on the stack and will be dropped, but let's be explicit
-    use zeroize::Zeroize;
-    d.zeroize();
-    z.zeroize();
-
-    Ok((ek, dk))
+    // Steps 2-4
+    Ok(ml_kem_keygen_deterministic(&d, &z, level))
 }
 
 /// Deterministic variant of K-PKE.KeyGen for testing purposes.
@@ -189,22 +158,20 @@ fn k_pke_keygen_deterministic(d: &[u8; 32], level: SecurityLevel) -> CpaKeyPair 
     k_pke_keygen(d, &params)
 }
 
-/// Deterministic variant of ML-KEM.KeyGen for testing purposes.
-///
-/// Takes explicit `d` and `z` seeds instead of generating from OsRng.
-/// This is NOT for production use — only for KAT vector validation.
+/// ML-KEM.KeyGen from explicit seeds: the shared part of [`ml_kem_keygen`], and the
+/// entry point for KAT vectors. Outside this module, never use it in production.
 pub(crate) fn ml_kem_keygen_deterministic(
     d: &[u8; 32],
     z: &[u8; 32],
     level: SecurityLevel,
-) -> (alloc::vec::Vec<u8>, alloc::vec::Vec<u8>) {
+) -> (alloc::vec::Vec<u8>, Zeroizing<alloc::vec::Vec<u8>>) {
     let params = params_for_level(level);
     let cpa_keys = k_pke_keygen(d, &params);
 
     let ek = cpa_keys.ek_pke;
     let h_ek = hash_h(&ek);
     let dk_len = cpa_keys.dk_pke.len() + ek.len() + 32 + 32;
-    let mut dk = alloc::vec::Vec::with_capacity(dk_len);
+    let mut dk = Zeroizing::new(alloc::vec::Vec::with_capacity(dk_len));
     dk.extend_from_slice(&cpa_keys.dk_pke);
     dk.extend_from_slice(&ek);
     dk.extend_from_slice(&h_ek);

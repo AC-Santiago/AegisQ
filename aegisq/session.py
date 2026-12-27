@@ -96,7 +96,8 @@ class EphemeralSession:
 
         Raises:
             SessionExpiredError: Si la sesion ya fue cerrada.
-            InvalidParameterError: Si la clave publica tiene tamano incorrecto.
+            InvalidParameterError: Si la clave publica tiene tamano incorrecto
+                o un coeficiente fuera de rango.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         self._check_closed()
@@ -129,8 +130,9 @@ class EphemeralSession:
 
         Este metodo es seguro llamarlo multiples veces.
 
-        Nota: no garantiza el borrado de la clave secreta en memoria. Ni el
-        par de claves nativo ni las copias en ``bytes`` se zeroizan.
+        Nota: no garantiza el borrado de la clave secreta en memoria. El par de
+        claves nativo se limpia cuando Python lo destruye, pero las copias en
+        ``bytes`` no se pueden limpiar.
         """
         if self._closed:
             return

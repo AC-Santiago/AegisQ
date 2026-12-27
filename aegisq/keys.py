@@ -112,7 +112,8 @@ def load_public_key(
         ValueError: Si el formato del archivo no es reconocible o si
                     ``level`` no se proporciono para un PEM.
         KeySerializationError: Si el PEM/JSON esta malformado.
-        InvalidParameterError: Si el tamano no coincide con el nivel.
+        InvalidParameterError: Si el tamano no coincide con el nivel o hay un
+            coeficiente fuera de rango.
         OSError: Si no se puede leer el archivo.
     """
     text = Path(path).read_text(encoding="utf-8")
@@ -178,6 +179,8 @@ def load_secret_key(
     Raises:
         DecryptionError: Si la contrasena es incorrecta o el archivo esta corrupto.
         KeySerializationError: Si el PEM/Base64/magic son invalidos.
+        InvalidParameterError: Si la llave ya estaba danada al guardarla. Solo se
+            detectan danos en su parte publica o en el hash de esta.
         OSError: Si no se puede leer el archivo.
     """
     text = Path(path).read_text(encoding="utf-8")
