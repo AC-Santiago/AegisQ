@@ -30,7 +30,7 @@ Opciones comunes: `-o`, `--force`, `--json` y `--password-file`. `inspect` no pi
 | Ubicación | `crates/aegisq-cli` en este repo, con su propio `[workspace]` y `Cargo.lock` | Miembro del workspace, u otro repo | CI, auditoría y Dependabot tienen que cubrir un segundo lockfile |
 | Nombre | Crate `aegisq-cli`, libre el 27 dic 2026. El comando es `aegisq` | Un binario dentro del crate `aegisq`. Añadiría sus dependencias al SDK | Otro nombre definitivo en crates.io |
 | Versión | Propia, desde 0.1.0 | La de Python y el SDK. Cambiar una opción exigiría una 2.0 para todos | Hay que indicar qué SDK usa cada versión |
-| Distribución | Solo `cargo install aegisq-cli` | Binarios en GitHub Releases | Quien la instale necesita Rust |
+| Distribución | `cargo install aegisq-cli` y, desde 0.2, descargas en GitHub Releases | Solo crates.io, como en 0.1. Obliga a tener Rust | macOS y Windows pueden mostrar un aviso |
 
 **Por qué no como miembro del workspace.** Se probó con una copia del repo. El `Cargo.lock` que va en el paquete fuente de PyPI pasa a llevar las dependencias de la CLI, y ese paquete deja de compilar con `--locked`. Además, `--workspace` compila la CLI con `hazmat`. Con un lockfile propio no ocurre nada de eso, y un cambio en la CLI no obliga a repetir la candidata de PyPI.
 
@@ -57,7 +57,7 @@ Los archivos `.pub`, `.key` y los streams son los mismos en los dos sentidos. Qu
 - **Nuevas y directas:** `lexopt` (argumentos), `rpassword` (contraseña sin eco) y `tempfile` (temporal y cambio de nombre sin sobrescribir). `getrandom` ya la usa el SDK. En Linux suman 9 paquetes. Pasan `cargo audit`, `cargo deny` y Rust 1.87. El SDK, el core y el paquete de Python no cambian de dependencias.
 - **Privilegios:** ninguno especial. No usa red ni configuración.
 - **Publicar en crates.io** requiere otro permiso y otro token, limitado a `aegisq-cli`.
-- **Binarios:** exigirían compilar y verificar en cinco plataformas. Para que macOS y Windows no muestren avisos hay que firmarlos, y eso es de pago.
+- **Descargas:** `cli-release.yml` las compila y prueba en cinco plataformas, y GitHub atestigua de qué commit salen. No llevan firma de Apple ni de Microsoft, que es de pago: el sistema puede mostrar un aviso.
 
 ## Lo que le falta al SDK
 

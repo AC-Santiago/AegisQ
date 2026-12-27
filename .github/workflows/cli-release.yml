@@ -1,0 +1,139 @@
+name: CLI downloads
+
+# A `cli-vX.Y.Z` tag at the tip of main publishes them. Pull requests only rehearse.
+on:
+  push:
+    tags:
+      - 'cli-v*'
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - .github/workflows/cli-release.yml
+      - crates/aegisq-cli/package.py
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      rust: ${{ steps.check.outputs.rust }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: check
+        run: |
+          rust=$(sed -n "s/^  RUST_VERSION: '\(.*\)'$/\1/p" .github/workflows/release.yml)
+          test -n "$rust"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/aegisq-cli/Cargo.toml)
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ "$GITHUB_REF_NAME" != "cli-v$version" ]; then
+              echo "::error::$GITHUB_REF_NAME does not match version $version of aegisq-cli."
+              exit 1
+            fi
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse refs/remotes/origin/main)" ]; then
+              echo "::error::$GITHUB_REF_NAME is not the tip of main."
+              exit 1
+            fi
+          fi
+
+  build:
+    name: Build • ${{ matrix.target }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # musl: one file for any Linux distribution.
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          # Static runtime: Windows does not always include the Visual C++ one.
+          - { target: x86_64-pc-windows-msvc, os: windows-2025, flags: -C target-feature=+crt-static }
+    env:
+      RUSTFLAGS: ${{ matrix.flags }}
+      RUSTUP_TOOLCHAIN: ${{ needs.check.outputs.rust }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target ${{ matrix.target }} --no-self-update
+
+      - name: Test
+        working-directory: crates/aegisq-cli
+        run: cargo test --release --locked --target ${{ matrix.target }}
+
+      - name: Build
+        working-directory: crates/aegisq-cli
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Package and try it
+        run: python crates/aegisq-cli/package.py ${{ matrix.target }} dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish downloads
+    if: startsWith(github.ref, 'refs/tags/cli-v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sign the attestation
+      attestations: write  # store it
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          test "$(ls | wc -l)" = 5
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
+        with:
+          name: aegisq-cli ${{ github.ref_name }}
+          body: |
+            The `aegisq` command, without installing Rust. [Guide](https://docs.aegisq.dev/getting-started/command-line/) · [Guía](https://docs.aegisq.dev/es/getting-started/command-line/)
+
+            Check where a download comes from: `gh attestation verify FILE -R ${{ github.repository }}`
+
+            The files are not signed with an Apple or Microsoft certificate: macOS and Windows can show a warning.
+          make_latest: false   # "latest" is the Python package
+          files: dist/*
+          fail_on_unmatched_files: true
