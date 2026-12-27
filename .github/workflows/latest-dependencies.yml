@@ -30,10 +30,10 @@ jobs:
           rm Cargo.lock
           cargo generate-lockfile
           git diff --stat -- Cargo.lock
-          cargo tree -p aegisq-core -e normal
+          cargo tree -p aegisq -e normal
 
       - name: Test the public API
-        run: cargo test -p aegisq-core --locked
+        run: cargo test -p aegisq --locked
 
       - name: Test with hazmat
-        run: cargo test -p aegisq-core --features hazmat --locked
+        run: cargo test -p aegisq --features hazmat --locked

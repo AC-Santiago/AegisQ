@@ -12,8 +12,8 @@ use pyo3::types::PyBytes;
 
 use crate::error::core_error_to_pyerr;
 use crate::types::SecurityLevel;
-use aegisq_core::hazmat::kem::{self, SecurityLevel as CoreSecurityLevel};
-use aegisq_core::hazmat::{key_wrap, pem as core_pem};
+use aegisq::hazmat::kem::{self, SecurityLevel as CoreSecurityLevel};
+use aegisq::hazmat::{key_wrap, pem as core_pem};
 
 // ── Funciones de carga de llave PUBLICA ──────────────────────────────────
 
@@ -72,9 +72,7 @@ pub fn load_public_key_json<'py>(
 
     if algorithm != "ML-KEM" {
         return Err(core_error_to_pyerr(
-            aegisq_core::AegisQError::KeySerializationError(
-                "unsupported algorithm (expected 'ML-KEM')",
-            ),
+            aegisq::AegisQError::KeySerializationError("unsupported algorithm (expected 'ML-KEM')"),
         ));
     }
 
@@ -84,7 +82,7 @@ pub fn load_public_key_json<'py>(
         "ML_KEM_1024" => CoreSecurityLevel::MlKem1024,
         _ => {
             return Err(core_error_to_pyerr(
-                aegisq_core::AegisQError::KeySerializationError(
+                aegisq::AegisQError::KeySerializationError(
                     "unsupported level in JSON (expected ML_KEM_512/768/1024)",
                 ),
             ));
@@ -103,11 +101,11 @@ pub fn load_public_key_json<'py>(
 fn extract_json_string(
     json: &str,
     key: &str,
-) -> Result<alloc::string::String, aegisq_core::AegisQError> {
+) -> Result<alloc::string::String, aegisq::AegisQError> {
     let needle = alloc::format!("\"{}\":", key);
     let key_pos = json
         .find(&needle)
-        .ok_or(aegisq_core::AegisQError::KeySerializationError(
+        .ok_or(aegisq::AegisQError::KeySerializationError(
             "missing JSON field",
         ))?;
     let after_key = key_pos + needle.len();
@@ -117,12 +115,12 @@ fn extract_json_string(
     // Esperamos string que empieza con "
     let rest = rest
         .strip_prefix('"')
-        .ok_or(aegisq_core::AegisQError::KeySerializationError(
+        .ok_or(aegisq::AegisQError::KeySerializationError(
             "JSON field value is not a string",
         ))?;
     let end = rest
         .find('"')
-        .ok_or(aegisq_core::AegisQError::KeySerializationError(
+        .ok_or(aegisq::AegisQError::KeySerializationError(
             "unterminated JSON string value",
         ))?;
     Ok(alloc::string::String::from(&rest[..end]))

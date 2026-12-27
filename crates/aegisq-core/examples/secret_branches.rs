@@ -4,8 +4,8 @@
 
 use std::hint::black_box;
 
-use aegisq_core::SecurityLevel;
-use aegisq_core::hazmat::{hybrid, kem, key_wrap};
+use aegisq::SecurityLevel;
+use aegisq::hazmat::{hybrid, kem, key_wrap};
 
 const MAKE_UNDEFINED: usize = 0x4d43_0001;
 const MAKE_DEFINED: usize = 0x4d43_0002;

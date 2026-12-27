@@ -164,11 +164,11 @@ aegisq/
 
 | If you see… | In layer… | It's a bug |
 |-------------|-----------|------------|
-| `use pyo3` | `aegisq-core` | ❌ Core must not know about Python |
+| `use pyo3` | `aegisq` | ❌ Core must not know about Python |
 | Lattice arithmetic | `aegisq-pyo3` | ❌ FFI must not implement crypto |
 | `import _aegisq_core` | end-user code | ❌ Users must use the public `aegisq` API |
-| `use aegisq_core::hazmat::mlkem` | `aegisq-pyo3` | � Internal math types must stay internal |
-| `println!` / `eprintln!` | `aegisq-core` | ❌ `no_std` + potential side-channel leakage |
+| `use aegisq::hazmat::mlkem` | `aegisq-pyo3` | � Internal math types must stay internal |
+| `println!` / `eprintln!` | `aegisq` | ❌ `no_std` + potential side-channel leakage |
 
 ## Why Three Layers?
 

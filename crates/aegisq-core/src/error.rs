@@ -1,4 +1,4 @@
-//! Tipos de error para aegisq-core.
+//! Tipos de error para el crate.
 //!
 //! Define la jerarquia de errores del motor criptografico.
 //! Estos errores se mapean a excepciones Python en la capa PyO3.

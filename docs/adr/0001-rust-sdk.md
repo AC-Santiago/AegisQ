@@ -26,15 +26,15 @@ StreamDecryptor new(&SecretKey) · update · finalize
 AegisQError     non_exhaustive, implementa core::error::Error
 ```
 
-La clave lleva su nivel. Nonces, sales y secretos compartidos no salen del crate. `SecretKey` se borra al soltarla, no tiene `Clone` y su `Debug` omite la clave. Los streams admiten trozos de cualquier tamaño, también vacíos. `finalize` detecta el truncamiento, y los datos tras el final son un error. No cambian los formatos ni los parámetros.
+La clave lleva su nivel. Quien usa la API no elige ni maneja nonces ni sales: el crate los genera y los guarda junto a los datos cifrados. Los secretos compartidos no salen del crate. `SecretKey` se borra al soltarla, no tiene `Clone` y su `Debug` omite la clave. Los streams admiten trozos de cualquier tamaño, también vacíos. `finalize` detecta el truncamiento, y los datos tras el final son un error. No cambian los formatos ni los parámetros.
 
 ## Decisiones
 
 | Tema | Recomendación | Alternativa | Coste de la recomendación |
 |---|---|---|---|
-| Estructura | Un solo crate, con la API en la raíz de `aegisq-core` | Crate `aegisq` que envuelva al core. Obliga a publicar los dos y el core seguiría expuesto | La API pública y el código interno comparten crate |
+| Estructura | Un solo crate, con la API en la raíz. La carpeta sigue siendo `crates/aegisq-core` | Crate `aegisq` que envuelva al core. Obliga a publicar los dos y el core seguiría expuesto | La API pública y el código interno comparten crate |
 | Internos | Dejan de ser públicos `kem`, `hybrid`, `stream`, `key_wrap`, `mlkem` y `error`. Los usan el bridge, los vectores y los benches con la feature `hazmat`, sin promesa de compatibilidad | `#[doc(hidden)]`. Siguen siendo accesibles sin pedirlo | Hay que probar con y sin la feature. El prototipo de navegador debe activarla |
-| Nombre | `aegisq`, libre en crates.io el 27 dic 2026. Se renombra el paquete al publicar | `aegisq-core` o `aegisq-pqc`, igual que en PyPI | Tocar bridge, benches y documentación una vez |
+| Nombre | `aegisq`, libre en crates.io el 27 dic 2026. El paquete y la biblioteca se llaman así desde 1.7 | `aegisq-core` o `aegisq-pqc`, igual que en PyPI | Tocar bridge, benches y documentación una vez |
 | Versión | Compartida con Python, como fija D-CORE-006. Primero una `-rc` | Versión propia desde 0.1. Permite romper la API, pero exige una tabla de equivalencias | Nace en 1.x: una ruptura en Rust exige MAJOR para todos |
 | Features | `default` vacía y `hazmat` | Feature `std` con funciones sobre `Read` y `Write` | El usuario escribe el bucle de lectura |
 | `no_std` | `no_std` con `alloc` | Exigir `std` | Sin sistema operativo hay que aportar un backend de `getrandom` |
@@ -58,4 +58,4 @@ Encapsulado KEM directo, exportar la clave secreta sin cifrar, JSON, tamaño de 
 
 ## Antes de publicar
 
-Renombrar, incluir README y licencia en el crate, quitar `publish = false` y obtener una revisión R3/R4 independiente.
+El crate está preparado: nombre, README, licencia y metadatos. La revisión independiente de 1.7 no encontró fallos de seguridad que corregir. Falta el permiso de Santiago para publicar en crates.io, y después se sigue el [runbook](../publicar-crate-rust.md).

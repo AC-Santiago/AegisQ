@@ -155,7 +155,7 @@ ruff check aegisq/
 ruff format --check aegisq/
 cargo audit
 cargo deny check bans licenses sources
-cargo tree -p aegisq-core
+cargo tree -p aegisq
 ```
 
 Tras generar Rust, ejecutar siempre Clippy y corregir advertencias antes de

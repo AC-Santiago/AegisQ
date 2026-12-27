@@ -52,7 +52,7 @@ jobs:
         run: cargo test --workspace
 
       - name: Test the public Rust API without hazmat
-        run: cargo test -p aegisq-core --locked
+        run: cargo test -p aegisq --locked
 
       - name: Install cargo-audit
         run: cargo install --locked cargo-audit
@@ -81,10 +81,10 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
 
       - name: Test the public Rust API
-        run: rustc --version && cargo test -p aegisq-core --locked
+        run: rustc --version && cargo test -p aegisq --locked
 
       - name: Test with hazmat
-        run: cargo test -p aegisq-core --features hazmat --locked
+        run: cargo test -p aegisq --features hazmat --locked
 
   # ── Job 2: Python — build, test, lint ──────────────────────────────
   test-python:

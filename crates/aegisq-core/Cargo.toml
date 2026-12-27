@@ -1,12 +1,16 @@
 [package]
-name    = "aegisq-core"
+name    = "aegisq"
 version = "1.7.0-rc1"
 edition = "2024"
 rust-version = "1.87"
 description = "Post-quantum hybrid encryption: ML-KEM (FIPS 203) + AES-256-GCM"
-repository = "https://github.com/AC-Santiago/AegisQ"
 license = "MIT"
-publish = false
+readme = "README.md"
+repository = "https://github.com/AC-Santiago/AegisQ"
+homepage = "https://aegisq.dev"
+documentation = "https://docs.rs/aegisq"
+keywords = ["post-quantum", "ml-kem", "aes-gcm", "encryption", "hybrid"]
+categories = ["cryptography", "no-std"]
 
 [features]
 # Piezas internas para el bridge, los vectores y los benches. Sin promesa de compatibilidad.

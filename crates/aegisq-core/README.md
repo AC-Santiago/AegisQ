@@ -1,0 +1,129 @@
+# aegisq
+
+Post-quantum hybrid encryption for Rust. It encrypts data for the owner of a public
+key: ML-KEM (FIPS 203) establishes a fresh key and AES-256-GCM encrypts with it.
+
+Keys carry their security level, and you never choose or handle nonces or salts: the
+crate generates them and stores them with the encrypted data. Shared secrets never leave
+the crate.
+
+> **Beta.** Without an independent security audit and without FIPS or CMVP
+> certification. Read the [limits](#limits) before you use it.
+
+## Install
+
+```toml
+[dependencies]
+aegisq = "1.7"
+```
+
+Cargo only picks a release candidate if you give its full version, `-rc` suffix included.
+
+## Encrypt and decrypt
+
+```rust
+use aegisq::{AegisQError, PublicKey, SecretKey, SecurityLevel};
+
+fn main() -> Result<(), AegisQError> {
+    // The recipient generates a key, and saves it encrypted with a long random password.
+    let secret_key = SecretKey::generate(SecurityLevel::default())?; // ML-KEM-768
+    let public_pem = secret_key.public_key().to_pem();
+    let secret_pem = secret_key.to_encrypted_pem(b"a long random password")?;
+
+    // The sender only needs the public key.
+    let package = PublicKey::from_pem(&public_pem)?.encrypt(b"hello")?;
+
+    // The recipient loads the key and decrypts.
+    let secret_key = SecretKey::from_encrypted_pem(&secret_pem, b"a long random password")?;
+    assert_eq!(secret_key.decrypt(&package)?, b"hello");
+    Ok(())
+}
+```
+
+## Files and streams
+
+`StreamEncryptor` and `StreamDecryptor` take pieces of any size, so the data does not
+have to fit in memory.
+
+```rust
+use aegisq::{PublicKey, SecretKey, SecurityLevel, StreamDecryptor, StreamEncryptor};
+use std::error::Error;
+use std::io::{Read, Write};
+
+fn encrypt(mut from: impl Read, mut to: impl Write, key: &PublicKey) -> Result<(), Box<dyn Error>> {
+    let mut stream = StreamEncryptor::new(key)?;
+    let mut buffer = [0; 8192];
+    loop {
+        let read = from.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        to.write_all(&stream.update(&buffer[..read])?)?;
+    }
+    to.write_all(&stream.finalize()?)?;
+    Ok(())
+}
+
+/// Discard what was written to `to` if this returns an error: only `finalize` proves
+/// that the stream is complete.
+fn decrypt(mut from: impl Read, mut to: impl Write, key: &SecretKey) -> Result<(), Box<dyn Error>> {
+    let mut stream = StreamDecryptor::new(key);
+    let mut buffer = [0; 8192];
+    loop {
+        let read = from.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        to.write_all(&stream.update(&buffer[..read])?)?;
+    }
+    stream.finalize()?;
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let key = SecretKey::generate(SecurityLevel::default())?;
+    let data = vec![7; 100_000];
+    let (mut encrypted, mut decrypted) = (Vec::new(), Vec::new());
+
+    encrypt(&data[..], &mut encrypted, &key.public_key())?;
+    decrypt(&encrypted[..], &mut decrypted, &key)?;
+    assert_eq!(decrypted, data);
+
+    // A stream that was cut short is an error.
+    assert!(decrypt(&encrypted[..90_000], Vec::new(), &key).is_err());
+    Ok(())
+}
+```
+
+## Compatibility
+
+- **Python:** encrypted data, streams and PEM keys are the ones that
+  [`aegisq-pqc`](https://pypi.org/project/aegisq-pqc/) reads and writes. Tested in both
+  directions with version 1.6.0.
+- **`no_std`:** the crate needs `alloc`, not `std`. Randomness comes from `getrandom`. A
+  target without an operating system must provide a
+  [custom backend](https://docs.rs/getrandom/0.4/getrandom/#custom-backend).
+- **Rust:** 1.87 or later. Raising it is a minor release.
+- **SemVer:** covers the items at the root of the crate, but not the text of the errors
+  or the `hazmat` feature.
+
+## Limits
+
+- **The sender is not authenticated.** Anyone with the public key can produce valid
+  encrypted data. Sign it, or use an authenticated channel, if you need to know who
+  sent it. Replays are not detected either.
+- **Passwords.** Saved keys are protected with HKDF, which does not slow down guessing.
+  Use a long random password, not one a person would remember.
+- **Side channels.** We found no branches or addresses that depend on secrets in the
+  x86-64 code we checked. That does not prove constant time. **On WebAssembly, the
+  compiled code still selects values according to secret data**, and we have not checked
+  what each engine does with it. Do not use it there with real keys.
+- **Memory.** Secrets are cleared when released, but this is not complete erasure:
+  copies can remain on the stack, and decrypted data is not cleared.
+
+Report vulnerabilities privately, as described in the
+[security policy](https://github.com/AC-Santiago/AegisQ/blob/main/SECURITY.md).
+
+## License
+
+MIT

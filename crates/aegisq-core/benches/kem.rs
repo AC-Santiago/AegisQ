@@ -11,7 +11,7 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 
-use aegisq_core::hazmat::kem::{SecurityLevel, decapsulate, encapsulate, generate_keypair};
+use aegisq::hazmat::kem::{SecurityLevel, decapsulate, encapsulate, generate_keypair};
 
 const ALL_LEVELS: [SecurityLevel; 3] = [
     SecurityLevel::MlKem512,

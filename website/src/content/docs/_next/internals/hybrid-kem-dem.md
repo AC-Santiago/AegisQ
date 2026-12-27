@@ -31,7 +31,7 @@ For `n` independent random nonces **under one key**, the birthday approximation 
 
 ## Transit Package Assembly
 
-The `hybrid.rs` module in `aegisq-core` is responsible for assembling and parsing the transit package.
+The `hybrid.rs` module in `aegisq` is responsible for assembling and parsing the transit package.
 
 ### Transit Package Structure
 
@@ -78,10 +78,10 @@ Unlike ML-KEM's silent rejection, a failed AES-GCM auth tag **always** raises `D
 
 ## Rust Internal API
 
-Internal API, available only with the `hazmat` feature of `aegisq-core`. It has no compatibility promise.
+Internal API, available only with the `hazmat` feature of `aegisq`. It has no compatibility promise.
 
 ```rust
-use aegisq_core::{SecurityLevel, hazmat::hybrid};
+use aegisq::{SecurityLevel, hazmat::hybrid};
 
 // Hybrid encrypt: ML-KEM encaps + AES-256-GCM
 let encrypted_package: Vec<u8> = hybrid::encrypt(

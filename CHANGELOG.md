@@ -10,9 +10,11 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [Unreleased]
 
 ### Added
-- **SDK de Rust, sin publicar** — `aegisq-core` ofrece `PublicKey`, `SecretKey`,
-  `StreamEncryptor` y `StreamDecryptor`. Lee y escribe los mismos paquetes,
-  streams y archivos de claves que Python. Diseño en `docs/adr/0001-rust-sdk.md`.
+- **Crate de Rust `aegisq`, sin publicar todavía** — Ofrece `PublicKey`,
+  `SecretKey`, `StreamEncryptor` y `StreamDecryptor`. Lee y escribe los mismos
+  paquetes, streams y archivos de claves que Python. El paquete se llamaba
+  `aegisq-core` y nunca se publicó con ese nombre. Tiene su propio README. Diseño en
+  `docs/adr/0001-rust-sdk.md`.
 
 ### Changed
 - **Módulos internos de Rust** — `kem`, `hybrid`, `stream`, `key_wrap` y `mlkem`

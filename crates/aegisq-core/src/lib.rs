@@ -1,33 +1,10 @@
-//! Post-quantum hybrid encryption: ML-KEM (FIPS 203) + AES-256-GCM.
+#![doc = include_str!("../README.md")]
 //!
-//! ```
-//! use aegisq_core::{SecretKey, SecurityLevel};
+//! ## The `hazmat` feature
 //!
-//! # fn main() -> Result<(), aegisq_core::AegisQError> {
-//! let secret_key = SecretKey::generate(SecurityLevel::default())?;
-//! let package = secret_key.public_key().encrypt(b"hello")?;
-//! assert_eq!(secret_key.decrypt(&package)?, b"hello");
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! Keys carry their [`SecurityLevel`], and nonces, salts and shared secrets never
-//! leave the crate. Use [`StreamEncryptor`] and [`StreamDecryptor`] for data that
-//! does not fit in memory. Packages and key files are the ones the Python package
-//! `aegisq-pqc` reads and writes.
-//!
-//! Encryption does not authenticate the sender: anyone with the public key can
-//! produce a valid package. Beta software, without an independent audit.
-//!
-//! # `no_std`
-//!
-//! The crate is `no_std` and needs `alloc`. Randomness comes from `getrandom`; a
-//! target without an operating system must provide its own `getrandom` backend.
-//!
-//! # `hazmat` feature
-//!
-//! Off by default. Exposes the building blocks used by the Python bridge, the
-//! test vectors and the benchmarks. It is outside the compatibility promise.
+//! Off by default, and not for applications. It exposes the building blocks used by
+//! the Python bridge, the test vectors and the benchmarks, which are easy to misuse.
+//! It is outside the compatibility promise.
 
 #![no_std]
 #![warn(missing_docs)]

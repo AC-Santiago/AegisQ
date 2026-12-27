@@ -7,8 +7,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use aegisq_core::SecurityLevel;
-use aegisq_core::hazmat::{hybrid, kem, key_wrap, mlkem::math::poly::Poly};
+use aegisq::SecurityLevel;
+use aegisq::hazmat::{hybrid, kem, key_wrap, mlkem::math::poly::Poly};
 use sha3::{Digest, Sha3_256, Sha3_512};
 use shake::Shake256;
 use shake::digest::{ExtendableOutput, Update, XofReader};
