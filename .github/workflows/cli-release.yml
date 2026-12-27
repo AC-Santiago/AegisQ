@@ -9,7 +9,10 @@ on:
     branches: [main, develop]
     paths:
       - .github/workflows/cli-release.yml
+      - .github/workflows/release.yml   # RUST_VERSION
       - crates/aegisq-cli/package.py
+      - crates/aegisq-cli/Cargo.toml
+      - crates/aegisq-cli/Cargo.lock
 
 permissions:
   contents: read
@@ -46,6 +49,12 @@ jobs:
               echo "::error::$GITHUB_REF_NAME is not the tip of main."
               exit 1
             fi
+            # The core is built from this commit: it must be the one already released.
+            core=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/aegisq-core/Cargo.toml)
+            if ! git diff --quiet "v$core" HEAD -- crates/aegisq-core/src; then
+              echo "::error::The core is not the released v$core. Release the SDK first."
+              exit 1
+            fi
           fi
 
   build:
@@ -65,6 +74,7 @@ jobs:
           # Static runtime: Windows does not always include the Visual C++ one.
           - { target: x86_64-pc-windows-msvc, os: windows-2025, flags: -C target-feature=+crt-static }
     env:
+      # Even empty, it replaces .cargo/config.toml: its x86-64-v3 does not run on older CPUs.
       RUSTFLAGS: ${{ matrix.flags }}
       RUSTUP_TOOLCHAIN: ${{ needs.check.outputs.rust }}
     steps:
@@ -108,6 +118,18 @@ jobs:
       id-token: write      # sign the attestation
       attestations: write  # store it
     steps:
+      # Another run builds different files, and people may have kept the first checksums.
+      - name: Never replace a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME")
+          if [ "$status" != 404 ]; then
+            echo "::error::$GITHUB_REF_NAME is already published, or GitHub did not answer (HTTP $status)."
+            exit 1
+          fi
+
       - uses: actions/download-artifact@v8
         with:
           pattern: cli-*
