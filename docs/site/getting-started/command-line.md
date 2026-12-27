@@ -13,14 +13,34 @@ It has not had an independent security audit and has no FIPS certification. Read
 
 ## Install
 
-You need Rust 1.87 or later. If you do not have it, install it from [rustup.rs](https://rustup.rs/). Then:
+You do not need Python, or Rust if you download it.
+
+### Download It
+
+Get the file for your system from the [releases on GitHub](https://github.com/AC-Santiago/AegisQ/releases?q=aegisq-cli), unpack it, and put `aegisq` in a folder of your `PATH`:
+
+| System | The name ends in |
+|---|---|
+| Linux | `x86_64-unknown-linux-musl.tar.gz`, or `aarch64-…` for ARM |
+| macOS | `aarch64-apple-darwin.tar.gz`, or `x86_64-…` for Intel |
+| Windows | `x86_64-pc-windows-msvc.zip` |
+
+macOS and Windows can show a warning, because the files are not signed with an Apple or Microsoft certificate. Before you allow them, check with the [GitHub CLI](https://cli.github.com/) that they come from this project:
+
+```bash
+gh attestation verify THE-FILE -R AC-Santiago/AegisQ
+```
+
+### Build It with Rust
+
+With Rust 1.87 or later, from [rustup.rs](https://rustup.rs/):
 
 ```bash
 cargo install aegisq-cli --locked
 aegisq --version
 ```
 
-The package is called `aegisq-cli` and the command, `aegisq`. You do not need Python. To update it, run the first line again.
+The package is called `aegisq-cli` and the command, `aegisq`. To update it, run the first line again.
 
 ## Encrypt Your First File
 
@@ -33,7 +53,7 @@ aegisq keygen -o alice
 ```
 
 ```text
-Password for alice.key, shown only once:
+New password for alice.key, shown only once:
 
     •••••-•••••-•••••-•••••-•••••-•••••
 
@@ -98,19 +118,50 @@ complete. Not verified: that needs the key
 
 This is a description, not a check: someone could have altered the file. Only `decrypt` verifies it. If the end of the file is missing, `inspect` says `INCOMPLETE`, or does not recognize it when little is left.
 
+## Change the Password
+
+`passwd` protects the same secret key with another password. The public key does not change, and Alice can still open what was encrypted for her:
+
+```bash
+aegisq passwd -k alice.key
+```
+
+```text
+Password for alice.key:
+New password for alice.key, shown only once:
+
+    •••••-•••••-•••••-•••••-•••••-•••••
+
+Without it the key is useless. Save it in a password manager.
+alice.key: password changed, fingerprint 190d2884ffa5668a. Older copies keep the old password
+```
+
+It creates the new password, like `keygen`. To use one of your own, add `--new-password-file`. If something fails, `alice.key` stays as it was.
+
+:::caution[Copies keep the old password]
+Whoever has a copy of the file and the old password can still open it. If that could have happened, create new keys.
+:::
+
+### Keys Saved by Older Versions
+
+The command 0.2 and AegisQ 1.9 save secret keys in a format that makes each password guess slow. They still open the older ones, and `inspect` says which ones those are. `passwd` updates them. It matters most if you chose the password: the ones that `keygen` creates cannot be guessed.
+
+The other way round it does not work: **the command 0.1 and AegisQ 1.8 or earlier do not open keys saved in the new format.** Update them first.
+
 ## Options
 
 | Option | What it does |
 |---|---|
 | `-o` | Name of the result. `keygen` requires it, without an extension. So does `decrypt`, if the file does not end in `.aegisq` |
 | `-r` | In `encrypt`, the public key of whoever will receive the file |
-| `-k` | In `decrypt`, the secret key that opens the file |
+| `-k` | In `decrypt` and `passwd`, the secret key |
 | `--level` | In `keygen`, `512`, `768` or `1024`. `768` if you leave it out. See the [security levels](/api-reference/security-levels/) |
-| `--password-file` | In `keygen` and `decrypt`, reads the password from a file |
+| `--password-file` | In `keygen`, `decrypt` and `passwd`, reads the password from a file |
+| `--new-password-file` | In `passwd`, reads the new password from a file |
 | `--force` | Replaces files that already exist |
 | `--json` | Writes the result as a JSON object |
 
-Without `--force`, the command never replaces a file.
+Without `--force`, the command never replaces a file, except `passwd`, which changes the key you give it.
 
 :::danger[Take care with `keygen --force`]
 It replaces the previous secret key. What was encrypted for that key can no longer be opened.
@@ -141,7 +192,7 @@ aegisq decrypt -k alice.key --password-file password.txt --json report.pdf.aegis
 
 Protect that file so that only the account that runs the script can read it. There is no option to write the password in the command itself, because it would stay in the shell history.
 
-If you use a password of your own, make it long and random. The format does not slow down someone who tries many passwords, so one that is easy to remember protects little.
+If you use a password of your own, make it long and random. The format slows down someone who tries many passwords, but one that is easy to guess still protects little. That is why opening or saving a secret key takes 64 MiB of memory and a fraction of a second.
 
 The exit code says what happened. Errors go to the error output, never mixed with the result. `inspect` can end with `0` even if the end of the file is missing: look at `complete` in its JSON.
 
@@ -150,7 +201,7 @@ The exit code says what happened. Errors go to the error output, never mixed wit
 | `0` | It finished correctly |
 | `1` | A system or file error, also if the result already exists |
 | `2` | The command is written incorrectly, or the password is missing |
-| `3` | `decrypt` could not open the file: wrong password or key, altered or incomplete data, or not an AegisQ file |
+| `3` | The password is wrong, or `decrypt` could not open the file: another key, altered or incomplete data, or not an AegisQ file |
 | `4` | The key is not valid or is damaged, or `inspect` does not recognize the file |
 
 ## Together with Python
@@ -182,7 +233,7 @@ There are two exceptions. The command does not read public keys saved as JSON, w
 - **It does not prove who sent a file.** Anyone with your public key can encrypt for you.
 - **It does not hide the name or the size of the file.** `inspect` shows the exact size without the key.
 - **The fingerprint does not prove whose key it is.** It tells your own keys apart.
-- **If you interrupt a decryption,** for example with Ctrl-C, a file called `.aegisq-incomplete-…` can remain with part of the decrypted data. Delete it.
+- **If you interrupt a decryption,** for example with Ctrl-C, a file called `.aegisq-incomplete-…` can remain with part of the decrypted data. Delete it. With `passwd` one can remain too, but encrypted.
 - **Permissions depend on the system.** On Linux and macOS, only your account can read the secret key and the decrypted files. On Windows they get the permissions of the folder. On drives such as FAT or exFAT, it depends on how they are mounted.
 - **It does not delete the original file,** and it does not guarantee that secrets disappear completely from memory.
 
