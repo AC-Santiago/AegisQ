@@ -249,10 +249,13 @@ la rama `main` o su versión de checkout siempre coinciden con el último PyPI.
    contenido, y preparar la siguiente prerelease. No crear PRs de sync vacíos
    porque los hashes difieran después de squash; comparar árboles completos.
 
-El job `check-branch`, step `verify-rc`, exige que exista un tag RC de la misma
-versión base. No comprueba que TestPyPI haya publicado correctamente: esa
-verificación sigue siendo responsabilidad del mantenedor. No saltarse el RC ni
-crear tags/publicaciones como efecto secundario de cambios de documentación.
+El tag debe estar en la punta de `develop` (RC) o de `main` (final) cuando corre
+`release.yml`; si la rama avanzó, el workflow falla. No mover tags: publicar otro
+RC. Toda versión se valida en las cinco plataformas y desde el sdist antes
+de subir. Una final exige además que el RC más alto publicado en TestPyPI esté
+completo y tenga el mismo contenido salvo la versión: cualquier cambio en código,
+README o `Cargo.lock` después del RC exige otro RC. No saltarse el RC ni crear
+tags/publicaciones como efecto secundario de cambios de documentación.
 
 ### 12.6 Mantenimiento de dependencias
 
