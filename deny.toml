@@ -1,22 +1,5 @@
-# cargo-deny configuration for AegisQ
-# Docs: https://embarkstudios.github.io/cargo-deny/
-#
-# Esquema de cargo-deny:
-# - [licenses] ya NO tiene keys deprecadas (deny/unlicensed/copyleft removidas).
-#   Cualquier licencia NO listada en `allow` es denegada por default.
-# - [licenses] soporta per-crate `exceptions` y `clarify` (manuales).
-# - [advisories] requiere `unmaintained = "all"|"workspace"|"transitive"|"none"`.
-# - [advisories] soporta `db-urls` para mirrors de la advisory-db.
-# - [bans] soporta `allow`, `allow-workspace`, `skip-tree`, y
-#   `[[bans.features]]` para allow/deny por feature individual.
-# - [sources] soporta `[sources.allow-org]` para GitHub/GitLab/Bitbucket.
-# - [graph] soporta `exclude`, `all-features`, `no-default-features`,
-#   `features` para control fino del grafo analizado.
-# - [output] controla `feature-depth` de los inclusion graphs.
-
 [graph]
-# Targets para los que se construye el wheel binario. Cobertura:
-# Linux x86_64 + aarch64, macOS x86_64 + aarch64, Windows x86_64.
+# Destinos de los wheels publicados.
 targets = [
     { triple = "x86_64-unknown-linux-gnu" },
     { triple = "aarch64-unknown-linux-gnu" },
@@ -24,21 +7,11 @@ targets = [
     { triple = "aarch64-apple-darwin" },
     { triple = "x86_64-pc-windows-msvc" },
 ]
-# Por defecto cargo-deny usa `--features default`. Cambiar a all-features
-# ampliaria el grafo con combinaciones de features; para AegisQ el
-# grafo default es suficiente porque las features criticas (pyo3/abi3,
-# aes/aes-gcm) ya estan en el set default de cada crate.
+# Basta el set default: ya incluye las features criticas (pyo3/abi3, aes/aes-gcm).
 
 [licenses]
-# Licencias aprobadas para AegisQ (todo el dependency tree).
-# Cualquier licencia NO en esta lista es denegada automaticamente,
-# incluyendo GPL-2/3, LGPL-2/2.1/3, AGPL-3.0 — comportamiento por
-# default de cargo-deny.
-#
-# Nota: "Unicode-3.0", "Unicode-DFS-2016" y "Zlib" aparecen como
-# `license-not-encountered` porque el arbol actual no las usa, pero
-# se mantienen intencionalmente como future-proof por si una nueva
-# dep transitiva las necesita (e.g. crate `unicode-*` o `miniz_oxide`).
+# Unicode-3.0, Unicode-DFS-2016 y Zlib no se usan hoy; quedan por si las trae una
+# dependencia transitiva.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -53,16 +26,14 @@ allow = [
 confidence-threshold = 0.8
 
 [bans]
-# "warn" en v1.3.0 (pyo3 trae duplicados); subir a "deny" en v2.0.0.
+# "warn" porque pyo3 trae duplicados; pasar a "deny" en 2.0.0.
 multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
 
-# Crates explicitamente prohibidos en AegisQ.
 deny = [
-    # Prohibir implementaciones de criptografia clasica vulnerable.
     { name = "ring", reason = "Usar RustCrypto (sha3, aes-gcm) en su lugar" },
     { name = "openssl", reason = "No se permite OpenSSL en el core" },
     { name = "openssl-sys", reason = "No se permite OpenSSL en el core" },
@@ -71,32 +42,20 @@ deny = [
 skip = []
 
 [advisories]
-# Sin advisories ignorados — cualquier vulnerabilidad publica debe
-# bloquear CI.
+# Vacio a proposito: una vulnerabilidad publica no se ignora.
 ignore = []
-# URL de la base de advisories oficial de RustSec. Por defecto es
-# https://github.com/rustsec/advisory-db; se declara explicitamente
-# para que un mirror custom (e.g. interno corporativo) sea trivial.
 db-urls = ["https://github.com/rustsec/advisory-db"]
 # Crates unmaintained: solo falla si afecta deps directas del workspace.
 unmaintained = "workspace"
-# Crates yanked del registry: error.
 yanked = "deny"
 
 [sources]
-# Stricter que el default ("warn"): cualquier crate de un registry
-# o repo git NO en la allow list debe romper el CI. AegisQ solo
-# consume de crates.io y nada mas.
+# Mas estricto que el default ("warn"): AegisQ solo consume de crates.io.
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
 
-# Organizaciones de git permitidas. Vacio = ninguna. Por defecto
-# cualquier git source externo falla el check `unknown-git` (ver
-# arriba). Esta sección existe desde 0.19.9 para que un usuario
-# pueda hacer allow-list por organizacion si necesita deps de
-# fuentes internas; AegisQ no las usa.
 [sources.allow-org]
 github = []
 gitlab = []
