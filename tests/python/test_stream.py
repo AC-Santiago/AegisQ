@@ -10,6 +10,7 @@ Cubrimos:
 - Chunk unico de tamano = chunk_size + 1 (debe fallar).
 - Chunk de tamano 0 (distinto del EOF marker).
 - Truncamiento del stream (sin EOF marker): DecryptionError.
+- Datos despues del EOF marker: DecryptionError.
 - Tampering de un frame intermedio: DecryptionError.
 - Wrong secret key: DecryptionError.
 - Los 3 niveles de seguridad.
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import io
 import os
+from collections.abc import Iterator
 
 import pytest
 
@@ -225,6 +227,140 @@ class TestStreamTampering:
 
         with pytest.raises(DecryptionError):
             b"".join(receiver2.decrypt_stream(kp2.secret_key, [encrypted]))
+
+
+# ── Datos despues del final ─────────────────────────────────────────────────
+
+
+def _split_streams(file: io.BufferedReader, header_size: int) -> Iterator[bytes]:
+    """Receta de la documentacion: bloques de un solo stream de un archivo unido."""
+    yield file.read(header_size)
+    size = 1
+    while size:
+        prefix = file.read(4)
+        size = int.from_bytes(prefix, "big")
+        if size > 16 * 1024 * 1024:
+            raise ValueError("invalid frame size")
+        yield prefix + file.read(size + 16)
+
+
+class _FailsIfReadPastEnd:
+    """Entrega los bloques dados y falla si se le pide uno mas."""
+
+    def __init__(self, blocks: list[bytes]) -> None:
+        self.blocks = iter(blocks)
+
+    def __iter__(self) -> _FailsIfReadPastEnd:
+        return self
+
+    def __next__(self) -> bytes:
+        block = next(self.blocks, None)
+        if block is None:
+            raise AssertionError("read past the authenticated end")
+        return block
+
+
+class TestStreamTrailingData:
+    @pytest.mark.parametrize("level", ALL_LEVELS)
+    @pytest.mark.parametrize(
+        "extra", [b"\x00", b"x" * 20, b"y" * 5000], ids=["1", "20", "5000"]
+    )
+    def test_trailing_bytes_read_with_the_end_are_rejected(
+        self, level: SecurityLevel, extra: bytes
+    ) -> None:
+        """El plaintext autenticado se entrega; los datos sobrantes, nunca."""
+        cipher = AegisCipher(level=level)
+        kp = cipher.generate_keypair()
+        stream = b"".join(cipher.encrypt_stream(kp.public_key, [b"one", b"two"]))
+        for read_size in (7, 100, 1023, len(stream) - 1, len(stream) + 1, 65536):
+            assert len(stream) % read_size, "el corte no debe caer en el final"
+            bio = io.BytesIO(stream + extra)
+            out: list[bytes] = []
+            with pytest.raises(DecryptionError, match="data after the end"):
+                for chunk in cipher.decrypt_stream(
+                    kp.secret_key, iter(lambda: bio.read(read_size), b"")
+                ):
+                    out.append(chunk)
+            assert out == [b"one", b"two"]
+
+    @pytest.mark.parametrize("level", ALL_LEVELS)
+    def test_block_cut_at_the_end_leaves_the_rest_unread(
+        self, level: SecurityLevel
+    ) -> None:
+        """Limite conocido: lo que no se ha leido no se detecta."""
+        cipher = AegisCipher(level=level)
+        kp = cipher.generate_keypair()
+        stream = b"".join(cipher.encrypt_stream(kp.public_key, [b"one", b"two"]))
+        for read_size in (1, 10, len(stream)):
+            assert len(stream) % read_size == 0
+            bio = io.BytesIO(stream + b"unread")
+            blocks = iter(lambda: bio.read(read_size), b"")
+            assert list(cipher.decrypt_stream(kp.secret_key, blocks)) == [
+                b"one",
+                b"two",
+            ]
+            assert bio.read() == b"unread"
+
+    @pytest.mark.parametrize("level", ALL_LEVELS)
+    def test_source_is_not_read_past_the_end(self, level: SecurityLevel) -> None:
+        cipher = AegisCipher(level=level)
+        kp = cipher.generate_keypair()
+        blocks = list(cipher.encrypt_stream(kp.public_key, [b"data"]))
+        for source in (blocks, [b"".join(blocks)]):
+            decrypted = cipher.decrypt_stream(
+                kp.secret_key, _FailsIfReadPastEnd(source)
+            )
+            assert list(decrypted) == [b"data"]
+
+    @pytest.mark.parametrize("level", ALL_LEVELS)
+    def test_consecutive_streams_from_one_iterator(self, level: SecurityLevel) -> None:
+        cipher = AegisCipher(level=level)
+        kp = cipher.generate_keypair()
+        texts = [[b"a", b"b"], [], [b"c" * 5000]]
+        source = _FailsIfReadPastEnd(
+            [b for text in texts for b in cipher.encrypt_stream(kp.public_key, text)]
+        )
+        for text in texts:
+            assert list(cipher.decrypt_stream(kp.secret_key, source)) == text
+
+    def test_joined_streams_in_one_block_are_rejected(self) -> None:
+        cipher = AegisCipher()
+        kp = cipher.generate_keypair()
+        joined = b"".join(
+            b"".join(cipher.encrypt_stream(kp.public_key, [text]))
+            for text in (b"first", b"second")
+        )
+        decrypted = cipher.decrypt_stream(kp.secret_key, [joined])
+        assert next(decrypted) == b"first"
+        with pytest.raises(DecryptionError, match="data after the end"):
+            next(decrypted)
+
+    @pytest.mark.parametrize("level", ALL_LEVELS)
+    def test_documented_recipe_splits_joined_streams(
+        self, level: SecurityLevel
+    ) -> None:
+        cipher = AegisCipher(level=level)
+        kp = cipher.generate_keypair()
+        texts = [b"first" * 9000, b"", b"third"]
+        joined = b"".join(
+            b"".join(cipher.encrypt_stream(kp.public_key, [text])) for text in texts
+        )
+        header_size = {"ML_KEM_512": 784, "ML_KEM_768": 1104, "ML_KEM_1024": 1584}[
+            _level_name(level)
+        ]
+
+        def decrypt_all(data: bytes) -> list[bytes]:
+            file = io.BufferedReader(io.BytesIO(data))
+            out = []
+            while file.peek(1):
+                blocks = _split_streams(file, header_size)
+                out.append(b"".join(cipher.decrypt_stream(kp.secret_key, blocks)))
+            return out
+
+        assert decrypt_all(joined) == texts
+        for cut in (1, 16, 20, 21):
+            with pytest.raises(DecryptionError):
+                decrypt_all(joined[:-cut])
 
 
 # ── Validacion de parametros ───────────────────────────────────────────────
