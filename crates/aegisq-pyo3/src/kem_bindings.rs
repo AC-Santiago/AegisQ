@@ -1,8 +1,3 @@
-//! Bindings PyO3 para operaciones KEM crudas.
-//!
-//! Expone funciones de generacion de claves, encapsulacion y desencapsulacion
-//! para usuarios avanzados que necesitan acceso directo a ML-KEM.
-
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -93,8 +88,6 @@ pub fn decapsulate<'py>(
     }
 }
 
-// --- Funciones deterministas para KAT vector validation ---
-
 /// Genera un par de claves ML-KEM usando seeds especificos.
 ///
 /// Esta version es DETERMINISTA y debe usarse SOLO para validacion
@@ -118,7 +111,6 @@ pub fn generate_keypair_deterministic(
     z: &[u8],
     level: SecurityLevel,
 ) -> PyResult<KeyPair> {
-    // Validate seed sizes
     if d.len() != 32 {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "El seed 'd' debe tener exactamente 32 bytes",
@@ -169,7 +161,6 @@ pub fn encapsulate_deterministic<'py>(
     Bound<'py, PyBytes>,
     Bound<'py, PyBytes>,
 )> {
-    // Validate m size
     if m.len() != 32 {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "El mensaje 'm' debe tener exactamente 32 bytes",
@@ -193,8 +184,6 @@ pub fn encapsulate_deterministic<'py>(
         Err(e) => Err(core_error_to_pyerr(e)),
     }
 }
-
-// ── Serializacion Base64 de llaves publicas ────────────────────────────────
 
 /// Serializa una llave publica ML-KEM a Base64 URL-safe sin padding.
 ///

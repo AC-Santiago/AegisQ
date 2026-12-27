@@ -25,7 +25,7 @@ Ejemplo::
         secret_key=keypair.secret_key,
     )
 
-Streaming para archivos grandes (v1.5.0)::
+Streaming para archivos grandes::
 
     with open("video.mp4", "rb") as f:
         src = iter(lambda: f.read(65536), b"")
@@ -33,21 +33,14 @@ Streaming para archivos grandes (v1.5.0)::
             for ct_chunk in cipher.encrypt_stream(pk, src):
                 out.write(ct_chunk)
 
-Como **context manager** (zeroizacion proactiva al salir)::
+Como **context manager**::
 
     with AegisCipher(level=SecurityLevel.ML_KEM_768) as cipher:
         kp = cipher.generate_keypair()
         pkg = cipher.encrypt(b"hola", kp.public_key)
-        # __exit__ zeroiza proactivamente cualquier buffer Python-side
-        # registrado durante la sesion.
 
-Nota sobre zeroizacion:
-    Hoy ``encrypt()`` y ``decrypt()`` son one-shot: Rust zeroiza sus buffers
-    con secretos al liberarlos, pero pueden quedar copias en la pila. No hay retencion Python-side. El context manager se
-    proporciona como contrato forward-compatible: si una API futura
-    mantiene material criptografico Python-side, ese material se
-    registra con ``_register_session_buffer`` y se zeroiza
-    deterministicamente al salir del ``with``, sin depender del GC.
+Rust zeroiza sus buffers con secretos al liberarlos, pero pueden quedar copias en
+la pila. La API publica no retiene material criptografico en Python.
 """
 
 from __future__ import annotations
@@ -68,12 +61,8 @@ from aegisq._aegisq_core import (
 )
 from aegisq.exceptions import DecryptionError, InvalidParameterError
 
-# ── Helpers para decrypt_stream parsing ────────────────────────────────────
-
-# Tamano del KEM capsule segun el nivel ML-KEM. Igual que en
-# `_aegisq_core::kem::SecurityLevel::capsule_size`. Mantenido explicito
-# aqui para no exponer implementacion Capa 1 via Python.
-# (Usamos if/elif porque SecurityLevel (PyO3) no es hashable en Python.)
+# Repite los tamanos del core para no exponer su implementacion. No es un dict porque
+# SecurityLevel (PyO3) no es hashable.
 
 
 def _capsule_size(level: SecurityLevel) -> int:
@@ -87,7 +76,6 @@ def _capsule_size(level: SecurityLevel) -> int:
 
 
 def _stream_chunk_size_dec(dec: object) -> int:
-    """Lee el chunk_size configurado en el decryptor."""
     return int(dec.chunk_size())
 
 
@@ -97,20 +85,13 @@ def _frame_iter(
     header_size: int,
     chunk_size: int,
 ) -> Iterator[tuple[int, bytes, bytes]]:
-    """Lee frames `[len (4B BE) | ciphertext (len B) | tag (16B)]` desde
-    un iterador de chunks, devolviendo tuplas (length, ciphertext, tag).
-
-    Yield: ``(length, ciphertext_bytes, tag_bytes)`` por cada frame.
-    Termina cuando el iterador se agota; el caller verifica el EOF
-    marker (length == 0).
-    """
+    """Termina cuando el iterador se agota; el caller comprueba el EOF marker (length == 0)."""
     while True:
-        # Asegurar que tenemos al menos 4 bytes para el len.
         while len(buffer) < 4:
             try:
                 buffer.extend(next(iterator))
             except StopIteration:
-                return  # EOF sin suficiente data para len
+                return
 
         length = struct.unpack(">I", bytes(buffer[:4]))[0]
         if length > chunk_size:
@@ -126,7 +107,6 @@ def _frame_iter(
                     f"frame truncated: expected {needed} bytes, got {len(buffer)}"
                 ) from err
 
-        # Extraer el frame completo del buffer.
         frame = bytes(buffer[:needed])
         del buffer[:needed]
 
@@ -141,18 +121,14 @@ class AegisCipher:
     Args:
         level: Nivel de seguridad ML-KEM. Por defecto ``SecurityLevel.ML_KEM_768``.
 
-    Soporta uso como **context manager**. Al salir del bloque ``with``, se
-    zeroizan proactivamente todos los buffers Python-side registrados
-    durante la sesion. Hoy la API publica no retiene material; el
-    protocolo existe para forward-compatibility con futuras APIs de
-    sesion / streaming.
+    Como **context manager**, al salir del ``with`` zeroiza los buffers registrados.
+    La API publica no registra ninguno.
     """
 
     def __init__(self, level: SecurityLevel = SecurityLevel.ML_KEM_768) -> None:
         self._level = level
         self._entered: bool = False
-        # Buffers Python-side retenidos durante la sesion. Cada uno es
-        # un bytearray para que podamos sobrescribir su contenido in-place.
+        # bytearray, para poder sobrescribir su contenido in-place.
         self._session_buffers: list[bytearray] = []
 
     @property
@@ -220,8 +196,6 @@ class AegisCipher:
         """
         return bytes(decrypt_hybrid(encrypted_package, secret_key, self._level))
 
-    # ── Streaming (v1.5.0) ────────────────────────────────────────────────
-
     def encrypt_stream(
         self,
         recipient_public_key: bytes,
@@ -273,7 +247,6 @@ class AegisCipher:
         header, enc = stream_encryptor_new(
             recipient_public_key, chunk_size, self._level
         )
-        # Yield del header: el primer chunk del Transit Package.
         yield bytes(header)
 
         for chunk in plaintext_chunks:
@@ -283,9 +256,6 @@ class AegisCipher:
                 continue
             yield bytes(enc.encrypt_chunk(chunk))
 
-        # EOF marker: cierra el stream unicamente si se genero al menos
-        # un frame. Como yield es lazy, esto corre cuando el consumer
-        # itera hasta el final.
         yield bytes(enc.finalize())
 
     def decrypt_stream(
@@ -330,12 +300,9 @@ class AegisCipher:
         except StopIteration as err:
             raise DecryptionError("empty stream") from err
 
-        # El primer chunk yielded por encrypt_stream es el header.
-        # En el consumer, el primer chunk que llega puede ser mas
-        # pequeno que el header (boundary issue), asi que necesitamos
-        # concatenar hasta tener el header completo.
+        # El primer bloque recibido puede ser mas corto que el header.
         level_capsule = _capsule_size(self._level)
-        header_size = level_capsule + 12 + 4  # capsule + base_nonce + chunk_size
+        header_size = level_capsule + 12 + 4
         buffer = bytearray(first)
         while len(buffer) < header_size:
             try:
@@ -347,14 +314,10 @@ class AegisCipher:
                 ) from err
 
         header_bytes = bytes(buffer[:header_size])
-        # Cualquier byte extra del primer chunk es el primer frame.
         leftover = bytes(buffer[header_size:])
 
-        # Crear el decryptor desde el header.
         dec = stream_decryptor_from_header(header_bytes, secret_key, self._level)
 
-        # Parsear el primer frame (puede venir completo en el primer
-        # chunk del input, o seguir en los subsiguientes).
         chunk_size = _stream_chunk_size_dec(dec)
         eof_seen = False
 
@@ -364,7 +327,6 @@ class AegisCipher:
         for frame in frames:
             length, ciphertext, tag = frame
             if length == 0:
-                # EOF marker
                 dec.process_eof(tag)
                 eof_seen = True
                 break
@@ -381,18 +343,8 @@ class AegisCipher:
         state = "active" if self._entered else "inactive"
         return f"AegisCipher(level={self._level!r}, {state})"
 
-    # ── Context manager: zeroizacion proactiva al salir ──────────────────────
-
     def __enter__(self) -> Self:
-        """Marca la sesion como activa y devuelve ``self``.
-
-        Usar dentro de un bloque ``with``::
-
-            with AegisCipher() as cipher:
-                cipher.encrypt(b"...", pk)
-                # __exit__ zeroiza proactivamente cualquier buffer
-                # Python-side registrado durante la sesion.
-        """
+        """Marca la sesion como activa y devuelve ``self``."""
         self._entered = True
         return self
 
@@ -403,34 +355,16 @@ class AegisCipher:
         se propaga al llamador despues de la zeroizacion.
         """
         self._zeroize_session()
-        return False  # do not suppress exceptions
+        return False
 
     def _register_session_buffer(self, buf: bytearray) -> bytearray:
-        """Registra un ``bytearray`` para zeroizacion proactiva al ``__exit__``.
-
-        API interna usada por futuras features (ej. ``bind_session``,
-        ``encrypt_stream``) que retengan material criptografico Python-side.
-        El material se sobrescribe con ceros deterministicamente al salir
-        del contexto, sin depender de la recoleccion de basura.
-
-        Args:
-            buf: buffer mutable a registrar (se modifica in-place).
-
-        Returns:
-            El mismo buffer (para encadenar).
-        """
+        """Registra un buffer que ``__exit__`` sobrescribe con ceros."""
         self._session_buffers.append(buf)
         return buf
 
     def _zeroize_session(self) -> None:
-        """Sobrescribe con ceros todos los buffers registrados y limpia la lista.
-
-        Llamado por ``__exit__``. Idempotente: invocarlo multiples veces
-        es seguro. No lanza excepciones si no hay buffers registrados.
-        """
         for buf in self._session_buffers:
-            # Sobrescribimos in-place para que cualquier referencia
-            # externa al bytearray vea ceros, no solo esta lista.
+            # In-place, para que cualquier referencia externa al bytearray vea ceros.
             for i in range(len(buf)):
                 buf[i] = 0
         self._session_buffers.clear()
@@ -443,8 +377,7 @@ class AegisCipher:
     ) -> bytes:
         """Cifra datos de forma asincrona usando el esquema hibrido.
 
-        Este metodo ejecuta la operacion de cifrado en un ThreadPoolExecutor
-        sin bloquear el event loop. No requiere cambios en Rust ni PyO3.
+        Se ejecuta en un ThreadPoolExecutor, sin bloquear el event loop.
 
         Args:
             plaintext: Datos a cifrar (cualquier longitud).
@@ -474,8 +407,7 @@ class AegisCipher:
     ) -> bytes:
         """Descifra un Transit Package de forma asincrona.
 
-        Este metodo ejecuta la operacion de descifrado en un ThreadPoolExecutor
-        sin bloquear el event loop. No requiere cambios en Rust ni PyO3.
+        Se ejecuta en un ThreadPoolExecutor, sin bloquear el event loop.
 
         Args:
             encrypted_package: Transit Package completo recibido.

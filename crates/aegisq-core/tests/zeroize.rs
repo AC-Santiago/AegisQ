@@ -60,7 +60,6 @@ fn first_16(bytes: &[u8]) -> [u8; 16] {
     bytes[..16].try_into().unwrap()
 }
 
-/// First 8 coefficients as they are stored in memory.
 fn coefficients(values: impl Iterator<Item = u16>) -> [u8; 16] {
     let bytes: Vec<u8> = values.take(8).flat_map(u16::to_ne_bytes).collect();
     first_16(&bytes)

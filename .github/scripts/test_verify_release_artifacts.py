@@ -1,4 +1,3 @@
-"""Deterministic CLI tests; no builds, installs, network, or release operations."""
 import ast
 import contextlib
 import hashlib
@@ -232,8 +231,6 @@ def load_gate():
 
 
 class PublishedRcTests(unittest.TestCase):
-    """verify-rc against an in-memory TestPyPI."""
-
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -422,7 +419,6 @@ class WorkflowTests(unittest.TestCase):
         store[name] = files
 
     def run_attempt(self, store, attempt, jobs, only=None):
-        """Replay the workflow's real artifact names and overwrite flags."""
         def step(job, prefix):
             return next(s["with"] for s in jobs[job]["steps"]
                         if s.get("uses", "").startswith("actions/upload-artifact")
@@ -503,7 +499,7 @@ class WorkflowTests(unittest.TestCase):
         return next(s for s in self.workflow_jobs()[job]["steps"] if s.get("id") == step_id)
 
     def run_step(self, step_id, repo, ref, event="push"):
-        """Run a real check-branch step. Branches stand in for tags: none is created."""
+        """Branches stand in for tags: none is created."""
         bash, git = shutil.which("bash"), shutil.which("git")
         output = repo.parent / "output"
         output.write_text("")

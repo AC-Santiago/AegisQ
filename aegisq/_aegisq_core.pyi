@@ -1,10 +1,4 @@
-"""Type stubs para el modulo nativo ``aegisq._aegisq_core``.
-
-Proporciona autocompletado y type checking para IDEs (PyCharm, VS Code)
-y herramientas de analisis estatico (mypy, pyright).
-"""
-
-# --- Excepciones ---
+"""Type stubs para el modulo nativo ``aegisq._aegisq_core``."""
 
 class AegisQError(Exception):
     """Base exception for all AegisQ errors."""
@@ -36,8 +30,6 @@ class RngError(AegisQError):
 
     ...
 
-# --- Enums ---
-
 class SecurityLevel:
     """Nivel de seguridad ML-KEM."""
 
@@ -49,8 +41,6 @@ class SecurityLevel:
     def all() -> tuple[SecurityLevel, ...]:
         """Return the supported parameter sets in ascending order."""
         ...
-
-# --- Clases ---
 
 class KeyPair:
     """Par de claves ML-KEM."""
@@ -93,8 +83,6 @@ class KeyPair:
     def export_secret_key_pem(self, password: bytes) -> str:
         """Retorna la clave secreta cifrada en formato PEM-like ENCRYPTED."""
         ...
-
-# --- Funciones KEM ---
 
 def generate_keypair(
     level: SecurityLevel = SecurityLevel.ML_KEM_768,
@@ -175,8 +163,6 @@ def encapsulate_deterministic(
     """
     ...
 
-# --- Funciones hibridas ---
-
 def encrypt_hybrid(
     recipient_public_key: bytes,
     plaintext: bytes,
@@ -192,8 +178,6 @@ def decrypt_hybrid(
 ) -> bytes:
     """Descifra un Transit Package."""
     ...
-
-# --- Serializacion / carga de llaves (v1.3.0) ---
 
 def load_public_key_pem(
     pem: str,

@@ -152,7 +152,6 @@ def fetch(url, accept="*/*"):
 
 
 def comparable(path, version):
-    """Map member name to content, spelling an RC version as its final version."""
     base, _, number = version.partition("rc")
     if path.suffix == ".whl":
         with zipfile.ZipFile(path) as wheel:
@@ -175,10 +174,7 @@ def comparable(path, version):
 
 
 def verify_rc(args):
-    """Require the highest published RC to be complete and differ only in version.
-
-    main and develop share no commits after a squash, so content is the only proof.
-    """
+    """main and develop share no commits after a squash, so content is the only proof."""
     require("rc" not in args.version, "not a final version")
     files = inventory(args.dist)
     index = json.loads(fetch("https://test.pypi.org/simple/aegisq-pqc/",

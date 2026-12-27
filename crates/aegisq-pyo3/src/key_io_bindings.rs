@@ -1,12 +1,3 @@
-//! Funciones PyO3 para serializacion y carga de llaves ML-KEM (v1.3.0).
-//!
-//! Exporta:
-//! - load_public_key_pem, load_public_key_json
-//! - load_secret_key_raw, load_secret_key_pem
-//!
-//! Estas funciones operan sobre bytes/strings y NO dependen de la clase KeyPair.
-//! La Capa 3 (Python) las envuelve con la API de alto nivel (save_/load_).
-
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -14,8 +5,6 @@ use crate::error::core_error_to_pyerr;
 use crate::types::SecurityLevel;
 use aegisq::hazmat::kem::{self, SecurityLevel as CoreSecurityLevel};
 use aegisq::hazmat::{key_wrap, pem as core_pem};
-
-// ── Funciones de carga de llave PUBLICA ──────────────────────────────────
 
 /// Carga una llave publica desde formato PEM-like ML-KEM.
 ///
@@ -40,7 +29,6 @@ pub fn load_public_key_pem<'py>(
 
     let bytes = core_pem::decode(core_pem::PUBLIC_KEY, pem).map_err(core_error_to_pyerr)?;
 
-    // Validar tamano y coeficientes — AegisQError::InvalidParameter se mapea solo
     kem::validate_public_key(&bytes, core_level).map_err(core_error_to_pyerr)?;
 
     Ok(PyBytes::new(py, &bytes))
@@ -64,8 +52,7 @@ pub fn load_public_key_json<'py>(
     py: Python<'py>,
     json: &str,
 ) -> PyResult<(Bound<'py, PyBytes>, SecurityLevel)> {
-    // Parsing manual minimo para evitar dependencia de serde.
-    // Formato esperado: {"algorithm":"...","level":"...","public_key":"..."}
+    // Parsing manual para no depender de serde.
     let algorithm = extract_json_string(json, "algorithm").map_err(core_error_to_pyerr)?;
     let level_str = extract_json_string(json, "level").map_err(core_error_to_pyerr)?;
     let public_key_b64 = extract_json_string(json, "public_key").map_err(core_error_to_pyerr)?;
@@ -89,15 +76,13 @@ pub fn load_public_key_json<'py>(
         }
     };
 
-    // Decodifica con la funcion existente (URL-safe sin padding, con trim de whitespace).
     let bytes =
         kem::public_key_from_b64(&public_key_b64, core_level).map_err(core_error_to_pyerr)?;
 
     Ok((PyBytes::new(py, &bytes), core_level.into()))
 }
 
-/// Extrae el valor string de un campo en un JSON muy simple (sin escapes).
-/// Espera formato `"key":"value"` sin espacios. Suficiente para nuestros casos.
+/// Solo admite `"key":"value"` sin espacios ni escapes.
 fn extract_json_string(
     json: &str,
     key: &str,
@@ -112,7 +97,6 @@ fn extract_json_string(
     let rest = &json[after_key..];
     let rest = rest.trim_start();
 
-    // Esperamos string que empieza con "
     let rest = rest
         .strip_prefix('"')
         .ok_or(aegisq::AegisQError::KeySerializationError(
@@ -127,8 +111,6 @@ fn extract_json_string(
 }
 
 extern crate alloc;
-
-// ── Funciones de carga de llave PRIVADA ──────────────────────────────────
 
 /// Descifra y retorna la llave secreta desde un blob binario.
 ///

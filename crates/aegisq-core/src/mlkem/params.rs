@@ -1,7 +1,4 @@
-//! Parametros ML-KEM por nivel de seguridad (FIPS 203).
-//!
-//! Cada variante define los valores (k, eta1, eta2, du, dv)
-//! que parametrizan las operaciones sobre retículos.
+//! Parametros de ML-KEM por nivel de seguridad (FIPS 203).
 
 /// Modulo primo del campo Z_q.
 pub const Q: u16 = 3329;

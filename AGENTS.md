@@ -133,6 +133,8 @@ Consultar el [modelo de seguridad](website/src/content/docs/internals/security-m
 - Consultar `aegisq/exceptions.py` y el bridge para la jerarquía real. No atribuir
   herencia de `ValueError` a `InvalidParameterError` ni usar `DecapsulationError`
   para describir los errores de tamaño actuales.
+- Comentar solo lo que el código no puede decir (seguridad, un porqué, una norma o un
+  fallo externo), en una o dos líneas. Documentar completa la API pública.
 - Constantes de parámetros: prefijos por nivel (`K_768`, `ETA1_768`, etc.).
   Anotar los algoritmos con la referencia FIPS 203 correspondiente.
 - Conservar el módulo nativo `aegisq._aegisq_core` dentro de `aegisq/`, el nombre

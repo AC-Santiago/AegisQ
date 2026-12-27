@@ -1,21 +1,4 @@
-//! Compresion y descompresion de coeficientes (FIPS 203 §4.2.1).
-//!
-//! `Compress_d` y `Decompress_d` reducen el tamano del ciphertext
-//! a costa de precision controlada.
-//!
-//! Compress_d: Z_q → Z_{2^d}
-//!   Compress_d(x) = round(2^d / q * x) mod 2^d
-//!
-//! Decompress_d: Z_{2^d} → Z_q
-//!   Decompress_d(y) = round(q / 2^d * y)
-//!
-//! These functions are inverses in the approximate sense:
-//!   Decompress_d(Compress_d(x)) ≈ x
-//! with maximum error bounded by ceil(q / 2^{d+1}).
-//!
-//! FIPS 203 §4.2.1.
-//!
-//! Fase 4 de la hoja de ruta.
+//! Compress_d y Decompress_d (FIPS 203 §4.2.1).
 
 use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::math::poly::Poly;
@@ -29,60 +12,32 @@ use crate::mlkem::params::{N, Q};
 const Q_RECIPROCAL: u64 = (1 << Q_RECIPROCAL_SHIFT) / Q as u64 + 1;
 const Q_RECIPROCAL_SHIFT: u32 = 36;
 
-// ---------------------------------------------------------------------------
-// Compress / Decompress on individual coefficients
-// ---------------------------------------------------------------------------
-
-/// Compress a field element from Z_q to Z_{2^d}.
-///
-/// FIPS 203 §4.2.1:
-///   Compress_d(x) = round(2^d / q * x) mod 2^d
-///                 = floor((2^d * x + q/2) / q) mod 2^d
-///
-/// The rounding is performed by adding q/2 before integer division
-/// (equivalent to rounding to nearest integer).
-///
-/// Input: x in [0, Q), d in {1, 4, 5, 10, 11}
-/// Output: value in [0, 2^d)
+/// Compress_d(x) = round(2^d / q * x) mod 2^d, FIPS 203 §4.2.1.
 ///
 /// `x` may be secret, so this must not use `/`: the division by q is a
 /// multiplication by its reciprocal.
 #[inline]
 pub fn compress(x: FieldElement, d: u32) -> u16 {
     let val = x.value() as u32;
-    // round(2^d * x / q) = floor((2^d * x + q/2) / q)
+    // Adding q/2 rounds to the nearest integer.
     let numerator = (val << d) + (Q as u32 / 2);
     // numerator <= 3328 * 2^12 + 1664 < 2^24 for d <= 12, and the product fits in 49 bits.
     let result = ((numerator as u64 * Q_RECIPROCAL) >> Q_RECIPROCAL_SHIFT) as u16;
-    result & ((1u16 << d) - 1) // mod 2^d
+    result & ((1u16 << d) - 1)
 }
 
-/// Decompress a value from Z_{2^d} back to Z_q.
+/// Decompress_d(y) = round(q / 2^d * y), FIPS 203 §4.2.1.
 ///
-/// FIPS 203 §4.2.1:
-///   Decompress_d(y) = round(q / 2^d * y)
-///                   = floor((q * y + 2^{d-1}) / 2^d)
-///
-/// Input: y in [0, 2^d), d in {1, 4, 5, 10, 11}
-/// Output: FieldElement in [0, Q)
-///
-/// Constant-time: only multiplies, adds, and shifts.
+/// `y` may be secret: only multiplies, adds, and shifts.
 #[inline]
 pub fn decompress(y: u16, d: u32) -> FieldElement {
     let val = y as u32;
-    // round(q * y / 2^d) = floor((q * y + 2^{d-1}) / 2^d)
     let numerator = val * Q as u32 + (1u32 << (d - 1));
     let result = (numerator >> d) as u16;
     FieldElement::new(result)
 }
 
-// ---------------------------------------------------------------------------
-// Compress / Decompress on polynomials
-// ---------------------------------------------------------------------------
-
 /// Compress all coefficients of a polynomial from Z_q to Z_{2^d}.
-///
-/// Returns a new `Poly` where each coefficient is in [0, 2^d).
 pub fn compress_poly(p: &Poly, d: u32) -> Poly {
     let mut result = Poly::zero();
     for i in 0..N {
@@ -92,9 +47,6 @@ pub fn compress_poly(p: &Poly, d: u32) -> Poly {
 }
 
 /// Decompress all coefficients of a polynomial from Z_{2^d} to Z_q.
-///
-/// Each coefficient in the input must be in [0, 2^d).
-/// Returns a new `Poly` with coefficients in [0, Q).
 pub fn decompress_poly(p: &Poly, d: u32) -> Poly {
     let mut result = Poly::zero();
     for i in 0..N {
@@ -103,19 +55,12 @@ pub fn decompress_poly(p: &Poly, d: u32) -> Poly {
     result
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // --- Basic compress/decompress ---
-
     #[test]
     fn test_compress_zero() {
-        // Compress_d(0) = 0 for any d
         for d in [1, 4, 5, 10, 11] {
             assert_eq!(compress(FieldElement::ZERO, d), 0, "compress(0, {d})");
         }
@@ -123,7 +68,6 @@ mod tests {
 
     #[test]
     fn test_decompress_zero() {
-        // Decompress_d(0) = 0 for any d
         for d in [1, 4, 5, 10, 11] {
             assert_eq!(decompress(0, d).value(), 0, "decompress(0, {d})");
         }
@@ -131,7 +75,6 @@ mod tests {
 
     #[test]
     fn test_compress_range() {
-        // Compressed values must be in [0, 2^d)
         for d in [1u32, 4, 5, 10, 11] {
             let max = 1u16 << d;
             for x in 0..Q {
@@ -143,7 +86,6 @@ mod tests {
 
     #[test]
     fn test_decompress_range() {
-        // Decompressed values must be in [0, Q)
         for d in [1u32, 4, 5, 10, 11] {
             let max = 1u16 << d;
             for y in 0..max {
@@ -165,8 +107,6 @@ mod tests {
         }
     }
 
-    // --- Round-trip approximation ---
-
     #[test]
     fn test_roundtrip_error_bound() {
         // The error |Decompress(Compress(x)) - x| mod Q must be at most ceil(Q / 2^{d+1})
@@ -176,7 +116,7 @@ mod tests {
                 let c = compress(FieldElement::new(x), d);
                 let x_prime = decompress(c, d).value();
 
-                // Error in Z_q (circular distance)
+                // Circular distance in Z_q.
                 let diff = x.abs_diff(x_prime);
                 let error = core::cmp::min(diff as u32, Q as u32 - diff as u32);
 
@@ -188,33 +128,22 @@ mod tests {
         }
     }
 
-    // --- Specific known values ---
-
     #[test]
     fn test_compress_d1_halfway() {
-        // With d=1, compress maps [0, Q) to {0, 1}
-        // The midpoint of Q is roughly Q/2 = 1664
-        // Values near 0 should map to 0, values near Q/2 should map to 1
         assert_eq!(compress(FieldElement::new(0), 1), 0);
-        // Q/2 ≈ 1664.5 → round(2/Q * 1665) ≈ 1 → 1
         assert_eq!(compress(FieldElement::new(Q / 2), 1), 1);
         assert_eq!(compress(FieldElement::new(Q - 1), 1), 0);
     }
 
     #[test]
     fn test_decompress_d1() {
-        // Decompress_1(0) = round(Q * 0 / 2) = 0
         assert_eq!(decompress(0, 1).value(), 0);
-        // Decompress_1(1) = round(Q / 2) = round(1664.5) = 1665
         assert_eq!(decompress(1, 1).value(), 1665);
     }
 
     #[test]
     fn test_compress_decompress_identity_d12() {
-        // With d=12, 2^12 = 4096 > Q = 3329, so compress is nearly lossless.
-        // Specifically, for x < Q, Compress_12(x) = x because
-        // round(4096/3329 * x) mod 4096 is very close to x.
-        // But not exactly, so we just check the error is very small.
+        // 2^12 > Q, so the round trip is nearly lossless.
         for x in 0..Q {
             let c = compress(FieldElement::new(x), 12);
             let x_prime = decompress(c, 12).value();
@@ -226,8 +155,6 @@ mod tests {
             );
         }
     }
-
-    // --- Polynomial compress/decompress ---
 
     #[test]
     fn test_compress_decompress_poly_roundtrip() {

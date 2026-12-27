@@ -1,4 +1,4 @@
-"""Utilidades de serializacion y persistencia de llaves ML-KEM (v1.3.0).
+"""Utilidades de serializacion y persistencia de llaves ML-KEM.
 
 Provee helpers de alto nivel para exportar/importar llaves desde/hacia
 disco, variables de entorno y bytes en memoria.
@@ -117,7 +117,6 @@ def load_public_key(
         OSError: Si no se puede leer el archivo.
     """
     text = Path(path).read_text(encoding="utf-8")
-    # Detectar formato por la primera linea no vacia.
     first_line = next(
         (ln for ln in text.splitlines() if ln.strip()),
         "",

@@ -10,6 +10,6 @@ name       = "_aegisq_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-# abi3-py311: genera un único wheel ABI3 compatible con Python 3.11+
+# abi3-py311: un unico wheel para Python 3.11 o posterior.
 pyo3        = { version = "0.30.1", features = ["extension-module", "abi3-py311"] }
 aegisq      = { path = "../aegisq-core", features = ["hazmat"] }

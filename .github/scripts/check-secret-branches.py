@@ -37,7 +37,6 @@ ALLOWED = {
 
 
 def reports(valgrind: str, binary: str, operation: str, level: str) -> list[tuple]:
-    """Return (file, source line, location) for each report in Rust code."""
     with tempfile.TemporaryDirectory() as directory:
         output = Path(directory) / "memcheck.xml"
         run = subprocess.run(
