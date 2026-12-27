@@ -1,23 +1,3 @@
-"""Tests end-to-end para el streaming API de AegisCipher.
-
-Sprint 3 task 8. ``AegisCipher.encrypt_stream`` y ``decrypt_stream``
-procesan archivos grandes por chunks con nonces AES-GCM incrementales.
-
-Cubrimos:
-- Round-trip basico (3 chunks).
-- Stream vacio (0 chunks).
-- Chunk unico de tamano = chunk_size.
-- Chunk unico de tamano = chunk_size + 1 (debe fallar).
-- Chunk de tamano 0 (distinto del EOF marker).
-- Truncamiento del stream (sin EOF marker): DecryptionError.
-- Datos despues del EOF marker: DecryptionError.
-- Tampering de un frame intermedio: DecryptionError.
-- Wrong secret key: DecryptionError.
-- Los 3 niveles de seguridad.
-- Eficiencia: tamano del ciphertext ~= tamano del plaintext + overhead.
-- No-load-all: el stream procesa la entrada sin retener todos los chunks.
-"""
-
 from __future__ import annotations
 
 import io
@@ -47,9 +27,6 @@ def _level_name(level: SecurityLevel) -> str:
     if level == SecurityLevel.ML_KEM_1024:
         return "ML_KEM_1024"
     return repr(level)
-
-
-# ── Roundtrip basico ────────────────────────────────────────────────────────
 
 
 class TestStreamRoundtrip:
@@ -86,7 +63,6 @@ class TestStreamRoundtrip:
 
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_roundtrip_empty_stream(self, level: SecurityLevel) -> None:
-        """Stream sin chunks de plaintext: solo header + EOF marker."""
         sender = AegisCipher(level=level)
         receiver = AegisCipher(level=level)
         kp = receiver.generate_keypair()
@@ -120,7 +96,6 @@ class TestStreamRoundtrip:
 
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_roundtrip_large_plaintext(self, level: SecurityLevel) -> None:
-        """Stream con plaintext > 64 KiB: cubre el counter en multiples chunks."""
         sender = AegisCipher(level=level)
         receiver = AegisCipher(level=level)
         kp = receiver.generate_keypair()
@@ -138,13 +113,9 @@ class TestStreamRoundtrip:
         assert decrypted == expected
 
 
-# ── Lectura en chunks arbitrarios (no necesariamente alineados) ──────────
-
-
 class TestStreamArbitraryReadSize:
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_decrypt_with_different_read_size(self, level: SecurityLevel) -> None:
-        """El decryptor no depende del tamano exacto del chunk de lectura."""
         sender = AegisCipher(level=level)
         receiver = AegisCipher(level=level)
         kp = receiver.generate_keypair()
@@ -154,7 +125,6 @@ class TestStreamArbitraryReadSize:
             sender.encrypt_stream(kp.public_key, plaintext, chunk_size=4096)
         )
 
-        # Leer el stream en chunks mas pequenos que el chunk_size.
         for read_size in (1, 7, 100, 1023, 4096, 8192):
             bio = io.BytesIO(encrypted)
             decrypted = b"".join(
@@ -166,9 +136,6 @@ class TestStreamArbitraryReadSize:
             assert decrypted == b"".join(plaintext), (
                 f"failed with read_size={read_size}"
             )
-
-
-# ── Detección de tampering ──────────────────────────────────────────────────
 
 
 class TestStreamTampering:
@@ -183,9 +150,6 @@ class TestStreamTampering:
             b"".join(sender.encrypt_stream(kp.public_key, plaintext))
         )
 
-        # Tamper con un byte dentro del primer chunk.
-        # El header termina en (capsule_size + 16). A partir de ahi vienen
-        # los frames. Tomamos un byte del primer frame.
         header_size = (
             {"ML_KEM_512": 768, "ML_KEM_768": 1088, "ML_KEM_1024": 1568}[
                 _level_name(level)
@@ -199,7 +163,6 @@ class TestStreamTampering:
 
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_missing_eof_fails(self, level: SecurityLevel) -> None:
-        """Stream truncado sin EOF marker: DecryptionError."""
         sender = AegisCipher(level=level)
         receiver = AegisCipher(level=level)
         kp = receiver.generate_keypair()
@@ -209,7 +172,6 @@ class TestStreamTampering:
             b"".join(sender.encrypt_stream(kp.public_key, plaintext))
         )
 
-        # Quitar el EOF marker (los ultimos 20 bytes).
         truncated = bytes(encrypted[:-20])
 
         with pytest.raises(DecryptionError):
@@ -229,9 +191,6 @@ class TestStreamTampering:
 
         with pytest.raises(DecryptionError):
             b"".join(receiver2.decrypt_stream(kp2.secret_key, [encrypted]))
-
-
-# ── Datos despues del final ─────────────────────────────────────────────────
 
 
 def _split_streams(file: io.BufferedReader, header_size: int) -> Iterator[bytes]:
@@ -365,9 +324,6 @@ class TestStreamTrailingData:
                 decrypt_all(joined[:-cut])
 
 
-# ── Modulo nativo ──────────────────────────────────────────────────────────
-
-
 class TestNativeStreamEnd:
     """`finalize` distingue un stream completo de uno cortado."""
 
@@ -412,9 +368,6 @@ class TestNativeStreamEnd:
             dec.process_eof(end[4:])
 
 
-# ── Validacion de parametros ───────────────────────────────────────────────
-
-
 class TestStreamParameterValidation:
     def test_chunk_size_too_small(self) -> None:
         cipher = AegisCipher()
@@ -434,7 +387,6 @@ class TestStreamParameterValidation:
 
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_chunk_exceeds_chunk_size(self, level: SecurityLevel) -> None:
-        """Un plaintext chunk que excede chunk_size debe fallar."""
         cipher = AegisCipher(level=level)
         kp = cipher.generate_keypair()
         with pytest.raises(InvalidParameterError):
@@ -447,14 +399,9 @@ class TestStreamParameterValidation:
             )
 
 
-# ── Tamaño del overhead ────────────────────────────────────────────────────
-
-
 class TestStreamOverhead:
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_overhead_per_chunk(self, level: SecurityLevel) -> None:
-        """Por chunk de plaintext: 4 bytes (len) + 16 bytes (tag) = 20 bytes.
-        Mas EOF marker (20 bytes) y header (capsule_size + 16)."""
         sender = AegisCipher(level=level)
         receiver = AegisCipher(level=level)
         kp = receiver.generate_keypair()
@@ -481,25 +428,16 @@ class TestStreamOverhead:
         )
 
 
-# ── Streaming real: lectura por chunks arbitrarios ────────────────────────
-
-
 class TestStreamRealFilePattern:
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_simulate_large_file(self, level: SecurityLevel) -> None:
-        """Simula un archivo de 256 KiB leido en chunks de 64 KiB."""
         sender = AegisCipher(level=level)
         receiver = AegisCipher(level=level)
         kp = receiver.generate_keypair()
 
-        # 256 KiB de bytes aleatorios. Tamano elegido para que el test
-        # corra rapido (~256K reads en el peor caso) sin sobrecargar
-        # CI; suficiente para ejercitar varios chunks + EOF.
         plaintext = os.urandom(256 * 1024)
 
-        # Encrypt leyendo en chunks de 64 KiB via un generador que
-        # AVANZA sobre plaintext. (NUNCA usar iter(lambda, sentinel)
-        # con un slice que no avanza — loop infinito.)
+        # No usar iter(lambda, b"") sobre un slice que no avanza: es un bucle infinito.
         def _chunks(data: bytes, size: int):
             for i in range(0, len(data), size):
                 yield data[i : i + size]
@@ -507,7 +445,6 @@ class TestStreamRealFilePattern:
         src = _chunks(plaintext, 64 * 1024)
         encrypted = b"".join(sender.encrypt_stream(kp.public_key, src))
 
-        # Decrypt leyendo en chunks de 32 KiB (no alineados).
         bio = io.BytesIO(encrypted)
         decrypted = b"".join(
             receiver.decrypt_stream(

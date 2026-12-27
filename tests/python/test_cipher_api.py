@@ -1,9 +1,3 @@
-"""Tests end-to-end de la clase AegisCipher.
-
-Verifica que la API de alto nivel funciona correctamente
-para el usuario final.
-"""
-
 import pytest
 
 from aegisq import AegisCipher, SecurityLevel
@@ -11,8 +5,6 @@ from aegisq.exceptions import DecryptionError, InvalidParameterError
 
 
 class TestAegisCipherBasic:
-    """Tests basicos de AegisCipher."""
-
     def test_default_level(self) -> None:
         cipher = AegisCipher()
         assert cipher.level == SecurityLevel.ML_KEM_768
@@ -37,8 +29,6 @@ class TestAegisCipherBasic:
 
 
 class TestAegisCipherEncryptDecrypt:
-    """Tests de cifrado y descifrado con AegisCipher."""
-
     def test_roundtrip_default(self) -> None:
         cipher = AegisCipher()
         kp = cipher.generate_keypair()
@@ -82,7 +72,7 @@ class TestAegisCipherEncryptDecrypt:
     def test_large_payload(self) -> None:
         cipher = AegisCipher()
         kp = cipher.generate_keypair()
-        plaintext = bytes(range(256)) * 1000  # 256 KB
+        plaintext = bytes(range(256)) * 1000
 
         package = cipher.encrypt(
             plaintext=plaintext, recipient_public_key=kp.public_key
@@ -92,7 +82,6 @@ class TestAegisCipherEncryptDecrypt:
         assert recovered == plaintext
 
     def test_binary_data(self) -> None:
-        """Test with arbitrary binary data including null bytes."""
         cipher = AegisCipher()
         kp = cipher.generate_keypair()
         plaintext = b"\x00\x01\x02\xff\xfe\xfd" * 100
@@ -118,7 +107,6 @@ class TestAegisCipherEncryptDecrypt:
         assert isinstance(recovered, bytes)
 
     def test_package_size(self) -> None:
-        """Verify Transit Package size: capsule + nonce(12) + tag(16) + ciphertext."""
         cipher = AegisCipher()
         kp = cipher.generate_keypair()
         plaintext = b"Size check"
@@ -140,19 +128,15 @@ class TestAegisCipherEncryptDecrypt:
         assert p1 != p2
 
     def test_alice_bob_flow(self) -> None:
-        """Test the canonical Alice -> Bob flow from AGENTS.md."""
-        # Bob generates keypair
         cipher_bob = AegisCipher(level=SecurityLevel.ML_KEM_768)
         keypair = cipher_bob.generate_keypair()
 
-        # Alice encrypts
         cipher_alice = AegisCipher(level=SecurityLevel.ML_KEM_768)
         package = cipher_alice.encrypt(
             plaintext=b"Datos secretos",
             recipient_public_key=keypair.public_key,
         )
 
-        # Bob decrypts
         plaintext = cipher_bob.decrypt(
             encrypted_package=package,
             secret_key=keypair.secret_key,
@@ -161,7 +145,6 @@ class TestAegisCipherEncryptDecrypt:
         assert plaintext == b"Datos secretos"
 
     def test_multiple_messages_same_keypair(self) -> None:
-        """Multiple messages can be encrypted/decrypted with the same keypair."""
         cipher = AegisCipher()
         kp = cipher.generate_keypair()
 
@@ -176,8 +159,6 @@ class TestAegisCipherEncryptDecrypt:
 
 
 class TestAegisCipherErrors:
-    """Tests de manejo de errores de AegisCipher."""
-
     def test_wrong_key_raises_decryption_error(self) -> None:
         cipher = AegisCipher()
         kp_alice = cipher.generate_keypair()

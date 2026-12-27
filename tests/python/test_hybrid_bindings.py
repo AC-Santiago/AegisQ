@@ -1,9 +1,3 @@
-"""Tests del bridge PyO3 para operaciones hibridas ML-KEM + AES-256-GCM.
-
-Verifica que encrypt_hybrid y decrypt_hybrid funcionan correctamente
-a traves del bridge Rust -> Python.
-"""
-
 import pytest
 
 from aegisq._aegisq_core import (
@@ -20,8 +14,6 @@ from aegisq.exceptions import (
 
 
 class TestEncryptDecryptHybrid:
-    """Tests para encrypt_hybrid y decrypt_hybrid."""
-
     @pytest.fixture()
     def keypair_768(self):
         return generate_keypair(SecurityLevel.ML_KEM_768)
@@ -49,7 +41,6 @@ class TestEncryptDecryptHybrid:
             assert recovered == plaintext, f"Roundtrip failed for {level}"
 
     def test_package_size(self, keypair_768) -> None:
-        """Transit Package = capsule(1088) + nonce(12) + tag(16) + ciphertext(len)."""
         plaintext = b"Size test payload"
         package = encrypt_hybrid(
             keypair_768.public_key, plaintext, SecurityLevel.ML_KEM_768
@@ -59,7 +50,6 @@ class TestEncryptDecryptHybrid:
 
     def test_empty_plaintext(self, keypair_768) -> None:
         package = encrypt_hybrid(keypair_768.public_key, b"", SecurityLevel.ML_KEM_768)
-        # overhead only (capsule + nonce + tag)
         assert len(package) == 1088 + 12 + 16
         recovered = decrypt_hybrid(
             package, keypair_768.secret_key, SecurityLevel.ML_KEM_768
@@ -67,7 +57,7 @@ class TestEncryptDecryptHybrid:
         assert recovered == b""
 
     def test_large_payload(self, keypair_768) -> None:
-        plaintext = b"\x42" * 100_000  # 100 KB
+        plaintext = b"\x42" * 100_000
         package = encrypt_hybrid(
             keypair_768.public_key, plaintext, SecurityLevel.ML_KEM_768
         )
@@ -96,8 +86,6 @@ class TestEncryptDecryptHybrid:
 
 
 class TestHybridErrorHandling:
-    """Tests de manejo de errores en operaciones hibridas."""
-
     @pytest.fixture()
     def keypair_768(self):
         return generate_keypair(SecurityLevel.ML_KEM_768)
@@ -116,7 +104,7 @@ class TestHybridErrorHandling:
             keypair_768.public_key, b"tamper test", SecurityLevel.ML_KEM_768
         )
         tampered = bytearray(package)
-        tampered[-1] ^= 0xFF  # Tamper last byte (ciphertext region)
+        tampered[-1] ^= 0xFF
         with pytest.raises(DecryptionError):
             decrypt_hybrid(
                 bytes(tampered), keypair_768.secret_key, SecurityLevel.ML_KEM_768
@@ -128,7 +116,7 @@ class TestHybridErrorHandling:
             keypair_768.public_key, b"capsule tamper", SecurityLevel.ML_KEM_768
         )
         tampered = bytearray(package)
-        tampered[0] ^= 0xFF  # Tamper capsule
+        tampered[0] ^= 0xFF
         with pytest.raises(DecryptionError):
             decrypt_hybrid(
                 bytes(tampered), keypair_768.secret_key, SecurityLevel.ML_KEM_768
@@ -145,7 +133,6 @@ class TestHybridErrorHandling:
             encrypt_hybrid(b"bad_pk", b"data", SecurityLevel.ML_KEM_768)
 
     def test_decryption_error_is_aegisq_error(self) -> None:
-        """DecryptionError is a subclass of AegisQError."""
         kp = generate_keypair(SecurityLevel.ML_KEM_768)
         package = encrypt_hybrid(kp.public_key, b"test", SecurityLevel.ML_KEM_768)
         tampered = bytearray(package)

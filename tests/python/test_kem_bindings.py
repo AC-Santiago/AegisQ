@@ -1,9 +1,3 @@
-"""Tests del bridge PyO3 para operaciones KEM crudas.
-
-Verifica que las funciones generate_keypair, encapsulate y decapsulate
-se exponen correctamente a Python desde Rust.
-"""
-
 import pytest
 
 from aegisq._aegisq_core import (
@@ -19,12 +13,7 @@ from aegisq.exceptions import (
 )
 
 
-# --- SecurityLevel enum ---
-
-
 class TestSecurityLevel:
-    """Tests para el enum SecurityLevel."""
-
     def test_enum_values_exist(self) -> None:
         assert SecurityLevel.ML_KEM_512 is not None
         assert SecurityLevel.ML_KEM_768 is not None
@@ -39,12 +28,7 @@ class TestSecurityLevel:
         assert "ML_KEM_768" in r
 
 
-# --- generate_keypair ---
-
-
 class TestGenerateKeypair:
-    """Tests para la funcion generate_keypair."""
-
     def test_default_level(self) -> None:
         kp = generate_keypair()
         assert isinstance(kp, KeyPair)
@@ -85,23 +69,15 @@ class TestGenerateKeypair:
         kp = generate_keypair(SecurityLevel.ML_KEM_768)
         r = repr(kp)
         assert "KeyPair" in r
-        # v1.4.0: el repr ya NO expone tamano de claves (informacion que
-        # combinada con otra metadata facilita ataques de correlacion).
-        # En su lugar muestra un fingerprint publico SHA3-256(pk)[:8].
+        # El tamano de las claves facilita ataques de correlacion: solo va el fingerprint.
         assert "fp=" in r
         import re
         assert re.search(r"fp=[0-9a-f]{16}", r) is not None
-        # Tamano de claves NUNCA debe aparecer.
         assert "1184" not in r
         assert "2400" not in r
 
 
-# --- encapsulate / decapsulate ---
-
-
 class TestEncapsulateDecapsulate:
-    """Tests para encapsulate y decapsulate."""
-
     @pytest.fixture()
     def keypair_768(self) -> KeyPair:
         return generate_keypair(SecurityLevel.ML_KEM_768)
@@ -161,20 +137,16 @@ class TestEncapsulateDecapsulate:
         assert ss1 != ss2
 
     def test_implicit_rejection(self, keypair_768: KeyPair) -> None:
-        """Decapsulate with tampered capsule returns a different (pseudorandom) secret."""
         capsule, original_ss = encapsulate(
             keypair_768.public_key, SecurityLevel.ML_KEM_768
         )
-        # Tamper with capsule
         tampered = bytearray(capsule)
         tampered[0] ^= 0xFF
         tampered_capsule = bytes(tampered)
 
-        # Should NOT raise — implicit rejection
         recovered = decapsulate(
             tampered_capsule, keypair_768.secret_key, SecurityLevel.ML_KEM_768
         )
-        # Should return a different secret (not the original)
         assert recovered != original_ss
         assert len(recovered) == 32
 
@@ -189,6 +161,5 @@ class TestEncapsulateDecapsulate:
             decapsulate(capsule, b"too_short", SecurityLevel.ML_KEM_768)
 
     def test_exception_hierarchy(self) -> None:
-        """InvalidParameterError should be a subclass of AegisQError."""
         with pytest.raises(AegisQError):
             encapsulate(b"bad", SecurityLevel.ML_KEM_768)
