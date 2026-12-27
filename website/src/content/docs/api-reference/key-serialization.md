@@ -120,6 +120,18 @@ The blob contains `magic || version || level_id || salt (16 B) || nonce (12 B) |
 
 **Raises:** `RngError` if the OS CSPRNG is unavailable; `OSError` on filesystem failure.
 
+If the file already exists, it is overwritten without warning.
+
+:::caution[File permissions]
+On Linux and macOS, the permissions depend on the `umask`, and other users of the computer can usually read the file. It is still encrypted with your password. After saving the key, leave the file readable only by its owner:
+
+```bash
+chmod 600 private.key
+```
+
+Since 1.8, `save_secret_key` does this for you. On Windows, the file has the permissions of its folder.
+:::
+
 ```python
 from aegisq.keys import save_secret_key
 
