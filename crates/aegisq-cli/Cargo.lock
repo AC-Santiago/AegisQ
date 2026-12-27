@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "aegisq"
-version = "1.8.0-rc1"
+version = "1.8.0"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "aegisq-cli"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "aegisq",
  "getrandom",

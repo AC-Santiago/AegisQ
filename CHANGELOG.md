@@ -9,7 +9,16 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.8.0] - 2026-12-27
+
+Compatible con 1.7.x: los paquetes, streams y claves se leen en ambos sentidos.
+
 ### Added
+- **Comando `aegisq` para cifrar archivos** — Crea claves, cifra, descifra e inspecciona
+  desde la terminal. Va en un crate aparte con versión propia, `aegisq-cli`; el paquete de
+  Python no lo incluye. Diseño en `docs/adr/0002-rust-cli.md`.
 - **Crate de Rust `aegisq` en crates.io** — Publicado desde 1.7.0: `cargo add aegisq`.
 - **Consultas sin clave en el crate de Rust** — `PublicKey::fingerprint`,
   `SecretKey::encrypted_pem_level`, `StreamInspector` y `SecurityLevel::name`. Lo que se
