@@ -149,17 +149,13 @@ mod tests {
     fn test_roundtrip_error_bound() {
         // The error |Decompress(Compress(x)) - x| mod Q must be at most ceil(Q / 2^{d+1})
         for d in [1u32, 4, 5, 10, 11] {
-            let max_error = (Q as u32 + (1u32 << (d + 1)) - 1) / (1u32 << (d + 1));
+            let max_error = (Q as u32).div_ceil(1u32 << (d + 1));
             for x in 0..Q {
                 let c = compress(FieldElement::new(x), d);
                 let x_prime = decompress(c, d).value();
 
                 // Error in Z_q (circular distance)
-                let diff = if x >= x_prime {
-                    x - x_prime
-                } else {
-                    x_prime - x
-                };
+                let diff = x.abs_diff(x_prime);
                 let error = core::cmp::min(diff as u32, Q as u32 - diff as u32);
 
                 assert!(
@@ -200,11 +196,7 @@ mod tests {
         for x in 0..Q {
             let c = compress(FieldElement::new(x), 12);
             let x_prime = decompress(c, 12).value();
-            let diff = if x >= x_prime {
-                x - x_prime
-            } else {
-                x_prime - x
-            };
+            let diff = x.abs_diff(x_prime);
             let error = core::cmp::min(diff, Q - diff);
             assert!(
                 error <= 1,
@@ -218,8 +210,8 @@ mod tests {
     #[test]
     fn test_compress_decompress_poly_roundtrip() {
         let mut coeffs = [FieldElement::ZERO; N];
-        for i in 0..N {
-            coeffs[i] = FieldElement::new(((i * 37 + 13) % Q as usize) as u16);
+        for (i, coeff) in coeffs.iter_mut().enumerate() {
+            *coeff = FieldElement::new(((i * 37 + 13) % Q as usize) as u16);
         }
         let p = Poly::from_coeffs(coeffs);
 
@@ -227,15 +219,11 @@ mod tests {
             let compressed = compress_poly(&p, d);
             let decompressed = decompress_poly(&compressed, d);
 
-            let max_error = (Q as u32 + (1u32 << (d + 1)) - 1) / (1u32 << (d + 1));
+            let max_error = (Q as u32).div_ceil(1u32 << (d + 1));
             for i in 0..N {
                 let orig = p.coeffs()[i].value();
                 let recovered = decompressed.coeffs()[i].value();
-                let diff = if orig >= recovered {
-                    orig - recovered
-                } else {
-                    recovered - orig
-                };
+                let diff = orig.abs_diff(recovered);
                 let error = core::cmp::min(diff as u32, Q as u32 - diff as u32);
                 assert!(
                     error <= max_error,
