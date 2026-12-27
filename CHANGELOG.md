@@ -12,6 +12,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ### Added
 - **Crate de Rust `aegisq` en crates.io** — Publicado desde 1.7.0: `cargo add aegisq`.
 
+### Security
+- **Permisos de la llave privada en disco** — En Linux y macOS, `save_secret_key` crea
+  el archivo con permisos `0600`. Si ya existe, los corrige antes de escribir la llave,
+  y lanza `OSError` sin tocar el contenido si no puede. Hasta 1.7 dependían del `umask`,
+  y otros usuarios del equipo solían poder leer el archivo, que va cifrado con la
+  contraseña. **Corrige los que ya tengas con `chmod 600`.** En Windows no cambia nada.
+
 ---
 
 ## [1.7.0] - 2026-12-27

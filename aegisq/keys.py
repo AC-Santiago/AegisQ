@@ -36,6 +36,8 @@ Ejemplo basico::
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -136,6 +138,21 @@ def load_public_key(
     )
 
 
+def _open_owner_only(path: str, flags: int) -> int:
+    # Sin O_TRUNC: si no se pueden corregir los permisos, la llave anterior sigue intacta.
+    fd = os.open(path, flags & ~os.O_TRUNC, 0o600)
+    try:
+        info = os.fstat(fd)
+        if stat.S_ISREG(info.st_mode):
+            if stat.S_IMODE(info.st_mode) != 0o600:
+                os.fchmod(fd, 0o600)
+            os.ftruncate(fd, 0)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def save_secret_key(
     keypair: KeyPair,
     path: str | Path,
@@ -147,6 +164,11 @@ def save_secret_key(
     La llave **NUNCA** se escribe en texto plano: se cifra con
     AES-256-GCM + HKDF-SHA3-256(``password``).
 
+    Si el archivo ya existe, lo sobrescribe sin avisar. Desde 1.8, en Linux y
+    macOS solo su dueno puede leerlo y escribirlo (``0600``): un archivo nuevo se
+    crea asi, y los permisos de uno que ya existe se corrigen antes de escribir la
+    llave. En Windows los permisos son los de la carpeta.
+
     Args:
         keypair: El ``KeyPair`` del cual exportar la llave privada.
         path: Ruta del archivo destino. Se recomienda extension ``.key``.
@@ -154,10 +176,12 @@ def save_secret_key(
 
     Raises:
         RngError: Si el CSPRNG del OS no esta disponible.
-        OSError: Si no se puede escribir el archivo.
+        OSError: Si no se puede escribir el archivo o corregir sus permisos.
     """
     content = keypair.export_secret_key_pem(password)
-    Path(path).write_text(content, encoding="utf-8")
+    opener = _open_owner_only if os.name == "posix" else None
+    with open(Path(path), "w", encoding="utf-8", opener=opener) as file:
+        file.write(content)
 
 
 def load_secret_key(
