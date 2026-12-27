@@ -168,7 +168,8 @@ secret_key = load_secret_key("alice.key", password=password)
 cipher = AegisCipher(SecurityLevel.ML_KEM_768)
 
 with open("report.pdf.aegisq", "rb") as src, open("report.partial", "wb") as out:
-    for piece in cipher.decrypt_stream(secret_key, iter(lambda: src.read(65536), b"")):
+    chunks = iter(lambda: src.read(65536), b"")
+    for piece in cipher.decrypt_stream(secret_key, chunks):
         out.write(piece)
 ```
 

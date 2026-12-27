@@ -168,7 +168,8 @@ secret_key = load_secret_key("ana.key", password=password)
 cipher = AegisCipher(SecurityLevel.ML_KEM_768)
 
 with open("informe.pdf.aegisq", "rb") as src, open("informe.partial", "wb") as out:
-    for piece in cipher.decrypt_stream(secret_key, iter(lambda: src.read(65536), b"")):
+    chunks = iter(lambda: src.read(65536), b"")
+    for piece in cipher.decrypt_stream(secret_key, chunks):
         out.write(piece)
 ```
 
