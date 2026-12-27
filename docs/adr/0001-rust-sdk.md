@@ -38,7 +38,7 @@ La clave lleva su nivel. Nonces, sales y secretos compartidos no salen del crate
 | Versión | Compartida con Python, como fija D-CORE-006. Primero una `-rc` | Versión propia desde 0.1. Permite romper la API, pero exige una tabla de equivalencias | Nace en 1.x: una ruptura en Rust exige MAJOR para todos |
 | Features | `default` vacía y `hazmat` | Feature `std` con funciones sobre `Read` y `Write` | El usuario escribe el bucle de lectura |
 | `no_std` | `no_std` con `alloc` | Exigir `std` | Sin sistema operativo hay que aportar un backend de `getrandom` |
-| MSRV | 1.87, el mínimo que declara `ctutils`. Subirlo es MINOR y se anota en el changelog | Solo la última estable | Añadir un job de CI |
+| MSRV | 1.87, el mínimo que declara `ctutils`. Subirlo es MINOR y se anota en el changelog | Solo la última estable | Un job de CI más, que prueba el core con esa versión |
 | Compatibilidad | SemVer sobre la raíz del crate. Los formatos de 1.x se siguen leyendo. Los textos de error no son contrato | Prometer también `hazmat` | Congela los nombres de la tabla anterior |
 | Clave pública | `from_bytes` exige coeficientes menores que q (FIPS 203 §7.2) | Validar solo el tamaño | Ninguno. Python hace la misma comprobación desde 1.7 |
 | Datos tras el final | Error en `update`, lleguen en el mismo bloque o en otro posterior | Ignorarlos | Difiere de Python, que lee de un iterador y solo rechaza lo que ya leyó en el bloque del final. Ninguno ve los datos que la aplicación no le entrega |
@@ -58,4 +58,4 @@ Encapsulado KEM directo, exportar la clave secreta sin cifrar, JSON, tamaño de 
 
 ## Antes de publicar
 
-Renombrar, incluir README y licencia en el crate, quitar `publish = false`, añadir un job de CI para la MSRV y obtener una revisión R3/R4 independiente.
+Renombrar, incluir README y licencia en el crate, quitar `publish = false` y obtener una revisión R3/R4 independiente.

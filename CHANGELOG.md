@@ -47,6 +47,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   final de stream válido. `encrypt_stream` de Python ya los omitía desde 1.5.1.
 - **Límite de bloques** — Un stream admite 2^32 - 1 bloques de datos. Al llegar
   al límite devuelve un error en vez de abortar.
+- **Final de stream en el módulo nativo** — `finalize()` del descifrador de
+  `_aegisq_core` da `DecryptionError` con un stream cortado. Antes terminaba sin
+  error. `decrypt_stream` no la usa y ya detectaba el corte.
 
 ### Security
 - **Divisiones por q sobre datos secretos** — `compress`, `FieldElement::new` y
