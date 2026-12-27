@@ -32,6 +32,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
     una función para separarlos.
   - Leer varios streams seguidos del mismo iterador sigue funcionando si cada
     uno termina en su propio bloque. No se pide nada después del final.
+- **Paquete fuente de PyPI** — El sdist ya no lleva las pruebas, los benches ni el
+  ejemplo de Rust.
 - **Claves públicas no válidas** — Al cifrar, encapsular o cargar una clave
   pública se rechazan los coeficientes iguales o mayores que q (FIPS 203 §7.2)
   con `InvalidParameterError`, como ya ocurría con un tamaño incorrecto. Las

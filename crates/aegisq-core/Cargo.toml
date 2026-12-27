@@ -11,6 +11,8 @@ homepage = "https://aegisq.dev"
 documentation = "https://docs.rs/aegisq"
 keywords = ["post-quantum", "ml-kem", "aes-gcm", "encryption", "hybrid"]
 categories = ["cryptography", "no-std"]
+# maturin usa esta misma lista para el sdist de PyPI.
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
 
 [features]
 # Piezas internas para el bridge, los vectores y los benches. Sin promesa de compatibilidad.
