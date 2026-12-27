@@ -38,8 +38,9 @@ description: Glossary of cryptographic and AegisQ-specific terms, plus reference
 | **PEM** | Privacy-Enhanced Mail envelope: ASCII-armored key with `-----BEGIN ... -----` / `-----END ... -----` headers. AegisQ uses an adapted form (RFC 7468). |
 | **JSON Key** | Self-describing key format with `algorithm`, `level`, and `public_key` fields. Useful when the level cannot be conveyed out of band. |
 | **Base64 URL-safe** | Base64 variant that uses `-` and `_` instead of `+` and `/`, and omits `=` padding. Suitable for HTTP headers, URLs, and env vars. |
-| **HKDF** | HMAC-based Key Derivation Function (RFC 5869). AegisQ uses HKDF-SHA3-256 for key wrapping. It is not a password-hardening function; use high-entropy secret input. |
-| **Key Wrap** | Encrypting a key under another key. AegisQ uses AES-256-GCM with a key derived from high-entropy secret input by HKDF-SHA3-256; the API argument is named `password`. |
+| **HKDF** | HMAC-based Key Derivation Function (RFC 5869). AegisQ uses HKDF-SHA3-256 in streaming, and to read secret keys saved with 1.8 or earlier. It does not slow password guessing. |
+| **Argon2id** | Password-based key derivation function (RFC 9106), slow and costly in memory on purpose. Since 1.9, it derives the key that protects a saved secret key. It is not a FIPS-approved algorithm. |
+| **Key Wrap** | Encrypting a key under another key. AegisQ uses AES-256-GCM with a key derived from the `password` argument by Argon2id (HKDF-SHA3-256 up to 1.8). |
 | **Fingerprint** | Truncated public-key identifier: first 8 bytes of `SHA3-256(public_key)` in hex. Used by `KeyPair.__repr__`; not identity authentication, and it enables log correlation. |
 | **Magic** | Internal byte sequence marking an AegisQ encrypted key blob. Validated on load to catch format mismatch. |
 
@@ -52,6 +53,7 @@ description: Glossary of cryptographic and AegisQ-specific terms, plus reference
 | FIPS 203 (ML-KEM) | https://csrc.nist.gov/pubs/fips/203/final |
 | NIST SP 800-38D (AES-GCM) | https://csrc.nist.gov/pubs/sp/800/38/d/final |
 | RFC 5869 (HKDF) | https://www.rfc-editor.org/rfc/rfc5869 |
+| RFC 9106 (Argon2) | https://www.rfc-editor.org/rfc/rfc9106 |
 | RFC 4648 (Base64) | https://www.rfc-editor.org/rfc/rfc4648 |
 | RFC 7468 (PEM) | https://www.rfc-editor.org/rfc/rfc7468 |
 | CRYSTALS-Kyber spec v3.02 | https://pq-crystals.org/kyber/ |

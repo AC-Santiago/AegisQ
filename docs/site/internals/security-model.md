@@ -14,6 +14,7 @@ AegisQ implements ML-KEM and AES-256-GCM. Their security depends on cryptographi
 | Timing defenses | Constant-time capsule comparison and key selection; Barrett reduction | Not an end-to-end side-channel audit |
 | Memory cleanup | Rust buffers that hold ML-KEM secrets, derived keys and AES keys are cleared when released | Not complete erasure: copies on the stack and in Python remain |
 | Integer overflow | `overflow-checks = true` in release builds | Intentional wrapping operations remain explicit exceptions |
+| Password-protected keys | Argon2id since 1.9: 64 MiB, 3 passes, 1 lane | Slows guessing; a weak password is still weak |
 | One-shot nonces | Fresh random 96-bit nonce from the OS per encryption | Random sampling is not a guarantee of uniqueness |
 
 ## IND-CCA2 Security
@@ -24,12 +25,14 @@ ML-KEM is designed for **IND-CCA2** security (Indistinguishability under Adaptiv
 
 `mlkem/decaps.rs` uses `subtle::ConstantTimeEq` to compare capsules and `ConditionallySelectable` to select the output key without a validity-dependent branch. Field arithmetic uses Barrett reduction. These mechanisms do not establish timing immunity for the complete Rust core, FFI bridge, Python runtime, compiler, or hardware.
 
+Argon2id reads memory at addresses that depend on the password during most of its work. This is part of its design, and our check for secret-dependent branches does not cover it.
+
 ## Memory Zeroization
 
 Since 1.7, the Rust core clears the memory that holds these secrets when it releases it, on error paths too:
 
 - **ML-KEM:** seeds, noise, the message, every polynomial, the encoded secret key, the shared secret and the rejection secret.
-- **Derived keys:** the HKDF and HMAC intermediates, and the key that protects a stored secret key.
+- **Derived keys:** the HKDF and HMAC intermediates, the key that protects a stored secret key, and, since 1.9, the 64 MiB that Argon2id uses to derive it.
 - **Hash and cipher objects:** the state of SHA3 and SHAKE, and the expanded AES keys.
 - **`KeyPair`:** its native copy of the secret key, when Python destroys the object.
 
@@ -54,6 +57,10 @@ The Cargo release profile sets `overflow-checks = true`, retaining overflow chec
 If a secret key is compromised, **all payloads encrypted to that key are compromised**. This is inherent to any static key exchange mechanism.
 
 **Risk reduction:** Use independent keypairs per session or message and avoid retaining obsolete keys. `EphemeralSession.close()` marks the session closed and drops its keypair reference; it does not guarantee physical erasure. Forward secrecy additionally requires an appropriate authenticated protocol and secure disposal of past keys. The session helper alone does not provide that guarantee.
+:::
+
+:::caution[Copies of a saved secret key]
+Whoever copies an encrypted key file can guess its password without limit, on their own computers. Argon2id makes each guess slower, not impossible. Files saved with 1.8 or earlier use HKDF, which is very fast, and [changing the password](/api-reference/key-serialization/#change_secret_key_password) does not affect the copies that already exist.
 :::
 
 Public keys must be obtained through a trusted or authenticated channel. Anyone with a public key can encrypt to its holder; successful AES-GCM verification is not proof of sender identity. AegisQ also does not provide replay protection, metadata privacy, or persistent-key storage policy.

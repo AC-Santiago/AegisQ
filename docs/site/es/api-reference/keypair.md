@@ -117,9 +117,9 @@ Retorna la clave pública como **JSON auto-descriptivo** con campos `algorithm`,
 ## Métodos de Exportación de la Clave Secreta
 
 :::caution[Los helpers cifran; el acceso crudo sigue disponible]
-`export_secret_key_raw()` y `export_secret_key_pem()` cifran con **AES-256-GCM** mediante una clave derivada de `password` con **HKDF-SHA3-256**. Perder esa entrada impide recuperar la exportación cifrada. La propiedad `secret_key` sigue exponiendo bytes en texto plano.
+`export_secret_key_raw()` y `export_secret_key_pem()` cifran con **AES-256-GCM** mediante una clave derivada de `password` con **Argon2id** desde 1.9. Perder esa entrada impide recuperar la exportación cifrada. La propiedad `secret_key` sigue exponiendo bytes en texto plano.
 
-HKDF no es una función de endurecimiento de contraseñas y no ralentiza ataques offline como Argon2 o scrypt. Use bytes secretos de alta entropía de un gestor de secretos o CSPRNG, no una contraseña humana débil. Proteja y conserve ese secreto por separado.
+Argon2id hace que cada intento de adivinar la contraseña sea lento y gaste mucha memoria, pero una contraseña débil sigue siendo débil. Use bytes secretos de alta entropía de un gestor de secretos o CSPRNG. Cada exportación tarda décimas de segundo, usa 64 MiB de memoria y lanza `MemoryError` si no hay suficiente. Las versiones hasta 1.8 [no abren estas exportaciones](/es/api-reference/key-serialization/#save_secret_key). Proteja y conserve ese secreto por separado.
 :::
 
 ### `export_secret_key_raw(password: bytes) -> bytes`
