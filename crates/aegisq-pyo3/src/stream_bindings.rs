@@ -11,9 +11,9 @@
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use aegisq_core::AegisQError;
-use aegisq_core::hazmat::kem::SecurityLevel as CoreSecurityLevel;
-use aegisq_core::hazmat::stream::{
+use aegisq::AegisQError;
+use aegisq::hazmat::kem::SecurityLevel as CoreSecurityLevel;
+use aegisq::hazmat::stream::{
     StreamDecryptor as CoreStreamDecryptor, StreamEncryptor as CoreStreamEncryptor,
 };
 
@@ -227,7 +227,7 @@ pub fn stream_decryptor_from_header<'py>(
 /// Test unit: header size matches the convention.
 #[allow(dead_code)]
 pub(crate) fn _header_size_smoke(level: CoreSecurityLevel) -> usize {
-    aegisq_core::hazmat::stream::stream_header_size(level)
+    aegisq::hazmat::stream::stream_header_size(level)
 }
 
 // Tests en Capa 2 via pytest (cubren el flujo end-to-end).

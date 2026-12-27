@@ -95,7 +95,7 @@ Los investigadores que reporten vulnerabilidades válidas serán reconocidos en 
 
 | Crate | Propósito | Alcance |
 |---|---|---|
-| `aegisq-core` (in-tree) | Implementación propia de ML-KEM según FIPS 203 | No se presenta una auditoría independiente de AegisQ |
+| `aegisq` (crate de Rust, en este repositorio) | Implementación propia de ML-KEM según FIPS 203 | No se presenta una auditoría independiente de AegisQ |
 | `aes-gcm` | AES-256-GCM según NIST SP 800-38D; AES según FIPS 197 | RustCrypto; una auditoría upstream no certifica esta integración |
 | `zeroize` | Sobrescritura de buffers sensibles seleccionados | No cubre automáticamente todas las copias Rust/Python |
 | `getrandom` | Aleatoriedad del sistema operativo | Los errores del SO deben propagarse |

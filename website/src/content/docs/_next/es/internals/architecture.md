@@ -164,11 +164,11 @@ aegisq/
 
 | Si ves… | En capa… | Es un bug |
 |---------|----------|-----------|
-| `use pyo3` | `aegisq-core` | ❌ El core no debe conocer Python |
+| `use pyo3` | `aegisq` | ❌ El core no debe conocer Python |
 | Aritmética de retículos | `aegisq-pyo3` | ❌ El FFI no debe implementar crypto |
 | `import _aegisq_core` | código de usuario final | ❌ Los usuarios deben usar la API pública `aegisq` |
-| `use aegisq_core::hazmat::mlkem` | `aegisq-pyo3` | ❌ Los tipos internos de math deben permanecer internos |
-| `println!` / `eprintln!` | `aegisq-core` | ❌ `no_std` + potencial fuga por canal lateral |
+| `use aegisq::hazmat::mlkem` | `aegisq-pyo3` | ❌ Los tipos internos de math deben permanecer internos |
+| `println!` / `eprintln!` | `aegisq` | ❌ `no_std` + potencial fuga por canal lateral |
 
 ## ¿Por qué Tres Capas?
 

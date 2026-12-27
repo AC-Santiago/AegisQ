@@ -1,8 +1,6 @@
 //! The public API as an external crate sees it.
 
-use aegisq_core::{
-    AegisQError, PublicKey, SecretKey, SecurityLevel, StreamDecryptor, StreamEncryptor,
-};
+use aegisq::{AegisQError, PublicKey, SecretKey, SecurityLevel, StreamDecryptor, StreamEncryptor};
 
 /// Capsule, base nonce and chunk size of an ML-KEM-512 stream.
 const HEADER_512: usize = 768 + 12 + 4;

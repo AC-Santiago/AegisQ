@@ -10,9 +10,11 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [Unreleased]
 
 ### Added
-- **SDK de Rust, sin publicar** — `aegisq-core` ofrece `PublicKey`, `SecretKey`,
-  `StreamEncryptor` y `StreamDecryptor`. Lee y escribe los mismos paquetes,
-  streams y archivos de claves que Python. Diseño en `docs/adr/0001-rust-sdk.md`.
+- **Crate de Rust `aegisq`, sin publicar todavía** — Ofrece `PublicKey`,
+  `SecretKey`, `StreamEncryptor` y `StreamDecryptor`. Lee y escribe los mismos
+  paquetes, streams y archivos de claves que Python. El paquete se llamaba
+  `aegisq-core` y nunca se publicó con ese nombre. Tiene su propio README. Diseño en
+  `docs/adr/0001-rust-sdk.md`.
 
 ### Changed
 - **Módulos internos de Rust** — `kem`, `hybrid`, `stream`, `key_wrap` y `mlkem`
@@ -30,6 +32,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
     una función para separarlos.
   - Leer varios streams seguidos del mismo iterador sigue funcionando si cada
     uno termina en su propio bloque. No se pide nada después del final.
+- **Paquete fuente de PyPI** — El sdist ya no lleva las pruebas, los benches ni el
+  ejemplo de Rust.
 - **Claves públicas no válidas** — Al cifrar, encapsular o cargar una clave
   pública se rechazan los coeficientes iguales o mayores que q (FIPS 203 §7.2)
   con `InvalidParameterError`, como ya ocurría con un tamaño incorrecto. Las

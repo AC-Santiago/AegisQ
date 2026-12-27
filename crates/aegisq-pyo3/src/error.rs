@@ -75,23 +75,23 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
 /// Convierte un AegisQError del core a la excepcion Python correspondiente.
 ///
 /// Se usa como funcion en lugar de `impl From` para respetar las orphan rules de Rust
-/// (ni `AegisQError` de aegisq-core ni `PyErr` de pyo3 son tipos locales de este crate).
-pub fn core_error_to_pyerr(err: aegisq_core::AegisQError) -> PyErr {
+/// (ni `AegisQError` de aegisq ni `PyErr` de pyo3 son tipos locales de este crate).
+pub fn core_error_to_pyerr(err: aegisq::AegisQError) -> PyErr {
     match err {
-        aegisq_core::AegisQError::InvalidParameter(msg) => {
+        aegisq::AegisQError::InvalidParameter(msg) => {
             InvalidParameterError::new_err(msg.to_string())
         }
-        aegisq_core::AegisQError::RngError => RngError::new_err("CSPRNG not available"),
-        aegisq_core::AegisQError::DecapsulationError(msg) => {
+        aegisq::AegisQError::RngError => RngError::new_err("CSPRNG not available"),
+        aegisq::AegisQError::DecapsulationError(msg) => {
             DecapsulationError::new_err(msg.to_string())
         }
-        aegisq_core::AegisQError::DecryptionFailed => {
+        aegisq::AegisQError::DecryptionFailed => {
             DecryptionError::new_err("AES-GCM authentication tag verification failed")
         }
-        aegisq_core::AegisQError::Base64DecodeError(msg) => {
+        aegisq::AegisQError::Base64DecodeError(msg) => {
             AegisQError::new_err(format!("base64 decode error: {}", msg))
         }
-        aegisq_core::AegisQError::KeySerializationError(msg) => {
+        aegisq::AegisQError::KeySerializationError(msg) => {
             KeySerializationError::new_err(msg.to_string())
         }
         // El enum es `non_exhaustive`: una variante nueva sigue siendo AegisQError.

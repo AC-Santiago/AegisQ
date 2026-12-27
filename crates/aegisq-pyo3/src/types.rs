@@ -7,8 +7,8 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyTuple};
 
-use aegisq_core::hazmat::kem::{KeyPair as CoreKeyPair, SecurityLevel as CoreSecurityLevel};
-use aegisq_core::hazmat::{key_wrap, pem};
+use aegisq::hazmat::kem::{KeyPair as CoreKeyPair, SecurityLevel as CoreSecurityLevel};
+use aegisq::hazmat::{key_wrap, pem};
 
 use crate::error::core_error_to_pyerr;
 
@@ -31,12 +31,12 @@ pub enum SecurityLevel {
     MlKem1024 = 1024,
 }
 
-impl From<SecurityLevel> for aegisq_core::hazmat::kem::SecurityLevel {
+impl From<SecurityLevel> for aegisq::hazmat::kem::SecurityLevel {
     fn from(level: SecurityLevel) -> Self {
         match level {
-            SecurityLevel::MlKem512 => aegisq_core::hazmat::kem::SecurityLevel::MlKem512,
-            SecurityLevel::MlKem768 => aegisq_core::hazmat::kem::SecurityLevel::MlKem768,
-            SecurityLevel::MlKem1024 => aegisq_core::hazmat::kem::SecurityLevel::MlKem1024,
+            SecurityLevel::MlKem512 => aegisq::hazmat::kem::SecurityLevel::MlKem512,
+            SecurityLevel::MlKem768 => aegisq::hazmat::kem::SecurityLevel::MlKem768,
+            SecurityLevel::MlKem1024 => aegisq::hazmat::kem::SecurityLevel::MlKem1024,
         }
     }
 }
@@ -96,8 +96,8 @@ impl KeyPair {
         // la clave (primeros 8 bytes de SHA3-256(public_key) en hex).
         // Nunca expone bytes crudos de la clave secreta, y la clave
         // publica solo se identifica via su fingerprint truncado.
-        // Detalles: ver `aegisq_core::hazmat::kem::public_key_fingerprint`.
-        let fp = aegisq_core::hazmat::kem::public_key_fingerprint(&self.inner.public_key);
+        // Detalles: ver `aegisq::hazmat::kem::public_key_fingerprint`.
+        let fp = aegisq::hazmat::kem::public_key_fingerprint(&self.inner.public_key);
         alloc::format!("KeyPair(level={:?}, fp={})", self.level(), fp)
     }
 
@@ -106,7 +106,7 @@ impl KeyPair {
     /// Returns:
     ///     str: La clave publica en formato Base64 URL-safe sin padding `=`.
     fn public_key_b64(&self) -> String {
-        aegisq_core::hazmat::kem::public_key_to_b64(&self.inner.public_key)
+        aegisq::hazmat::kem::public_key_to_b64(&self.inner.public_key)
     }
 
     // ── Serializacion v1.3.0 ────────────────────────────────────────
@@ -140,7 +140,7 @@ impl KeyPair {
             SecurityLevel::MlKem768 => "ML_KEM_768",
             SecurityLevel::MlKem1024 => "ML_KEM_1024",
         };
-        let pk_b64 = aegisq_core::hazmat::kem::public_key_to_b64(&self.inner.public_key);
+        let pk_b64 = aegisq::hazmat::kem::public_key_to_b64(&self.inner.public_key);
         alloc::format!(
             "{{\"algorithm\":\"ML-KEM\",\"level\":\"{}\",\"public_key\":\"{}\"}}",
             level_name,
@@ -212,7 +212,7 @@ impl KeyPair {
     fn wrap_secret_key_blob(
         &self,
         password: &[u8],
-    ) -> Result<alloc::vec::Vec<u8>, aegisq_core::AegisQError> {
+    ) -> Result<alloc::vec::Vec<u8>, aegisq::AegisQError> {
         key_wrap::wrap_secret_key(&self.inner.secret_key, password, self.inner.level)
     }
 }

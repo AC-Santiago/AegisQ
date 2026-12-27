@@ -303,7 +303,7 @@ cargo test --workspace
 pytest tests/python/ -v
 
 # Specific test suites
-cargo test -p aegisq-core                     # Core crypto only
+cargo test -p aegisq                     # Core crypto only
 pytest tests/python/test_cipher_api.py        # AegisCipher end-to-end
 pytest tests/python/test_hybrid_bindings.py   # Hybrid bridge
 pytest tests/python/test_kem_bindings.py      # KEM bridge

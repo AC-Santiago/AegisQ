@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "aegisq-core"
+name = "aegisq"
 version = "1.7.0-rc1"
 dependencies = [
  "aes-gcm",
@@ -30,7 +30,7 @@ dependencies = [
 name = "aegisq-pyo3"
 version = "1.7.0-rc1"
 dependencies = [
- "aegisq-core",
+ "aegisq",
  "pyo3",
 ]
 

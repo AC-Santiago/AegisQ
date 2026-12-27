@@ -148,7 +148,7 @@ impl StreamEncryptor {
     /// Encapsula para `public_key` y retorna el header del stream y su cifrador.
     ///
     /// Es la unica via de construccion fuera del modulo: la clave y el nonce base
-    /// son nuevos en cada stream y no salen de aqui.
+    /// son nuevos en cada stream. El llamador no los elige; el nonce va en el header.
     ///
     /// Errors:
     ///     AegisQError::InvalidParameter si la clave o `chunk_size` no son validos.
