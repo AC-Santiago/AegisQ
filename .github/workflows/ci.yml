@@ -60,6 +60,32 @@ jobs:
       - name: Audit dependencies
         run: cargo audit
 
+  # ── Rust mínimo declarado ──────────────────────────────────────────
+  msrv:
+    name: Rust (MSRV)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+
+      # La versión sale del manifiesto para que no se separen.
+      - name: Install the declared minimum Rust version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' crates/aegisq-core/Cargo.toml)
+          test -n "$version"
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+
+      - name: Test the public Rust API
+        run: rustc --version && cargo test -p aegisq-core --locked
+
+      - name: Test with hazmat
+        run: cargo test -p aegisq-core --features hazmat --locked
+
   # ── Job 2: Python — build, test, lint ──────────────────────────────
   test-python:
     name: Python (${{ matrix.os }})
