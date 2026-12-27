@@ -29,6 +29,7 @@ jobs:
       branch: ${{ steps.get-branch.outputs.branch }}
       version: ${{ steps.get-branch.outputs.version }}
       maturin: ${{ steps.get-branch.outputs.maturin }}
+      rc: ${{ steps.get-branch.outputs.rc }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -71,6 +72,7 @@ jobs:
                 echo "::error::Rust y maturin deben ser los de su último RC (${RC:-no hay ninguno})."
                 exit 1
               fi
+              echo "rc=${RC#v}" >> "$GITHUB_OUTPUT"
             fi
           fi
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
@@ -322,9 +324,11 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.check-branch.outputs.version }}
+          RELEASE_RC: ${{ needs.check-branch.outputs.rc }}
         run: |
           python "$RUNNER_TEMP/verifier/verify-release-artifacts.py" verify-rc \
-            --dist "$GITHUB_WORKSPACE/release/dist" --version "$RELEASE_VERSION"
+            --dist "$GITHUB_WORKSPACE/release/dist" --version "$RELEASE_VERSION" \
+            --rc "$RELEASE_RC"
 
   publish-testpypi:
     name: Publish to TestPyPI

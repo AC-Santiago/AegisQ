@@ -277,11 +277,11 @@ class PublishedRcTests(unittest.TestCase):
             return json.dumps({"files": list(self.index.values())}).encode()
         return self.served[url]
 
-    def check(self, error=None, version=VERSION, fetch=None):
+    def check(self, error=None, version=VERSION, fetch=None, rc="1.5.1rc2"):
         stderr = io.StringIO()
         with (mock.patch.object(self.gate, "fetch", fetch or self.fetch),
               mock.patch.object(sys, "argv", ["gate", "verify-rc", "--dist", str(self.final),
-                                              "--version", version]),
+                                              "--version", version, "--rc", rc]),
               contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO())):
             code = self.gate.main()
         self.assertEqual((code, stderr.getvalue()),
@@ -309,11 +309,15 @@ class PublishedRcTests(unittest.TestCase):
         self.check()
         # rc10 is above rc2 numerically, though not alphabetically.
         self.publish(good, self.build("newer", "1.5.1rc10", "1.5.1-rc10", source=b"new\n"))
-        self.check("content differs from 1.5.1rc10: aegisq/cipher.py")
+        self.check("content differs from 1.5.1rc10: aegisq/cipher.py", rc="1.5.1rc10")
+        self.check("highest RC tag is 1.5.1rc2, but TestPyPI has 1.5.1rc10")
         # A partially published higher RC blocks instead of falling back to rc2.
         self.index = {n: e for n, e in self.index.items()
                       if "rc10" not in n or n.endswith(".tar.gz")}
-        self.check("published RC inventory differs from the final matrix")
+        self.check("published RC inventory differs from the final matrix", rc="1.5.1rc10")
+
+    def test_rc_tag_that_was_never_published_is_rejected(self):
+        self.check("highest RC tag is 1.5.1rc3, but TestPyPI has 1.5.1rc2", rc="1.5.1rc3")
 
     def test_incomplete_or_extra_rc_inventory_is_rejected(self):
         error = "published RC inventory differs from the final matrix"
@@ -551,7 +555,7 @@ class WorkflowTests(unittest.TestCase):
             ref("v1.6.0", "main")
             self.assertIn("no hay ninguno", self.run_step("get-branch", repo, "v1.6.0")[0].stdout)
             ref("v1.6.0rc2", "develop")
-            self.assertEqual(self.run_step("get-branch", repo, "v1.6.0")[0].returncode, 0)
+            self.assertEqual(self.run_step("get-branch", repo, "v1.6.0")[1]["rc"], "1.6.0rc2")
             for file, old, new in ((".github/workflows/release.yml", "1.90.0", "1.91.0"),
                                    ("uv.lock", "1.2.3", "1.2.4")):
                 with self.subTest(file=file):
@@ -575,8 +579,9 @@ class WorkflowTests(unittest.TestCase):
                         result, output = self.run_step("get-branch", repo, name)
                         if commit == branch:
                             self.assertEqual(result.returncode, 0, result.stderr)
+                            rc = {"rc": "1.6.0rc2"} if branch == "main" else {}
                             self.assertEqual(output, {"branch": branch, "version": name[1:],
-                                                      "maturin": "1.2.3"})
+                                                      "maturin": "1.2.3", **rc})
                         else:
                             self.assertEqual(result.returncode, 1)
                             self.assertIn(f"no es la punta de {branch}", result.stdout)
@@ -743,6 +748,7 @@ class WorkflowTests(unittest.TestCase):
         compare = jobs["verify-bundle"]["steps"][-1]
         self.assertIn(" verify-rc ", compare["run"])
         self.assertEqual(compare["if"], "needs.check-branch.outputs.branch == 'main'")
+        self.assertEqual(compare["env"]["RELEASE_RC"], "${{ needs.check-branch.outputs.rc }}")
         self.assertNotIn("continue-on-error", compare)
         for name, job in jobs.items():
             self.assertIn("timeout-minutes", job, name)
@@ -784,6 +790,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual([b.get("rust-toolchain") for b in builds if b.get("command") != "sdist"],
                          ["${{ env.RUST_VERSION }}"] * 3)
         self.assertRegex(self.workflow("release")["env"]["RUST_VERSION"], r"^\d+\.\d+\.\d+$")
+        install = self.workflow("secret-branches")["jobs"]["memcheck"]["steps"][1]["run"]
+        self.assertIn("RUST_VERSION", install)
+        self.assertNotIn("stable", install)
 
     def test_required_ci_job_runs_these_tests(self):
         jobs = self.workflow("ci")["jobs"]
