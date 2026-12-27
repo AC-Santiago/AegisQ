@@ -1,5 +1,5 @@
 use pyo3::create_exception;
-use pyo3::exceptions::PyException;
+use pyo3::exceptions::{PyException, PyMemoryError};
 use pyo3::prelude::*;
 
 create_exception!(
@@ -77,6 +77,7 @@ pub fn core_error_to_pyerr(err: aegisq::AegisQError) -> PyErr {
         aegisq::AegisQError::KeySerializationError(msg) => {
             KeySerializationError::new_err(msg.to_string())
         }
+        aegisq::AegisQError::OutOfMemory => PyMemoryError::new_err(err.to_string()),
         // El enum es `non_exhaustive`: una variante nueva sigue siendo AegisQError.
         other => AegisQError::new_err(other.to_string()),
     }

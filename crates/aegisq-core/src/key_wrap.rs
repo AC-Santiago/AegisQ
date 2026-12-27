@@ -1,13 +1,19 @@
-//! Llave secreta cifrada con contrasena: HKDF-SHA3-256 y AES-256-GCM.
+//! Llave secreta cifrada con contrasena. Diseno en `docs/adr/0003-password-key-format.md`.
 //!
-//! `[ "AQPK" | version (1B) | level_id (1B) | salt (16B) | nonce (12B) | ciphertext | tag (16B) ]`
+//! - v2, la que se escribe, con Argon2id:
+//!   `[ "AQPK" | 2 | level_id (1B) | memoria en KiB (4B, BE) | pasadas (1B) | carriles (1B)
+//!   | salt (16B) | nonce (12B) | ciphertext | tag (16B) ]`. Todo lo anterior al nonce son
+//!   los datos asociados de AES-256-GCM.
+//! - v1, hasta 1.8, solo se lee. Con HKDF-SHA3-256 y sin datos asociados:
+//!   `[ "AQPK" | 1 | level_id (1B) | salt (16B) | nonce (12B) | ciphertext | tag (16B) ]`
 //!
-//! - `salt` y `nonce` se generan aqui; el caller no los elige.
-//! - Contrasena incorrecta y blob corrupto dan el mismo error, para no informar al atacante.
+//! `salt` y `nonce` se generan aqui; el caller no los elige. Contrasena incorrecta y blob
+//! alterado dan el mismo error, para no informar al atacante.
 
-use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use alloc::vec::Vec;
+use argon2::{Algorithm, Argon2, Block, Params, Version};
 use zeroize::Zeroizing;
 
 use crate::error::AegisQError;
@@ -17,13 +23,13 @@ use crate::kem::{SecurityLevel, validate_secret_key};
 /// Magic bytes que identifican un blob AegisQ.
 pub const MAGIC: &[u8; 4] = b"AQPK";
 
-/// Version actual del formato de blob.
-pub const VERSION: u8 = 1;
+/// Version del formato que se escribe.
+pub const VERSION: u8 = 2;
 
-/// Header fijo del blob: magic(4) + version(1) + level_id(1) = 6 bytes.
-pub const HEADER_SIZE: usize = 6;
+/// Version anterior, que solo se lee.
+pub const LEGACY_VERSION: u8 = 1;
 
-/// Tamano del salt HKDF en bytes.
+/// Tamano del salt en bytes.
 pub const SALT_SIZE: usize = 16;
 
 /// Tamano del nonce AES-GCM en bytes (96 bits, mismo que hybrid.rs).
@@ -32,8 +38,67 @@ pub const NONCE_SIZE: usize = 12;
 /// Tamano del tag AES-GCM en bytes (128 bits, mismo que hybrid.rs).
 pub const TAG_SIZE: usize = 16;
 
+/// magic(4) + version(1) + level_id(1).
+const LEGACY_HEADER_SIZE: usize = 6;
+
+/// Lo mismo y el coste de Argon2id: memoria(4) + pasadas(1) + carriles(1).
+const HEADER_SIZE: usize = 12;
+
 /// Domain separation string para HKDF-Expand (NIST SP 800-108 style).
 const HKDF_INFO: &[u8] = b"aegisq-key-wrap-v1";
+
+/// Coste de Argon2id, tal como va en el header.
+#[derive(Clone, Copy)]
+struct Cost {
+    memory_kib: u32,
+    passes: u8,
+    lanes: u8,
+}
+
+impl Cost {
+    /// Memoria y pasadas de la segunda opcion de RFC 9106, seccion 4.
+    const DEFAULT: Self = Self {
+        memory_kib: 64 * 1024,
+        passes: 3,
+        lanes: 1,
+    };
+
+    const MAX_LANES: u8 = 4;
+    const MAX_MEMORY_KIB: u32 = 256 * 1024;
+    /// Memoria por pasadas: limita el tiempo que puede exigir un archivo manipulado.
+    const MAX_WORK_KIB: u64 = 1024 * 1024;
+
+    /// Un archivo no puede pedir memoria ni tiempo sin tope.
+    fn check(self) -> Result<Self, AegisQError> {
+        let work = u64::from(self.memory_kib) * u64::from(self.passes);
+        let valid = (1..=Self::MAX_LANES).contains(&self.lanes)
+            && (8 * u32::from(self.lanes)..=Self::MAX_MEMORY_KIB).contains(&self.memory_kib)
+            && (1..=Self::MAX_WORK_KIB).contains(&work);
+        if valid {
+            Ok(self)
+        } else {
+            Err(AegisQError::KeySerializationError(
+                "Argon2id cost out of range in wrapped blob",
+            ))
+        }
+    }
+}
+
+/// Como se deriva la clave de cifrado.
+enum Kdf {
+    Hkdf,
+    Argon2id(Cost),
+}
+
+/// Partes de un blob. Nada esta autenticado hasta descifrarlo.
+struct Parts<'a> {
+    level: SecurityLevel,
+    kdf: Kdf,
+    aad: &'a [u8],
+    salt: &'a [u8; SALT_SIZE],
+    nonce: &'a [u8; NONCE_SIZE],
+    ciphertext: &'a [u8],
+}
 
 fn level_to_id(level: SecurityLevel) -> u8 {
     match level {
@@ -54,11 +119,39 @@ fn id_to_level(id: u8) -> Result<SecurityLevel, AegisQError> {
     }
 }
 
+/// Argon2id con memoria propia: `hash_password_into` no borra la que reserva.
+fn argon2id(
+    password: &[u8],
+    salt: &[u8; SALT_SIZE],
+    cost: Cost,
+) -> Result<Zeroizing<[u8; 32]>, AegisQError> {
+    let rejected = |_| AegisQError::InvalidParameter("Argon2id rejected the password or its cost");
+    let (passes, lanes) = (u32::from(cost.passes), u32::from(cost.lanes));
+    let params = Params::new(cost.memory_kib, passes, lanes, Some(32)).map_err(rejected)?;
+    let mut memory = Zeroizing::new(Vec::new());
+    memory
+        .try_reserve_exact(params.block_count())
+        .map_err(|_| AegisQError::OutOfMemory)?;
+    memory.resize(params.block_count(), Block::default());
+
+    let mut key = Zeroizing::new([0u8; 32]);
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into_with_memory(password, salt, &mut *key, memory.as_mut_slice())
+        .map_err(rejected)?;
+    Ok(key)
+}
+
+fn wrap_cipher(wrap_key: &[u8; 32]) -> Result<Aes256Gcm, AegisQError> {
+    Aes256Gcm::new_from_slice(wrap_key)
+        .map_err(|_| AegisQError::KeySerializationError("invalid derived key length"))
+}
+
 /// Cifra una llave secreta ML-KEM con una contrasena, retorna blob binario opaco.
 ///
 /// # Errors
 /// - `AegisQError::InvalidParameter` si `secret_key.len()` no coincide con `level.secret_key_size()`.
 /// - `AegisQError::RngError` si el CSPRNG no esta disponible.
+/// - `AegisQError::OutOfMemory` si no hay memoria para Argon2id.
 pub fn wrap_secret_key(
     secret_key: &[u8],
     password: &[u8],
@@ -68,7 +161,7 @@ pub fn wrap_secret_key(
     let mut nonce = [0u8; NONCE_SIZE];
     getrandom::fill(&mut salt).map_err(|_| AegisQError::RngError)?;
     getrandom::fill(&mut nonce).map_err(|_| AegisQError::RngError)?;
-    wrap_secret_key_with(secret_key, password, level, salt, nonce)
+    wrap_secret_key_with(secret_key, password, level, Cost::DEFAULT, salt, nonce)
 }
 
 /// Privada: repetir `rng_salt` y `rng_nonce` con la misma contrasena rompe AES-GCM.
@@ -76,6 +169,7 @@ fn wrap_secret_key_with(
     secret_key: &[u8],
     password: &[u8],
     level: SecurityLevel,
+    cost: Cost,
     rng_salt: [u8; SALT_SIZE],
     rng_nonce: [u8; NONCE_SIZE],
 ) -> Result<Vec<u8>, AegisQError> {
@@ -85,115 +179,151 @@ fn wrap_secret_key_with(
         ));
     }
 
-    let wrap_key = hkdf_sha3_256(password, &rng_salt, HKDF_INFO);
-
-    let cipher = Aes256Gcm::new_from_slice(&*wrap_key)
-        .map_err(|_| AegisQError::KeySerializationError("invalid derived key length"))?;
-    let nonce = Nonce::try_from(&rng_nonce[..])
-        .map_err(|_| AegisQError::KeySerializationError("invalid nonce length"))?;
-    let ct_with_tag = cipher
-        .encrypt(&nonce, secret_key)
-        .map_err(|_| AegisQError::KeySerializationError("AES-GCM encrypt failed"))?;
-
-    let mut blob = Vec::with_capacity(HEADER_SIZE + SALT_SIZE + NONCE_SIZE + ct_with_tag.len());
+    let mut blob =
+        Vec::with_capacity(HEADER_SIZE + SALT_SIZE + NONCE_SIZE + secret_key.len() + TAG_SIZE);
     blob.extend_from_slice(MAGIC);
     blob.push(VERSION);
     blob.push(level_to_id(level));
+    blob.extend_from_slice(&cost.memory_kib.to_be_bytes());
+    blob.push(cost.passes);
+    blob.push(cost.lanes);
     blob.extend_from_slice(&rng_salt);
+
+    let cipher = wrap_cipher(&*argon2id(password, &rng_salt, cost)?)?;
+    let payload = Payload {
+        msg: secret_key,
+        aad: &blob,
+    };
+    let ct_with_tag = cipher
+        .encrypt(&Nonce::from(rng_nonce), payload)
+        .map_err(|_| AegisQError::KeySerializationError("AES-GCM encrypt failed"))?;
+
     blob.extend_from_slice(&rng_nonce);
     blob.extend_from_slice(&ct_with_tag);
-
     Ok(blob)
 }
 
-/// Nivel escrito en el header, que solo queda autenticado al descifrar el blob.
-fn read_level(blob: &[u8]) -> Result<SecurityLevel, AegisQError> {
-    if blob.len() < HEADER_SIZE + SALT_SIZE + NONCE_SIZE + TAG_SIZE {
-        return Err(AegisQError::KeySerializationError(
-            "wrapped blob is too short to contain a valid header",
-        ));
+/// Separa un blob y comprueba el coste de Argon2id antes de que se reserve su memoria.
+fn parse(blob: &[u8]) -> Result<Parts<'_>, AegisQError> {
+    const TOO_SHORT: AegisQError =
+        AegisQError::KeySerializationError("wrapped blob is too short to contain a valid header");
+    if blob.len() < LEGACY_HEADER_SIZE + SALT_SIZE + NONCE_SIZE + TAG_SIZE {
+        return Err(TOO_SHORT);
     }
-
     if &blob[..4] != MAGIC {
         return Err(AegisQError::KeySerializationError(
             "invalid magic bytes in wrapped blob",
         ));
     }
 
-    if blob[4] != VERSION {
-        return Err(AegisQError::KeySerializationError(
-            "unsupported wrapped blob version",
-        ));
-    }
+    let (level, kdf, header_size) = match blob[4] {
+        LEGACY_VERSION => (id_to_level(blob[5])?, Kdf::Hkdf, LEGACY_HEADER_SIZE),
+        VERSION => {
+            let level = id_to_level(blob[5])?;
+            check_size(blob, HEADER_SIZE, level)?;
+            let cost = Cost {
+                memory_kib: u32::from_be_bytes([blob[6], blob[7], blob[8], blob[9]]),
+                passes: blob[10],
+                lanes: blob[11],
+            };
+            (level, Kdf::Argon2id(cost.check()?), HEADER_SIZE)
+        }
+        _ => {
+            return Err(AegisQError::KeySerializationError(
+                "unsupported wrapped blob version",
+            ));
+        }
+    };
 
-    id_to_level(blob[5])
+    let aad = match kdf {
+        Kdf::Hkdf => &[][..],
+        Kdf::Argon2id(_) => &blob[..HEADER_SIZE + SALT_SIZE],
+    };
+    let (salt, rest) = blob[header_size..].split_first_chunk().ok_or(TOO_SHORT)?;
+    let (nonce, ciphertext) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
+    Ok(Parts {
+        level,
+        kdf,
+        aad,
+        salt,
+        nonce,
+        ciphertext,
+    })
 }
 
-/// Nivel de un blob sin su contrasena. No esta autenticado: solo se comprueba que el
-/// tamano corresponda.
-///
-/// # Errors
-/// - `AegisQError::KeySerializationError` si el header o el tamano no son validos.
-pub fn wrapped_level(blob: &[u8]) -> Result<SecurityLevel, AegisQError> {
-    let level = read_level(blob)?;
-    if blob.len() != HEADER_SIZE + SALT_SIZE + NONCE_SIZE + level.secret_key_size() + TAG_SIZE {
+fn check_size(blob: &[u8], header_size: usize, level: SecurityLevel) -> Result<(), AegisQError> {
+    if blob.len() != header_size + SALT_SIZE + NONCE_SIZE + level.secret_key_size() + TAG_SIZE {
         return Err(AegisQError::KeySerializationError(
             "wrapped blob size does not match its security level",
         ));
     }
-    Ok(level)
+    Ok(())
 }
 
-/// Descifra un blob y retorna la llave secreta en `Zeroizing<Vec<u8>>`.
+/// Nivel de un blob sin su contrasena. No esta autenticado: solo se comprueba que el
+/// tamano corresponda y que el coste de Argon2id este dentro de los limites.
 ///
 /// # Errors
-/// - `AegisQError::KeySerializationError` si magic/version son invalidos o el blob esta truncado.
+/// - `AegisQError::KeySerializationError` si el header o el tamano no son validos.
+pub fn wrapped_level(blob: &[u8]) -> Result<SecurityLevel, AegisQError> {
+    let parts = parse(blob)?;
+    if matches!(parts.kdf, Kdf::Hkdf) {
+        check_size(blob, LEGACY_HEADER_SIZE, parts.level)?;
+    }
+    Ok(parts.level)
+}
+
+/// Descifra un blob v1 o v2 y retorna la llave secreta en `Zeroizing<Vec<u8>>`.
+///
+/// # Errors
+/// - `AegisQError::KeySerializationError` si magic, version, tamano o coste son invalidos.
 /// - `AegisQError::DecryptionFailed` si la contrasena es incorrecta o el tag AES-GCM no verifica.
 ///   (El error es INDISTINGUIBLE entre "contrasena incorrecta" y "blob corrupto".)
 /// - `AegisQError::InvalidParameter` si la llave ya estaba danada al guardarla.
+/// - `AegisQError::OutOfMemory` si no hay memoria para Argon2id.
 pub fn unwrap_secret_key(
     blob: &[u8],
     password: &[u8],
 ) -> Result<(Zeroizing<Vec<u8>>, SecurityLevel), AegisQError> {
-    let level = read_level(blob)?;
-
-    let salt: [u8; SALT_SIZE] = blob[HEADER_SIZE..HEADER_SIZE + SALT_SIZE]
-        .try_into()
-        .map_err(|_| AegisQError::KeySerializationError("failed to extract salt from blob"))?;
-    let nonce_bytes: [u8; NONCE_SIZE] = blob
-        [HEADER_SIZE + SALT_SIZE..HEADER_SIZE + SALT_SIZE + NONCE_SIZE]
-        .try_into()
-        .map_err(|_| AegisQError::KeySerializationError("failed to extract nonce from blob"))?;
-
-    let ct_with_tag = &blob[HEADER_SIZE + SALT_SIZE + NONCE_SIZE..];
-
-    let wrap_key = hkdf_sha3_256(password, &salt, HKDF_INFO);
+    let parts = parse(blob)?;
+    let wrap_key = match parts.kdf {
+        Kdf::Hkdf => hkdf_sha3_256(password, parts.salt, HKDF_INFO),
+        Kdf::Argon2id(cost) => argon2id(password, parts.salt, cost)?,
+    };
 
     // Un tag invalido es DecryptionFailed, nunca KeySerializationError.
-    let cipher = Aes256Gcm::new_from_slice(&*wrap_key)
-        .map_err(|_| AegisQError::KeySerializationError("invalid derived key length"))?;
-    let nonce = Nonce::try_from(&nonce_bytes[..])
-        .map_err(|_| AegisQError::KeySerializationError("invalid nonce length"))?;
+    let payload = Payload {
+        msg: parts.ciphertext,
+        aad: parts.aad,
+    };
     let plaintext = Zeroizing::new(
-        cipher
-            .decrypt(&nonce, ct_with_tag)
+        wrap_cipher(&wrap_key)?
+            .decrypt(&Nonce::from(*parts.nonce), payload)
             .map_err(|_| AegisQError::DecryptionFailed)?,
     );
 
-    if plaintext.len() != level.secret_key_size() {
+    if plaintext.len() != parts.level.secret_key_size() {
         // Tratar como fallo de autenticacion (no filtrar que el tamano fue incorrecto)
         return Err(AegisQError::DecryptionFailed);
     }
     // El blob es autentico: si falla, la llave ya estaba danada al guardarla.
-    validate_secret_key(&plaintext, level)?;
+    validate_secret_key(&plaintext, parts.level)?;
 
-    Ok((plaintext, level))
+    Ok((plaintext, parts.level))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::kem::generate_keypair;
+    use argon2::{AssociatedData, ParamsBuilder};
+
+    /// El coste minimo: el de verdad solo hace falta en `tests/key_formats.rs`.
+    const CHEAP: Cost = Cost {
+        memory_kib: 8,
+        passes: 1,
+        lanes: 1,
+    };
 
     #[test]
     fn key_damaged_before_wrapping_is_rejected() {
@@ -219,6 +349,7 @@ mod tests {
             &sk,
             b"correct-horse-battery-staple",
             SecurityLevel::MlKem768,
+            CHEAP,
             salt,
             nonce,
         )
@@ -239,8 +370,8 @@ mod tests {
             let sk = generate_keypair(level).unwrap().secret_key;
             let salt = [3u8; SALT_SIZE];
             let nonce = [4u8; NONCE_SIZE];
-            let blob =
-                wrap_secret_key_with(&sk, b"pwd", level, salt, nonce).expect("wrap must succeed");
+            let blob = wrap_secret_key_with(&sk, b"pwd", level, CHEAP, salt, nonce)
+                .expect("wrap must succeed");
             let (recovered, recovered_level) =
                 unwrap_secret_key(&blob, b"pwd").expect("unwrap must succeed");
             assert_eq!(recovered_level, level);
@@ -253,8 +384,9 @@ mod tests {
         let sk = alloc::vec![0x42u8; SecurityLevel::MlKem768.secret_key_size()];
         let salt = [5u8; SALT_SIZE];
         let nonce = [6u8; NONCE_SIZE];
-        let blob = wrap_secret_key_with(&sk, b"correct", SecurityLevel::MlKem768, salt, nonce)
-            .expect("wrap must succeed");
+        let blob =
+            wrap_secret_key_with(&sk, b"correct", SecurityLevel::MlKem768, CHEAP, salt, nonce)
+                .expect("wrap must succeed");
         let result = unwrap_secret_key(&blob, b"WRONG");
         assert!(
             matches!(result, Err(AegisQError::DecryptionFailed)),
@@ -301,7 +433,7 @@ mod tests {
         let sk = alloc::vec![0u8; 100];
         let salt = [7u8; SALT_SIZE];
         let nonce = [8u8; NONCE_SIZE];
-        let result = wrap_secret_key_with(&sk, b"pwd", SecurityLevel::MlKem768, salt, nonce);
+        let result = wrap_secret_key_with(&sk, b"pwd", SecurityLevel::MlKem768, CHEAP, salt, nonce);
         assert!(matches!(result, Err(AegisQError::InvalidParameter(_))));
     }
 
@@ -310,17 +442,74 @@ mod tests {
         let sk = alloc::vec![0u8; SecurityLevel::MlKem768.secret_key_size()];
         let salt = [0xABu8; SALT_SIZE];
         let nonce = [0xCDu8; NONCE_SIZE];
-        let blob = wrap_secret_key_with(&sk, b"pwd", SecurityLevel::MlKem768, salt, nonce)
+        let blob = wrap_secret_key_with(&sk, b"pwd", SecurityLevel::MlKem768, CHEAP, salt, nonce)
             .expect("wrap must succeed");
 
         assert_eq!(&blob[..4], b"AQPK");
-        assert_eq!(blob[4], 1);
+        assert_eq!(blob[4], 2);
         assert_eq!(blob[5], 1);
-        assert_eq!(&blob[6..22], &salt[..]);
-        assert_eq!(&blob[22..34], &nonce[..]);
+        assert_eq!(&blob[6..12], &[0, 0, 0, 8, 1, 1]);
+        assert_eq!(&blob[12..28], &salt[..]);
+        assert_eq!(&blob[28..40], &nonce[..]);
         assert_eq!(
             blob.len(),
             HEADER_SIZE + SALT_SIZE + NONCE_SIZE + sk.len() + TAG_SIZE
         );
+    }
+
+    /// RFC 9106, seccion 5.3.
+    #[test]
+    fn argon2id_rfc9106_vector() {
+        let params = ParamsBuilder::new()
+            .m_cost(32)
+            .t_cost(3)
+            .p_cost(4)
+            .data(AssociatedData::new(&[4; 12]).unwrap())
+            .build()
+            .unwrap();
+        let mut memory = alloc::vec![Block::default(); params.block_count()];
+        let mut tag = [0; 32];
+        Argon2::new_with_secret(&[3; 8], Algorithm::Argon2id, Version::V0x13, params)
+            .unwrap()
+            .hash_password_into_with_memory(&[1; 32], &[2; 16], &mut tag, &mut memory[..])
+            .unwrap();
+        let expected = [
+            0x0d, 0x64, 0x0d, 0xf5, 0x8d, 0x78, 0x76, 0x6c, 0x08, 0xc0, 0x37, 0xa3, 0x4a, 0x8b,
+            0x53, 0xc9, 0xd0, 0x1e, 0xf0, 0x45, 0x2d, 0x75, 0xb6, 0x5e, 0xb5, 0x25, 0x20, 0xe9,
+            0x6b, 0x01, 0xe6, 0x59,
+        ];
+        assert_eq!(tag, expected);
+    }
+
+    #[test]
+    fn altered_or_resized_blob_is_rejected() {
+        for &level in SecurityLevel::all() {
+            let sk = generate_keypair(level).unwrap().secret_key;
+            let (salt, nonce) = ([9; SALT_SIZE], [10; NONCE_SIZE]);
+            let blob = wrap_secret_key_with(&sk, b"pwd", level, CHEAP, salt, nonce).unwrap();
+            assert!(unwrap_secret_key(&blob, b"pwd").is_ok());
+
+            for at in 0..blob.len() {
+                let mut altered = blob.clone();
+                altered[at] ^= 1;
+                assert!(unwrap_secret_key(&altered, b"pwd").is_err(), "byte {at}");
+            }
+            // Un coste valido pero distinto no llega a abrir la llave.
+            for (at, value) in [(9, 16), (10, 2)] {
+                let mut altered = blob.clone();
+                altered[at] = value;
+                let result = unwrap_secret_key(&altered, b"pwd");
+                assert_eq!(result, Err(AegisQError::DecryptionFailed), "byte {at}");
+            }
+            let longer = [&blob[..], &[0]].concat();
+            for resized in (0..blob.len()).map(|n| &blob[..n]).chain([&longer[..]]) {
+                for result in [
+                    unwrap_secret_key(resized, b"pwd").map(|_| ()),
+                    wrapped_level(resized).map(|_| ()),
+                ] {
+                    assert!(matches!(result, Err(AegisQError::KeySerializationError(_))));
+                }
+            }
+        }
     }
 }

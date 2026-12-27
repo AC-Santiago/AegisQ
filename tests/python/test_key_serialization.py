@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import pytest
 
 from aegisq import (
@@ -158,8 +161,8 @@ class TestSecretKeyWrapUnwrap:
         assert blob[:4] == BLOB_MAGIC, (
             f"Blob debe empezar con magic {BLOB_MAGIC!r}, got {blob[:4]!r}"
         )
-        # Version = 1 (byte 4), level_id = 1 para ML_KEM_768 (byte 5)
-        assert blob[4] == 1, f"Version debe ser 1, got {blob[4]}"
+        # Version = 2 (byte 4), level_id = 1 para ML_KEM_768 (byte 5)
+        assert blob[4] == 2, f"Version debe ser 2, got {blob[4]}"
         assert blob[5] == 1, f"level_id para ML_KEM_768 debe ser 1, got {blob[5]}"
 
     def test_export_secret_key_never_exposes_raw_in_pem(self) -> None:
@@ -267,3 +270,24 @@ class TestErrorHandling:
         bad_magic = b"XXXX" + b"\x00" * 100
         with pytest.raises(KeySerializationError):
             load_secret_key_raw(bad_magic, b"pwd")
+
+    @pytest.mark.skipif(sys.platform != "linux", reason="necesita RLIMIT_AS")
+    def test_memory_error_when_there_is_no_memory_for_argon2(self) -> None:
+        # En otro proceso: el limite de memoria no se puede quitar despues.
+        code = """
+import resource
+from pathlib import Path
+from aegisq import MlKem
+
+keypair = MlKem().generate_keypair()
+used = int(Path("/proc/self/statm").read_text().split()[0]) * resource.getpagesize()
+resource.setrlimit(resource.RLIMIT_AS, (used + 32 * 2**20,) * 2)
+try:
+    keypair.export_secret_key_raw(b"pwd")
+except MemoryError as error:
+    print(error)
+"""
+        run = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        )
+        assert run.stdout == "not enough memory to derive a key from the password\n"

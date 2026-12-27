@@ -32,3 +32,10 @@ tempfile = "3.27"
 lto = "fat"
 codegen-units = 1
 overflow-checks = true
+
+# Without optimization, Argon2 takes seconds for each key.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
