@@ -49,6 +49,11 @@ AES-256-GCM para cifrar el payload. ML-KEM no cifra datos de usuario directament
 | Bridge FFI | `crates/aegisq-pyo3/` | Conversión Rust/Python, errores, GIL; importa el core |
 | API Python | `aegisq/` | API pública, validación y ergonomía; usa el bridge |
 
+La CLI, `crates/aegisq-cli/`, no es una capa: es una aplicación que solo usa la API
+pública de Rust, sin `hazmat`. Tiene su propio workspace, `Cargo.lock` y versión
+([ADR 0002](docs/adr/0002-rust-cli.md)). Los comandos de la sección 7 no la cubren:
+ejecutarlos también en su carpeta, y actualizar su lockfile al cambiar la versión del core.
+
 - El core nunca importa PyO3 ni conoce Python.
 - El bridge no implementa matemáticas de retículos ni lógica criptográfica.
 - El usuario final importa desde `aegisq`, no desde `aegisq._aegisq_core`.

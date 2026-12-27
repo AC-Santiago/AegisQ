@@ -49,6 +49,21 @@ updates:
         update-types:
           - "patch"
 
+  # The command line has its own lockfile.
+  - package-ecosystem: "cargo"
+    directory: "/crates/aegisq-cli"
+    target-branch: "develop"
+    open-pull-requests-limit: 5
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Bogota"
+    labels:
+      - "type:chore"
+    commit-message:
+      prefix: "build(deps)"
+
   - package-ecosystem: "uv"
     directory: "/"
     target-branch: "develop"
