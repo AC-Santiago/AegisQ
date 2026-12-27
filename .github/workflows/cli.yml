@@ -41,6 +41,11 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Type the password in a terminal
+        run: uv run tests/prompt.py
+
   msrv:
     name: CLI (MSRV)
     runs-on: ubuntu-latest

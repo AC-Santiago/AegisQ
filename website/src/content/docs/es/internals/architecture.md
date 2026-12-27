@@ -18,7 +18,7 @@ Una aplicación de Python pasa por tres capas: el paquete de Python, el puente y
 
 El núcleo tiene dos entradas:
 
-- **La API pública**, en la raíz del crate: `PublicKey`, `SecretKey`, `StreamEncryptor` y `StreamDecryptor`. Es la que corresponde a las aplicaciones de Rust y está documentada en [docs.rs](https://docs.rs/aegisq).
+- **La API pública**, en la raíz del crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor` y `StreamInspector`, que describe un stream sin necesitar la clave. Es la que corresponde a las aplicaciones de Rust y está documentada en [docs.rs](https://docs.rs/aegisq).
 - **La opción `hazmat`**, que da acceso a partes internas. Está desactivada por defecto, es fácil usarla mal y no promete compatibilidad. La usan el puente, los vectores de prueba, las mediciones de rendimiento y los ejemplos de la web. Las aplicaciones no deberían usarla.
 
 :::caution[Los ejemplos de la web son para aprender]
@@ -115,6 +115,7 @@ También tiene un coste: pasar datos entre Rust y Python crea copias. Y separar 
 - `crates/aegisq-core/src/`: el núcleo. `sdk.rs` es la API pública, `mlkem/` es el algoritmo de FIPS 203, y `hybrid.rs`, `stream.rs` y `key_wrap.rs` son los tres formatos cifrados.
 - `crates/aegisq-core/tests/` y `benches/`: pruebas que usan el crate desde fuera y mediciones de rendimiento. Las demás pruebas de Rust están junto al código que comprueban.
 - `crates/aegisq-pyo3/src/`: el puente.
+- `crates/aegisq-cli/`: `aegisq`, un comando para cifrar archivos desde la terminal. Es una aplicación de Rust que solo usa la API pública, con versión propia.
 - `aegisq/`: el paquete de Python.
 - `tests/python/`: las pruebas de Python y los vectores del NIST.
 - `website/src/content/docs/`: el texto de esta documentación, en inglés y español. La web que lo publica es un proyecto aparte.
@@ -123,7 +124,7 @@ También tiene un coste: pasar datos entre Rust y Python crea copias. Y separar 
 
 ## Cómo se Prueba y se Publica
 
-**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust y Python en Linux y macOS, y las del núcleo en la versión de Rust más antigua admitida. También buscan vulnerabilidades conocidas en las dependencias. En Windows no se ejecutan esas pruebas: antes de publicar una versión, se instala allí y se le pasa una prueba corta. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. Es limitada: no demuestra tiempo constante.
+**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust y Python en Linux y macOS, y las del núcleo en la versión de Rust más antigua admitida. También buscan vulnerabilidades conocidas en las dependencias. En Windows solo se ejecutan las pruebas del comando. El paquete de Python se instala allí y pasa una prueba corta antes de publicar una versión. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. Es limitada: no demuestra tiempo constante.
 
 Las pruebas incluyen vectores públicos del NIST para la generación de claves y la encapsulación. Aportan evidencia, no una certificación: [Cumplimiento FIPS 203](/es/reference/fips203-compliance/) explica su alcance.
 

@@ -8,11 +8,10 @@ Encrypt files for the owner of a public key, from the terminal. It uses
 
 ## Install
 
-It is not on crates.io yet. You need Rust 1.87 or later and a copy of this repository.
-From its root:
+With Rust 1.87 or later:
 
 ```bash
-cargo install --path crates/aegisq-cli --locked
+cargo install aegisq-cli --locked
 ```
 
 The command is called `aegisq`.
@@ -47,6 +46,9 @@ without the old secret key, what was encrypted for it is lost.
 
 `keygen` creates a random password of 150 bits and shows it **only once**. Save it in a
 password manager. Without it, nobody can open the secret key.
+
+When `decrypt` asks for the password, wait for the question before you type or paste it:
+what arrives earlier can be visible on the screen.
 
 You can use your own with `--password-file FILE`. Make it long and random: the format
 does not slow down guessing, so a password that a person can remember is weak. There is no

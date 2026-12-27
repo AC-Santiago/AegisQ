@@ -70,6 +70,15 @@ The core is also published as the Rust crate [`aegisq`](https://crates.io/crates
 cargo add aegisq
 ```
 
+### Command line
+
+[`aegisq-cli`](https://crates.io/crates/aegisq-cli) encrypts files from the terminal. It needs Rust 1.87 or later:
+
+```bash
+cargo install aegisq-cli --locked
+aegisq --help
+```
+
 ---
 
 ## Quick Start

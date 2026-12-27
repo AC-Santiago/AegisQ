@@ -9,7 +9,16 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.8.0] - 2026-12-27
+
+Compatible con 1.7.x: los paquetes, streams y claves se leen en ambos sentidos.
+
 ### Added
+- **Comando `aegisq` para cifrar archivos** — Crea claves, cifra, descifra e inspecciona
+  desde la terminal. Va en un crate aparte con versión propia, `aegisq-cli`; el paquete de
+  Python no lo incluye. Diseño en `docs/adr/0002-rust-cli.md`.
 - **Crate de Rust `aegisq` en crates.io** — Publicado desde 1.7.0: `cargo add aegisq`.
 - **Consultas sin clave en el crate de Rust** — `PublicKey::fingerprint`,
   `SecretKey::encrypted_pem_level`, `StreamInspector` y `SecurityLevel::name`. Lo que se
@@ -415,7 +424,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
