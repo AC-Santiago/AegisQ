@@ -263,7 +263,7 @@ class KeyPair:
 AegisQError(Exception)                          Base exception
 ├── DecapsulationError(AegisQError)             Exported structural error type
 ├── DecryptionError(AegisQError)               AES-GCM auth tag failed (tampered or wrong key)
-├── InvalidParameterError(AegisQError)          Incorrect parameter sizes
+├── InvalidParameterError(AegisQError)          Incorrect sizes, invalid public key or damaged secret key
 ├── KeySerializationError(AegisQError)          Malformed key serialization
 ├── RngError(AegisQError)                      OS CSPRNG unavailable
 └── SessionExpiredError(AegisQError)           Attempted operation on closed EphemeralSession
