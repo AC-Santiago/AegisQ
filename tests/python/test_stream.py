@@ -23,10 +23,12 @@ from __future__ import annotations
 import io
 import os
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
 from aegisq import AegisCipher, SecurityLevel
+from aegisq._aegisq_core import stream_decryptor_from_header, stream_encryptor_new
 from aegisq.exceptions import DecryptionError, InvalidParameterError
 
 
@@ -361,6 +363,53 @@ class TestStreamTrailingData:
         for cut in (1, 16, 20, 21):
             with pytest.raises(DecryptionError):
                 decrypt_all(joined[:-cut])
+
+
+# ── Modulo nativo ──────────────────────────────────────────────────────────
+
+
+class TestNativeStreamEnd:
+    """`finalize` distingue un stream completo de uno cortado."""
+
+    @staticmethod
+    def _start(level: SecurityLevel) -> tuple[Any, bytes, bytes]:
+        kp = AegisCipher(level).generate_keypair()
+        header, enc = stream_encryptor_new(kp.public_key, 64, level)
+        frame, end = enc.encrypt_chunk(b"data"), enc.finalize()
+        dec = stream_decryptor_from_header(header, kp.secret_key, level)
+        return dec, frame, end
+
+    @pytest.mark.parametrize("level", ALL_LEVELS)
+    def test_complete_stream(self, level: SecurityLevel) -> None:
+        dec, frame, end = self._start(level)
+        assert dec.decrypt_chunk(frame[4:-16], frame[-16:]) == b"data"
+        dec.process_eof(end[4:])
+        dec.finalize()
+
+    @pytest.mark.parametrize("level", ALL_LEVELS)
+    @pytest.mark.parametrize("chunks", [0, 1])
+    def test_truncated_stream(self, level: SecurityLevel, chunks: int) -> None:
+        dec, frame, _ = self._start(level)
+        for _ in range(chunks):
+            dec.decrypt_chunk(frame[4:-16], frame[-16:])
+        with pytest.raises(DecryptionError):
+            dec.finalize()
+
+    def test_end_read_as_a_chunk_does_not_complete_the_stream(self) -> None:
+        dec, frame, end = self._start(SecurityLevel.ML_KEM_768)
+        dec.decrypt_chunk(frame[4:-16], frame[-16:])
+        assert dec.decrypt_chunk(b"", end[4:]) == b""
+        with pytest.raises(DecryptionError):
+            dec.finalize()
+
+    def test_data_after_the_end(self) -> None:
+        dec, frame, end = self._start(SecurityLevel.ML_KEM_768)
+        dec.decrypt_chunk(frame[4:-16], frame[-16:])
+        dec.process_eof(end[4:])
+        with pytest.raises(DecryptionError):
+            dec.decrypt_chunk(frame[4:-16], frame[-16:])
+        with pytest.raises(DecryptionError):
+            dec.process_eof(end[4:])
 
 
 # ── Validacion de parametros ───────────────────────────────────────────────
