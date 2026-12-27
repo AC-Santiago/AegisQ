@@ -751,10 +751,10 @@ class WorkflowTests(unittest.TestCase):
                                                 text=True, capture_output=True)
                         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_publishing_actions_and_maturin_are_pinned(self):
+    def test_third_party_actions_and_maturin_are_pinned(self):
         jobs = self.workflow_jobs()
-        for name in PUBLISHERS:
-            for step in jobs[name]["steps"]:
+        for job in jobs.values():
+            for step in job["steps"]:
                 if not step.get("uses", "actions/").startswith("actions/"):
                     self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
         builds = [s["with"] for job in jobs.values() for s in job["steps"]
