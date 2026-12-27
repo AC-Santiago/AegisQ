@@ -28,7 +28,7 @@ use aegisq_core::hazmat::{key_wrap, pem as core_pem};
 ///
 /// Raises:
 ///     KeySerializationError: Si el PEM no tiene header/footer o el Base64 es invalido.
-///     InvalidParameterError: Si el tamano no coincide con el nivel.
+///     InvalidParameterError: Si la llave no es valida para el nivel.
 #[pyfunction]
 #[pyo3(signature = (pem, level=SecurityLevel::MlKem768))]
 pub fn load_public_key_pem<'py>(
@@ -40,8 +40,8 @@ pub fn load_public_key_pem<'py>(
 
     let bytes = core_pem::decode(core_pem::PUBLIC_KEY, pem).map_err(core_error_to_pyerr)?;
 
-    // Validar tamano para el nivel — AegisQError::InvalidParameter se mapea solo
-    kem::validate_public_key_size(&bytes, core_level).map_err(core_error_to_pyerr)?;
+    // Validar tamano y coeficientes — AegisQError::InvalidParameter se mapea solo
+    kem::validate_public_key(&bytes, core_level).map_err(core_error_to_pyerr)?;
 
     Ok(PyBytes::new(py, &bytes))
 }
@@ -58,7 +58,7 @@ pub fn load_public_key_pem<'py>(
 ///
 /// Raises:
 ///     KeySerializationError: Si el JSON es invalido o le faltan campos.
-///     InvalidParameterError: Si el tamano no coincide con el nivel declarado.
+///     InvalidParameterError: Si la llave no es valida para el nivel declarado.
 #[pyfunction]
 pub fn load_public_key_json<'py>(
     py: Python<'py>,

@@ -78,7 +78,8 @@ class MlKem:
             El ``shared_secret`` tiene 32 bytes para todos los niveles.
 
         Raises:
-            InvalidParameterError: Si la clave publica tiene tamano incorrecto.
+            InvalidParameterError: Si la clave publica tiene tamano incorrecto
+                o un coeficiente fuera de rango.
         """
         capsule, shared_secret = _encapsulate(public_key, self._level)
         return bytes(capsule), bytes(shared_secret)
@@ -122,7 +123,7 @@ class MlKem:
         Raises:
             AegisQError: Si el string no es Base64 valido.
             InvalidParameterError: Si el tamano decodificado no corresponde
-                al nivel indicado.
+                al nivel indicado o hay un coeficiente fuera de rango.
 
         Example:
             >>> kem = MlKem()

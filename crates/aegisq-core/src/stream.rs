@@ -151,8 +151,7 @@ impl StreamEncryptor {
     /// son nuevos en cada stream y no salen de aqui.
     ///
     /// Errors:
-    ///     AegisQError::InvalidParameter si el tamano de la clave o `chunk_size`
-    ///         no son validos.
+    ///     AegisQError::InvalidParameter si la clave o `chunk_size` no son validos.
     ///     AegisQError::RngError si el CSPRNG no esta disponible.
     pub fn for_recipient(
         public_key: &[u8],

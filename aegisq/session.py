@@ -96,7 +96,8 @@ class EphemeralSession:
 
         Raises:
             SessionExpiredError: Si la sesion ya fue cerrada.
-            InvalidParameterError: Si la clave publica tiene tamano incorrecto.
+            InvalidParameterError: Si la clave publica tiene tamano incorrecto
+                o un coeficiente fuera de rango.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         self._check_closed()
