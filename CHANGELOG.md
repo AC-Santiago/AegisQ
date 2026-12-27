@@ -9,6 +9,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Changed
+- **Los paquetes de PyPI se construyen con maturin 1.17.0** — Antes, con 1.12.6. No
+  cambian el código ni las dependencias.
+
 ---
 
 ## [1.8.0] - 2026-12-27
