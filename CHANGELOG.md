@@ -11,6 +11,42 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [1.5.1] - 2026-12-27
+
+Versión de mantenimiento. No cambia la API, los parámetros ni los formatos de
+cifrado.
+
+### Security
+- **Dependencias actualizadas** — `ctutils` pasa de 0.4.2 a 0.4.4 por el aviso
+  público RUSTSEC-2026-0385. Llega a través de `aes-gcm` y está incluida en
+  los paquetes de 1.5.0. Se recomienda actualizar.
+
+### Fixed
+- **Datos truncados al cifrar en streaming** — `encrypt_stream` cifraba un bloque
+  vacío como si fuera el final del stream. `decrypt_stream` paraba ahí y omitía,
+  sin ningún error, todo lo que venía después. Ahora los bloques vacíos se
+  omiten al cifrar. Afecta a 1.5.0 y solo a iterables que producen bloques
+  vacíos. El patrón documentado, `iter(lambda: f.read(65536), b"")`, no los
+  produce. **No borres los archivos afectados:** los datos siguen cifrados en
+  ellos y se pueden recuperar con la clave secreta. Si conservas el original,
+  compara y vuelve a cifrar.
+- **Tipos de excepciones en Python** — El stub ya no declara
+  `InvalidParameterError` como subclase de `ValueError`. En ejecución siempre
+  ha heredado solo de `AegisQError`. El código tipado que lo capturaba con
+  `except ValueError` debe usar `except InvalidParameterError` o
+  `except AegisQError`.
+- **Compilación en ARM** — `target-cpu=x86-64-v3` se limita a destinos x86-64.
+  Con versiones recientes de Rust, ese valor impedía compilar en macOS con
+  Apple Silicon.
+
+### Changed
+- PyO3 pasa de 0.29.2 a 0.29.3.
+- **README y docstrings** — Describen con precisión los límites de seguridad: la
+  limpieza de memoria no cubre todas las claves ni las copias de Python, y
+  `EphemeralSession` no garantiza forward secrecy. También corrigen el ejemplo
+  de `aegisq.keys` y los errores que lanzan las funciones deterministas. Estas
+  aclaraciones no cambian el comportamiento.
+
 ## [1.5.0] - 2026-08-21
 
 ### Added
@@ -270,7 +306,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.0...v1.3.1

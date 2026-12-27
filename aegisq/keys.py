@@ -26,7 +26,7 @@ Ejemplo basico::
     save_secret_key(keypair, "private.key", password=b"s3cr3t")
 
     # Cargar desde disco
-    pub_key = load_public_key("recipient.pem")
+    pub_key = load_public_key("recipient.pem", level=SecurityLevel.ML_KEM_768)
     sec_key = load_secret_key("private.key", password=b"s3cr3t")
 
     # Usar
