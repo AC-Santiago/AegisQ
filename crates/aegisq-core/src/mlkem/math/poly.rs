@@ -10,7 +10,7 @@
 
 use crate::mlkem::math::field::FieldElement;
 use crate::mlkem::math::ntt;
-use crate::mlkem::params::{N, Q};
+use crate::mlkem::params::N;
 
 // ---------------------------------------------------------------------------
 // Poly — a polynomial in R_q = Z_q[X]/(X^256 + 1)
@@ -163,8 +163,8 @@ impl Poly {
             let c0 = (b0 | ((b1 & 0x0F) << 8)) as u16;
             // c1 = (b1 >> 4) | b2 << 4
             let c1 = (((b1 >> 4) | (b2 << 4)) & 0xFFF) as u16;
-            poly.coeffs[2 * i] = FieldElement::new(c0 % Q);
-            poly.coeffs[2 * i + 1] = FieldElement::new(c1 % Q);
+            poly.coeffs[2 * i] = FieldElement::new(c0);
+            poly.coeffs[2 * i + 1] = FieldElement::new(c1);
         }
         poly
     }
@@ -334,6 +334,7 @@ impl PolyVec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mlkem::params::Q;
 
     // --- Poly construction ---
 
