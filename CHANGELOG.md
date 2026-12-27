@@ -9,6 +9,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.6.0] - 2026-12-27
+
+Versión compatible con 1.5.x. No cambia los parámetros ni los formatos de cifrado.
+Con ella, la línea 1.5.x deja de recibir parches.
+
 ### Added
 - **Consulta de niveles de seguridad** — `SecurityLevel::all()` en Rust define
   el catálogo de niveles admitidos. `SecurityLevel.all()` en Python devuelve
@@ -317,7 +324,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.3.1...v1.4.0
