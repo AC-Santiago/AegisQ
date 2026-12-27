@@ -5,7 +5,7 @@ publicada **no se puede borrar ni sustituir**: solo retirar con `cargo yank`. Es
 que proyectos nuevos la elijan, pero quien ya la tiene en su `Cargo.lock` la sigue
 descargando, y su código sigue siendo público.
 
-El nombre también es definitivo: la primera publicación lo reserva para esa cuenta.
+El nombre también es definitivo: quedó reservado con la primera publicación, 1.7.0-rc1.
 
 ## Orden
 
@@ -40,10 +40,13 @@ ejecución manual reciente de `Latest compatible dependencies`.
 
 ## Publicar
 
+La cuenta de crates.io necesita un correo verificado, en `Account Settings`. Sin él, la
+subida falla con un error 400.
+
 Lo hace Santiago, o alguien con su permiso expreso. El token se crea en crates.io con
-caducidad corta y limitado al crate `aegisq`: alcance `publish-new` la primera vez y
-`publish-update` después. No se escribe en el chat, en el repositorio ni en la línea de
-comandos: `cargo login` lo pide por la entrada estándar.
+caducidad corta, limitado al crate `aegisq` y con alcance `publish-update` (la primera
+publicación usó `publish-new`). Si ya caducó, se crea otro. No se escribe en el chat, en
+el repositorio ni en la línea de comandos: `cargo login` lo pide por la entrada estándar.
 
 ```bash
 cargo login
@@ -57,7 +60,9 @@ publica nunca.
 ## Verificar
 
 1. La página de crates.io muestra la versión, el README y la licencia.
-2. docs.rs termina de generar la documentación y no muestra `hazmat`.
+2. docs.rs termina de generar la documentación y no muestra `hazmat`. Tarda entre uno y
+   dos minutos. Mientras tanto responde 404, o `"doc_status": false` en
+   `https://docs.rs/crate/aegisq/X.Y.Z/status.json`: no es un fallo, hay que esperar.
 3. En un proyecto nuevo, `cargo add aegisq@X.Y.Z` y el primer ejemplo del README
    compilan y funcionan. Para una candidata, con el sufijo `-rcN`.
 4. Un archivo cifrado con ese proyecto se descifra con el paquete de PyPI de la misma
@@ -66,6 +71,8 @@ publica nunca.
 ## Si algo falla
 
 - **Antes de que `cargo publish` suba el paquete:** no se ha publicado nada. Corregir y
+  repetir.
+- **La subida da un error 400:** comprobar que el correo de la cuenta está verificado, y
   repetir.
 - **`cargo publish` se corta o agota la espera:** mirar en crates.io si la versión
   existe antes de repetir. Si existe, seguir con la verificación.
