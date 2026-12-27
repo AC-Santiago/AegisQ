@@ -93,6 +93,19 @@ class TestStreamRoundtrip:
         )
         assert decrypted == b""
 
+    @pytest.mark.parametrize(
+        "chunks",
+        [[b"a", b"", b"b"], [b"", b"a"], [b"a", b""], [b"", b""]],
+    )
+    def test_empty_chunks_do_not_end_the_stream(self, chunks: list[bytes]) -> None:
+        """Un chunk vacio no debe emitir un frame igual al EOF marker."""
+        cipher = AegisCipher()
+        kp = cipher.generate_keypair()
+
+        encrypted = b"".join(cipher.encrypt_stream(kp.public_key, chunks))
+        decrypted = b"".join(cipher.decrypt_stream(kp.secret_key, [encrypted]))
+        assert decrypted == b"".join(chunks)
+
     @pytest.mark.parametrize("level", ALL_LEVELS)
     def test_roundtrip_large_plaintext(self, level: SecurityLevel) -> None:
         """Stream con plaintext > 64 KiB: cubre el counter en multiples chunks."""

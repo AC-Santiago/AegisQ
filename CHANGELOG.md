@@ -13,8 +13,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [1.5.1] - 2026-12-27
 
-Versión de mantenimiento. No cambia la API en ejecución, los parámetros ni los
-formatos de cifrado.
+Versión de mantenimiento. No cambia la API, los parámetros ni los formatos de
+cifrado.
 
 ### Security
 - **Dependencias actualizadas** — `ctutils` pasa de 0.4.2 a 0.4.4 por el aviso
@@ -22,6 +22,13 @@ formatos de cifrado.
   los paquetes de 1.5.0. Se recomienda actualizar.
 
 ### Fixed
+- **Pérdida de datos al cifrar en streaming** — `encrypt_stream` cifraba un
+  bloque vacío como si fuera el final del stream. Al descifrar se perdía, sin
+  ningún error, todo lo que venía después. Ahora los bloques vacíos se omiten.
+  Afecta a 1.5.0 y solo a iterables que producen bloques vacíos. El patrón
+  documentado, `iter(lambda: f.read(65536), b"")`, no los produce. Si cifraste
+  datos con otro tipo de iterable, comprueba que se descifran completos y, si
+  no, vuelve a cifrarlos desde el original.
 - **Tipos de excepciones en Python** — El stub ya no declara
   `InvalidParameterError` como subclase de `ValueError`. En ejecución siempre
   ha heredado solo de `AegisQError`. El código tipado que lo capturaba con
@@ -35,8 +42,9 @@ formatos de cifrado.
 - PyO3 pasa de 0.29.2 a 0.29.3.
 - **README y docstrings** — Describen con precisión los límites de seguridad: la
   limpieza de memoria no cubre todas las claves ni las copias de Python, y
-  `EphemeralSession` no garantiza forward secrecy. El comportamiento es el
-  mismo que en 1.5.0.
+  `EphemeralSession` no garantiza forward secrecy. También corrigen el ejemplo
+  de `aegisq.keys` y los errores que lanzan las funciones deterministas. Estas
+  aclaraciones no cambian el comportamiento.
 
 ## [1.5.0] - 2026-08-21
 
