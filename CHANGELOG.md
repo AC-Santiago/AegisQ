@@ -9,6 +9,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- **Crate de Rust `aegisq` en crates.io** — Publicado desde 1.7.0: `cargo add aegisq`.
+
 ---
 
 ## [1.7.0] - 2026-12-27

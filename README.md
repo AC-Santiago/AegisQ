@@ -62,6 +62,14 @@ python -m pip install maturin
 maturin develop --release
 ```
 
+### Rust
+
+The core is also published as the Rust crate [`aegisq`](https://crates.io/crates/aegisq), documented on [docs.rs](https://docs.rs/aegisq):
+
+```bash
+cargo add aegisq
+```
+
 ---
 
 ## Quick Start

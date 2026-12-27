@@ -78,7 +78,7 @@ Unlike ML-KEM's silent rejection, a failed AES-GCM auth tag **always** raises `D
 
 ## Rust Internal API
 
-Internal API, available only with the `hazmat` feature of `aegisq`. It has no compatibility promise. The `aegisq` crate is not published on crates.io.
+Internal API, available only with the `hazmat` feature of `aegisq`. It has no compatibility promise. The `aegisq` crate is published on [crates.io](https://crates.io/crates/aegisq), and its public API is documented on [docs.rs](https://docs.rs/aegisq).
 
 ```rust
 use aegisq::{SecurityLevel, hazmat::hybrid};

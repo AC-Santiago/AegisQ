@@ -56,6 +56,6 @@ Encapsulado KEM directo, exportar la clave secreta sin cifrar, JSON, tamaño de 
 - **Canales laterales.** Ya no hay divisiones por q ni ramas sobre secretos en las funciones revisadas del core. En WebAssembly, el compilador convierte la máscara de `ct_reduce_once` en un `select` que depende de un valor secreto, y no se ha comprobado qué hace cada motor con él. Nada de esto demuestra tiempo constante.
 - **Dependencias.** Quien instale el crate no usa nuestro `Cargo.lock` y recibe las versiones compatibles más recientes. `latest-dependencies.yml` las prueba cada semana. Con Rust 1.87, las últimas de `aes` y `keccak` ya piden 1.89: Cargo elige otras compatibles solo con el resolver 3, el de la edición 2024.
 
-## Antes de publicar
+## Publicación
 
-El crate está preparado: nombre, README, licencia y metadatos. La revisión independiente de 1.7 no encontró fallos de seguridad que corregir. Falta el permiso de Santiago para publicar en crates.io, y después se sigue el [runbook](../publicar-crate-rust.md).
+El crate se publicó en [crates.io](https://crates.io/crates/aegisq) el 27 de diciembre de 2026, con permiso de Santiago: primero 1.7.0-rc1 y después 1.7.0. La revisión independiente de 1.7 no había encontrado fallos de seguridad que corregir. Cada versión nueva necesita el permiso de Santiago y sigue el [runbook](../publicar-crate-rust.md).

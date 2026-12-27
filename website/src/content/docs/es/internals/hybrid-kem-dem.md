@@ -78,7 +78,7 @@ A diferencia del rechazo silencioso de ML-KEM, una falla en el auth tag de AES-G
 
 ## API Interna de Rust
 
-API interna, disponible solo con la feature `hazmat` de `aegisq`. No tiene promesa de compatibilidad. El crate `aegisq` no está publicado en crates.io.
+API interna, disponible solo con la feature `hazmat` de `aegisq`. No tiene promesa de compatibilidad. El crate `aegisq` está publicado en [crates.io](https://crates.io/crates/aegisq), y su API pública está documentada en [docs.rs](https://docs.rs/aegisq).
 
 ```rust
 use aegisq::{SecurityLevel, hazmat::hybrid};
