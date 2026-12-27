@@ -1,19 +1,6 @@
-//! Mapeo de errores Rust (AegisQError) a excepciones Python (PyException).
-//!
-//! Define excepciones customizadas como subclases de Exception para
-//! que el usuario Python pueda hacer catch especifico.
-
 use pyo3::create_exception;
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
-
-// Jerarquia de excepciones:
-// AegisQError(Exception)
-// ├── DecapsulationError(AegisQError)
-// ├── DecryptionError(AegisQError)
-// ├── InvalidParameterError(AegisQError)
-// ├── RngError(AegisQError)
-// └── KeySerializationError(AegisQError)
 
 create_exception!(
     aegisq,
@@ -52,7 +39,6 @@ create_exception!(
     "Invalid key serialization format (PEM header, JSON, magic bytes, truncated blob)."
 );
 
-/// Registra las excepciones customizadas en el modulo Python.
 pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("AegisQError", m.py().get_type::<AegisQError>())?;
     m.add(
@@ -72,10 +58,7 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-/// Convierte un AegisQError del core a la excepcion Python correspondiente.
-///
-/// Se usa como funcion en lugar de `impl From` para respetar las orphan rules de Rust
-/// (ni `AegisQError` de aegisq ni `PyErr` de pyo3 son tipos locales de este crate).
+/// Funcion y no `impl From`: ni `AegisQError` ni `PyErr` son tipos de este crate (orphan rule).
 pub fn core_error_to_pyerr(err: aegisq::AegisQError) -> PyErr {
     match err {
         aegisq::AegisQError::InvalidParameter(msg) => {

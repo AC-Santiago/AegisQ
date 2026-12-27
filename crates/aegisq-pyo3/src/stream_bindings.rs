@@ -1,13 +1,3 @@
-//! Bindings PyO3 para streaming (encrypt_stream / decrypt_stream).
-//!
-//! Expone:
-//! - `stream_encryptor_new` — encapsula + crea un StreamEncryptor.
-//! - `stream_decryptor_from_header` — decapsula + crea un StreamDecryptor.
-//!
-//! Los handles retornados son stateful: conservan el shared_secret y
-//! el chunk_index internamente. Los metodos `encrypt_chunk` / `decrypt_chunk`
-//! liberan el GIL durante la operacion AES-GCM (via `py.detach`).
-
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -20,7 +10,6 @@ use aegisq::hazmat::stream::{
 use crate::error::core_error_to_pyerr;
 use crate::types::SecurityLevel;
 
-/// Constante: tamano del tag AES-GCM (16 bytes).
 const AES_GCM_TAG_SIZE: usize = 16;
 
 /// Handle de cifrador de stream. Conserva el shared_secret entre llamadas.
@@ -224,10 +213,7 @@ pub fn stream_decryptor_from_header<'py>(
     }
 }
 
-/// Test unit: header size matches the convention.
 #[allow(dead_code)]
 pub(crate) fn _header_size_smoke(level: CoreSecurityLevel) -> usize {
     aegisq::hazmat::stream::stream_header_size(level)
 }
-
-// Tests en Capa 2 via pytest (cubren el flujo end-to-end).

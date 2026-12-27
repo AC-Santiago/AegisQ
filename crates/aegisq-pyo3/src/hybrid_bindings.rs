@@ -1,8 +1,3 @@
-//! Bindings PyO3 para operaciones hibridas ML-KEM + AES-256-GCM.
-//!
-//! Expone encrypt_hybrid y decrypt_hybrid que realizan el flujo completo
-//! KEM-DEM: encapsulacion de clave + cifrado autenticado del payload.
-
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
