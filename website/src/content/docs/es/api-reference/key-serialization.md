@@ -118,7 +118,19 @@ El archivo luce así:
 
 El blob contiene `magic || version || level_id || salt (16 B) || nonce (12 B) || ciphertext || tag (16 B)`. El bridge usa `getrandom::fill` para generar salt y nonce frescos y propaga los fallos del RNG; las exportaciones son aleatorias, no garantizadamente distintas.
 
-**Lanza:** `RngError` si el CSPRNG del OS no está disponible; `OSError` si no se puede escribir el archivo.
+**Lanza:** `RngError` si el CSPRNG del SO no está disponible; `OSError` ante un fallo del sistema de archivos.
+
+Si el archivo ya existe, se sobrescribe sin avisar.
+
+:::caution[Permisos del archivo]
+En Linux y macOS, los permisos dependen del `umask`, y otros usuarios del equipo suelen poder leer el archivo. Sigue cifrado con tu contraseña. Después de guardar la clave, deja el archivo solo para su dueño:
+
+```bash
+chmod 600 private.key
+```
+
+Desde 1.8, `save_secret_key` lo hace por ti. En Windows, el archivo tiene los permisos de su carpeta.
+:::
 
 ```python
 from aegisq.keys import save_secret_key

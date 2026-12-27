@@ -16,6 +16,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   lee de un stream o de una clave cifrada no está autenticado, y la huella, de 64 bits,
   no prueba de quién es una clave. Los formatos no cambian.
 
+### Security
+- **Permisos de la llave privada en disco** — En Linux y macOS, `save_secret_key` crea
+  el archivo con permisos `0600`. Si ya existe, los corrige antes de escribir la llave,
+  y lanza `OSError` sin tocar el contenido si no puede. En unidades sin permisos, como
+  FAT o exFAT, decide cómo está montada la unidad. Hasta 1.7 dependían del `umask`,
+  y otros usuarios del equipo solían poder leer el archivo, que va cifrado con la
+  contraseña. **Corrige los que ya tengas con `chmod 600`.** En Windows no cambia nada.
+
 ---
 
 ## [1.7.0] - 2026-12-27
