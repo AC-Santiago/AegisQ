@@ -229,6 +229,18 @@ def test_open_file_without_a_name_is_written(tmp_path: Path, keypair: KeyPair) -
     assert os.listdir(tmp_path) == []
 
 
+def test_key_that_another_program_has_open_can_be_saved(
+    tmp_path: Path, keypair: KeyPair
+) -> None:
+    # Windows no deja sustituir un archivo abierto: se escribe encima.
+    path = tmp_path / "private.key"
+    path.write_text("previous key")
+    with path.open():
+        save_secret_key(keypair, path, password=PASSWORD)
+    assert _loads(path, keypair)
+    assert os.listdir(tmp_path) == ["private.key"]
+
+
 @posix_only
 def test_empty_file_that_is_already_open_gets_the_key(keypair: KeyPair) -> None:
     with tempfile.NamedTemporaryFile() as file:
