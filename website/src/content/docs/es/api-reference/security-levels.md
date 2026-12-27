@@ -37,6 +37,16 @@ cipher_768 = AegisCipher(level=SecurityLevel.ML_KEM_768)    # Categoría 3 (pred
 cipher_1024 = AegisCipher(level=SecurityLevel.ML_KEM_1024)  # Categoría 5, claves más grandes
 ```
 
+### Consultar los niveles admitidos (experimental)
+
+```python
+from aegisq import SecurityLevel
+
+niveles = SecurityLevel.all()
+```
+
+Este experimento devuelve una tupla inmutable en orden ascendente (512, 768, 1024) a partir de `SecurityLevel::all()` del núcleo. No cambia el nivel predeterminado, los parámetros, los formatos ni la compatibilidad del entorno. No está disponible en las versiones publicadas.
+
 ## Parámetros del Núcleo (FIPS 203)
 
 Estos son los parámetros internos de ML-KEM para cada nivel de seguridad:

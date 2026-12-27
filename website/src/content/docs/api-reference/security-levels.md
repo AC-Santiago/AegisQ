@@ -37,6 +37,16 @@ cipher_768 = AegisCipher(level=SecurityLevel.ML_KEM_768)    # Category 3 (defaul
 cipher_1024 = AegisCipher(level=SecurityLevel.ML_KEM_1024)  # Category 5, largest keys
 ```
 
+### Discover supported levels (experimental)
+
+```python
+from aegisq import SecurityLevel
+
+supported = SecurityLevel.all()
+```
+
+This experiment returns an immutable tuple in ascending order (512, 768, 1024) from the Core's `SecurityLevel::all()` list. It does not change the default, parameters, formats, or deployment compatibility. It is not available in current releases.
+
 ## Core Parameters (FIPS 203)
 
 These are the internal ML-KEM parameters for each security level:

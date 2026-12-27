@@ -6,7 +6,7 @@
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyTuple};
 
 use aegisq_core::kem::SecurityLevel as CoreSecurityLevel;
 use aegisq_core::key_wrap;
@@ -39,6 +39,20 @@ impl From<SecurityLevel> for aegisq_core::kem::SecurityLevel {
             SecurityLevel::MlKem768 => aegisq_core::kem::SecurityLevel::MlKem768,
             SecurityLevel::MlKem1024 => aegisq_core::kem::SecurityLevel::MlKem1024,
         }
+    }
+}
+
+#[pymethods]
+impl SecurityLevel {
+    /// Returns supported parameter sets as an immutable tuple, in ascending order.
+    #[staticmethod]
+    fn all(py: Python<'_>) -> PyResult<Bound<'_, PyTuple>> {
+        let levels = CoreSecurityLevel::all().iter().map(|level| match level {
+            CoreSecurityLevel::MlKem512 => Self::MlKem512,
+            CoreSecurityLevel::MlKem768 => Self::MlKem768,
+            CoreSecurityLevel::MlKem1024 => Self::MlKem1024,
+        });
+        PyTuple::new(py, levels)
     }
 }
 

@@ -23,6 +23,11 @@ pub enum SecurityLevel {
 }
 
 impl SecurityLevel {
+    /// Returns the supported parameter sets in ascending order, without allocating.
+    pub const fn all() -> &'static [Self] {
+        &[Self::MlKem512, Self::MlKem768, Self::MlKem1024]
+    }
+
     /// Tamano de la clave publica en bytes.
     pub const fn public_key_size(&self) -> usize {
         match self {

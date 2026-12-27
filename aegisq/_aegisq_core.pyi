@@ -45,6 +45,11 @@ class SecurityLevel:
     ML_KEM_768: SecurityLevel
     ML_KEM_1024: SecurityLevel
 
+    @staticmethod
+    def all() -> tuple[SecurityLevel, ...]:
+        """Return the supported parameter sets in ascending order."""
+        ...
+
 # --- Clases ---
 
 class KeyPair:
