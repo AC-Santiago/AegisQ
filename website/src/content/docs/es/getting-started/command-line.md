@@ -95,13 +95,13 @@ aegisq inspect informe.pdf.aegisq
 informe.pdf.aegisq: encrypted stream for an ML-KEM-768 key, 26 bytes of data, complete. Not verified: that needs the key
 ```
 
-Es una descripción, no una comprobación: alguien pudo modificar el archivo. Solo `decrypt` lo verifica.
+Es una descripción, no una comprobación: alguien pudo modificar el archivo. Solo `decrypt` lo verifica. Si a un archivo le falta el final, `inspect` dice `INCOMPLETE`.
 
 ## Opciones
 
 | Opción | Se usa con | Qué hace |
 |---|---|---|
-| `-o` | `keygen`, `encrypt`, `decrypt` | Elige el nombre del resultado. En `keygen` es obligatoria y va sin extensión |
+| `-o` | `keygen`, `encrypt`, `decrypt` | Elige el nombre del resultado. En `keygen` es obligatoria y va sin extensión. En `decrypt` también es obligatoria si el archivo no termina en `.aegisq` |
 | `-r` | `encrypt` | La clave pública de quien recibirá el archivo |
 | `-k` | `decrypt` | La clave secreta que abre el archivo |
 | `--level` | `keygen` | `512`, `768` o `1024`. Sin ella, `768`. Vea los [niveles de seguridad](/es/api-reference/security-levels/) |
@@ -142,15 +142,15 @@ Proteja ese archivo para que solo pueda leerlo la cuenta que ejecuta el script. 
 
 Si usa una contraseña propia, que sea larga y aleatoria. El formato no frena a quien prueba muchas contraseñas, así que una fácil de recordar protege poco.
 
-El código de salida indica qué pasó. Los errores se escriben en la salida de error, nunca mezclados con el resultado:
+El código de salida indica qué pasó. Los errores se escriben en la salida de error, nunca mezclados con el resultado. `inspect` también termina con `0` si a un archivo le falta el final: mire `complete` en su JSON.
 
 | Código | Significado |
 |---|---|
 | `0` | Terminó bien |
 | `1` | Error del sistema o de un archivo, también si el resultado ya existe |
 | `2` | El comando está mal escrito, o falta la contraseña |
-| `3` | Contraseña o clave incorrecta, o datos modificados o incompletos |
-| `4` | El archivo no es una clave o un archivo cifrado que AegisQ reconozca, o la clave está dañada |
+| `3` | `decrypt` no pudo abrir el archivo: contraseña o clave incorrecta, datos modificados o incompletos, o no es un archivo de AegisQ |
+| `4` | La clave no es válida o está dañada, o `inspect` no reconoce el archivo |
 
 ## Junto con Python
 
@@ -171,7 +171,7 @@ with open("informe.pdf.aegisq", "rb") as src, open("informe.partial", "wb") as o
         out.write(piece)
 ```
 
-Use `informe.partial` solo si el código termina sin errores: hasta entonces no se ha comprobado que esté completo.
+Use `informe.partial` solo si el código termina sin errores: hasta entonces no se ha comprobado que esté completo. A diferencia del comando, este código no limita quién puede leer ese archivo y, si falla, lo deja ahí: bórrelo.
 
 Hay dos excepciones. El comando no lee las claves públicas guardadas en JSON, que solo abre Python. Tampoco los paquetes de `AegisCipher.encrypt`, que se abren desde Python o con el crate de Rust.
 

@@ -95,13 +95,13 @@ aegisq inspect report.pdf.aegisq
 report.pdf.aegisq: encrypted stream for an ML-KEM-768 key, 26 bytes of data, complete. Not verified: that needs the key
 ```
 
-This is a description, not a check: someone could have altered the file. Only `decrypt` verifies it.
+This is a description, not a check: someone could have altered the file. Only `decrypt` verifies it. If a file is cut short, `inspect` says `INCOMPLETE`.
 
 ## Options
 
 | Option | Used with | What it does |
 |---|---|---|
-| `-o` | `keygen`, `encrypt`, `decrypt` | Chooses the name of the result. `keygen` requires it, without an extension |
+| `-o` | `keygen`, `encrypt`, `decrypt` | Chooses the name of the result. `keygen` requires it, without an extension. So does `decrypt` if the file does not end in `.aegisq` |
 | `-r` | `encrypt` | The public key of whoever will receive the file |
 | `-k` | `decrypt` | The secret key that opens the file |
 | `--level` | `keygen` | `512`, `768` or `1024`. `768` if you leave it out. See the [security levels](/api-reference/security-levels/) |
@@ -142,15 +142,15 @@ Protect that file so that only the account that runs the script can read it. The
 
 If you use a password of your own, make it long and random. The format does not slow down someone who tries many passwords, so one that is easy to remember protects little.
 
-The exit code says what happened. Errors go to the error output, never mixed with the result:
+The exit code says what happened. Errors go to the error output, never mixed with the result. `inspect` also ends with `0` when a file is cut short: look at `complete` in its JSON.
 
 | Code | Meaning |
 |---|---|
 | `0` | It finished correctly |
 | `1` | A system or file error, also if the result already exists |
 | `2` | The command is written incorrectly, or the password is missing |
-| `3` | Wrong password or key, or altered or incomplete data |
-| `4` | The file is not a key or an encrypted file that AegisQ recognizes, or the key is damaged |
+| `3` | `decrypt` could not open the file: wrong password or key, altered or incomplete data, or not an AegisQ file |
+| `4` | The key is not valid or is damaged, or `inspect` does not recognize the file |
 
 ## Together with Python
 
@@ -171,7 +171,7 @@ with open("report.pdf.aegisq", "rb") as src, open("report.partial", "wb") as out
         out.write(piece)
 ```
 
-Use `report.partial` only if the code finishes without errors: until then, nothing has checked that it is complete.
+Use `report.partial` only if the code finishes without errors: until then, nothing has checked that it is complete. Unlike the command, this code does not limit who can read that file, and leaves it there if it fails: delete it.
 
 There are two exceptions. The command does not read public keys saved as JSON, which only Python opens. Nor does it read the packages of `AegisCipher.encrypt`, which are opened from Python or with the Rust crate.
 
