@@ -158,7 +158,7 @@ class AegisCipher:
             3. Ensambla el Transit Package
 
         Args:
-            plaintext: Datos a cifrar (cualquier longitud).
+            plaintext: Datos a cifrar. Pueden estar vacios.
             recipient_public_key: Clave publica ML-KEM del receptor.
 
         Returns:
@@ -362,7 +362,7 @@ class AegisCipher:
         Se ejecuta en un ThreadPoolExecutor, sin bloquear el event loop.
 
         Args:
-            plaintext: Datos a cifrar (cualquier longitud).
+            plaintext: Datos a cifrar. Pueden estar vacios.
             recipient_public_key: Clave publica ML-KEM del receptor.
 
         Returns:

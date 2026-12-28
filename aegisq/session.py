@@ -86,7 +86,7 @@ class EphemeralSession:
         """Cifra datos usando el esquema hibrido de esta sesion.
 
         Args:
-            plaintext: Datos a cifrar (cualquier longitud).
+            plaintext: Datos a cifrar. Pueden estar vacios.
             recipient_public_key: Clave publica del receptor.
 
                 En el flujo canonico, es ``session.public_key`` del receptor.
@@ -97,7 +97,8 @@ class EphemeralSession:
         Raises:
             SessionExpiredError: Si la sesion ya fue cerrada.
             InvalidParameterError: Si la clave publica tiene tamano incorrecto
-                o un coeficiente fuera de rango.
+                o un coeficiente fuera de rango, o si ``plaintext`` supera los
+                2^36 - 32 bytes.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         self._check_closed()
