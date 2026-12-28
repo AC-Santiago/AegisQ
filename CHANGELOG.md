@@ -15,8 +15,15 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   lanzan `InvalidParameterError`, como ya hacían el crate y la CLI. Las claves guardadas así
   hasta 1.9 se siguen abriendo; conviene ponerles una contraseña con
   `change_secret_key_password`.
+- **Cifrar un mensaje de más de 2^36 - 32 bytes (casi 64 GiB) da `InvalidParameterError`** —
+  Es el límite de AES-GCM. Hasta 1.9 daba `RngError`, como si hubiera fallado el generador de
+  números aleatorios, y solo después de copiar el mensaje entero. En el crate es
+  `InvalidParameter`.
 
 ### Removed
+- **`AegisCipher` ya no tiene `_register_session_buffer` ni `_zeroize_session`** — Eran
+  internos: una lista de buffers que se borraban al salir del `with`, pero ningún método de
+  AegisQ añadía ninguno. `with AegisCipher()` sigue funcionando igual.
 - **El paquete publicado ya no lleva `generate_keypair_deterministic` ni
   `encapsulate_deterministic`** — Estaban en el módulo interno `aegisq._aegisq_core`, solo
   para comprobar AegisQ con los vectores del NIST. Con valores previsibles, las claves se

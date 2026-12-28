@@ -15,7 +15,7 @@ use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 
 use crate::error::AegisQError;
-use crate::hybrid::{AES_GCM_NONCE_SIZE, AES_GCM_TAG_SIZE};
+use crate::hybrid::{AES_GCM_NONCE_SIZE, AES_GCM_TAG_SIZE, PLAINTEXT_TOO_LARGE};
 use crate::kem::{self, SecurityLevel};
 
 const CHUNK_SIZE_BYTES: usize = 4;
@@ -173,7 +173,7 @@ impl StreamEncryptor {
                     aad: &aad,
                 },
             )
-            .map_err(|_| AegisQError::RngError)?;
+            .map_err(|_| PLAINTEXT_TOO_LARGE)?;
 
         let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
         let ciphertext = &ct_with_tag[..ct_len];
@@ -201,7 +201,7 @@ impl StreamEncryptor {
                     aad: &aad,
                 },
             )
-            .map_err(|_| AegisQError::RngError)?;
+            .map_err(|_| PLAINTEXT_TOO_LARGE)?;
 
         let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
         debug_assert_eq!(

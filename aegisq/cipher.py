@@ -121,15 +121,13 @@ class AegisCipher:
     Args:
         level: Nivel de seguridad ML-KEM. Por defecto ``SecurityLevel.ML_KEM_768``.
 
-    Como **context manager**, al salir del ``with`` zeroiza los buffers registrados.
-    La API publica no registra ninguno.
+    Como **context manager**, el ``with`` solo marca la sesion como activa: no borra
+    claves ni cierra el objeto.
     """
 
     def __init__(self, level: SecurityLevel = SecurityLevel.ML_KEM_768) -> None:
         self._level = level
         self._entered: bool = False
-        # bytearray, para poder sobrescribir su contenido in-place.
-        self._session_buffers: list[bytearray] = []
 
     @property
     def level(self) -> SecurityLevel:
@@ -160,7 +158,7 @@ class AegisCipher:
             3. Ensambla el Transit Package
 
         Args:
-            plaintext: Datos a cifrar (cualquier longitud).
+            plaintext: Datos a cifrar. Pueden estar vacios.
             recipient_public_key: Clave publica ML-KEM del receptor.
 
         Returns:
@@ -169,7 +167,8 @@ class AegisCipher:
 
         Raises:
             InvalidParameterError: Si la clave publica tiene tamano incorrecto
-                o un coeficiente fuera de rango.
+                o un coeficiente fuera de rango, o si ``plaintext`` supera los
+                2^36 - 32 bytes.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         return bytes(encrypt_hybrid(recipient_public_key, plaintext, self._level))
@@ -349,26 +348,9 @@ class AegisCipher:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
-        """Sale del contexto zeroizando proactivamente los buffers retenidos.
-
-        No suprime excepciones: cualquier error dentro del bloque ``with``
-        se propaga al llamador despues de la zeroizacion.
-        """
-        self._zeroize_session()
-        return False
-
-    def _register_session_buffer(self, buf: bytearray) -> bytearray:
-        """Registra un buffer que ``__exit__`` sobrescribe con ceros."""
-        self._session_buffers.append(buf)
-        return buf
-
-    def _zeroize_session(self) -> None:
-        for buf in self._session_buffers:
-            # In-place, para que cualquier referencia externa al bytearray vea ceros.
-            for i in range(len(buf)):
-                buf[i] = 0
-        self._session_buffers.clear()
+        """Marca la sesion como inactiva. No suprime excepciones."""
         self._entered = False
+        return False
 
     async def encrypt_async(
         self,
@@ -380,7 +362,7 @@ class AegisCipher:
         Se ejecuta en un ThreadPoolExecutor, sin bloquear el event loop.
 
         Args:
-            plaintext: Datos a cifrar (cualquier longitud).
+            plaintext: Datos a cifrar. Pueden estar vacios.
             recipient_public_key: Clave publica ML-KEM del receptor.
 
         Returns:
@@ -389,7 +371,8 @@ class AegisCipher:
 
         Raises:
             InvalidParameterError: Si la clave publica tiene tamano incorrecto
-                o un coeficiente fuera de rango.
+                o un coeficiente fuera de rango, o si ``plaintext`` supera los
+                2^36 - 32 bytes.
             RngError: Si el CSPRNG del OS no esta disponible.
         """
         loop = asyncio.get_running_loop()
