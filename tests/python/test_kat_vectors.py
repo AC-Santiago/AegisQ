@@ -1,5 +1,7 @@
 """Vectores KAT oficiales de NIST ACVP.
 
+Necesitan una compilacion de pruebas: ``maturin develop --features test-vectors``.
+
 https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files
 """
 
@@ -8,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from aegisq import InvalidParameterError
 from aegisq._aegisq_core import (
     SecurityLevel,
     encapsulate_deterministic,
@@ -132,7 +135,7 @@ class TestEncapDecapVectors:
                 test_cases = group["tests"]
                 break
         else:
-            pytest.skip(
+            pytest.fail(
                 f"No se encontraron vectores de encapsulacion para {parameter_set}"
             )
 
@@ -210,6 +213,14 @@ class TestDeterministicAPIContract:
 
         assert error.type is ValueError
         assert str(error.value) == "El mensaje 'm' debe tener exactamente 32 bytes"
+
+    @pytest.mark.parametrize("level", SecurityLevel.all())
+    def test_encaps_checks_the_public_key(self, level):
+        key = generate_keypair_deterministic(bytes(32), bytes(32), level).public_key
+        # Primer coeficiente de 12 bits: q - 1 y q.
+        encapsulate_deterministic(b"\x00\x0d\x00" + key[3:], bytes(32), level)
+        with pytest.raises(InvalidParameterError):
+            encapsulate_deterministic(b"\x01\x0d\x00" + key[3:], bytes(32), level)
 
     def test_all_security_levels_deterministic(self):
         d = b"D" * 32

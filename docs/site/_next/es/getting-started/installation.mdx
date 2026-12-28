@@ -3,7 +3,7 @@ title: Instalación de desarrollo
 description: Compilar la rama de desarrollo de AegisQ, separada de la versión estable de PyPI.
 ---
 
-Este canal documenta **1.9.1** en desarrollo. No es la versión estable de PyPI
+Este canal documenta **1.10.0** en desarrollo. No es la versión estable de PyPI
 y no tiene un compromiso de soporte estable. Para instalaciones estables, use
 el selector de versión de arriba.
 
@@ -22,6 +22,10 @@ uv run maturin develop --release
 `uv sync --dev` puede actualizar el lockfile del checkout. La extensión nativa usa
 `abi3-py311`; esto no demuestra compatibilidad con todo runtime futuro de Python
 ni con compilaciones free-threaded.
+
+Para ejecutar las pruebas de Python, compile con `--features test-vectors`. Añade las
+funciones que necesitan los [vectores del NIST](/es/reference/fips203-compliance/), que el
+paquete publicado no tiene.
 
 Continúe con la [guía rápida](/es/getting-started/quickstart/). Los ejemplos de
 desarrollo pueden cambiar antes del release. Esta página no afirma que exista

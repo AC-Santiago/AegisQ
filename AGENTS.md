@@ -150,12 +150,12 @@ Consultar el [modelo de seguridad](docs/site/internals/security-model.md).
 Con un entorno Python de desarrollo preparado:
 
 ```bash
-maturin develop
-maturin develop --release
+maturin develop --release --features test-vectors
 cargo test --workspace
 pytest tests/python/ -v
 cargo fmt --all -- --check
 cargo clippy --workspace -- -D warnings
+cargo clippy --workspace --all-features -- -D warnings
 ruff check aegisq/
 ruff format --check aegisq/
 cargo audit
@@ -165,8 +165,10 @@ cargo tree -p aegisq
 
 Tras generar Rust, ejecutar siempre Clippy y corregir advertencias antes de
 presentar el cambio. Los tests unitarios Rust viven en los módulos; los tests
-Python y corpus NIST están en `tests/python/`. No retirar fixtures como si fueran
-documentación histórica. Una afirmación de tests pasando exige una ejecución real.
+Python y corpus NIST están en `tests/python/`. La feature `test-vectors` añade las
+dos funciones deterministas que necesitan los vectores del NIST: nunca se publica
+con ella. No retirar fixtures como si fueran documentación histórica. Una
+afirmación de tests pasando exige una ejecución real.
 
 ## 8. Documentación
 

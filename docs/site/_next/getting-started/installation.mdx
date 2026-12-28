@@ -3,7 +3,7 @@ title: Development Installation
 description: Build the AegisQ development branch, separately from the stable PyPI release.
 ---
 
-This channel documents **1.9.1** in development. It is not the stable PyPI
+This channel documents **1.10.0** in development. It is not the stable PyPI
 release and has no stable-support commitment. For stable installations, use the
 version selector above.
 
@@ -22,6 +22,10 @@ uv run maturin develop --release
 `uv sync --dev` may refresh the checkout's lockfile. The native extension targets
 `abi3-py311`; this does not establish compatibility with every future Python
 runtime or free-threaded build.
+
+To run the Python tests, build with `--features test-vectors`. It adds the functions that
+the [NIST vectors](/reference/fips203-compliance/) need, which the published package does
+not have.
 
 Continue with the [quickstart](/getting-started/quickstart/). Development examples
 may change before release. This page does not claim a prerelease is available

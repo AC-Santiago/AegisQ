@@ -149,7 +149,8 @@ impl KeyPair {
     ///
     /// Raises:
     ///     RngError: Si el CSPRNG no esta disponible.
-    ///     InvalidParameterError: Si la llave secreta tiene tamano incorrecto.
+    ///     InvalidParameterError: Si `password` esta vacia o la llave secreta tiene tamano
+    ///         incorrecto.
     ///     MemoryError: Si no hay memoria para Argon2id.
     fn export_secret_key_raw<'py>(
         &self,
