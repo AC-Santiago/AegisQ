@@ -9,6 +9,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Changed
+- **Guardar una clave con la contraseña vacía da error en Python** — `save_secret_key`,
+  `secret_key_to_pem`, `change_secret_key_password` y las dos funciones `export_secret_key_*`
+  lanzan `InvalidParameterError`, como ya hacían el crate y la CLI. Las claves guardadas así
+  hasta 1.9 se siguen abriendo; conviene ponerles una contraseña con
+  `change_secret_key_password`.
+
 ---
 
 ## [1.9.1] - 2026-12-27

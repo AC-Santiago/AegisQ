@@ -11,6 +11,7 @@ import pytest
 
 from aegisq import (
     DecryptionError,
+    InvalidParameterError,
     KeySerializationError,
     SecurityLevel,
     change_secret_key_password,
@@ -61,6 +62,16 @@ def test_key_of_any_version_gets_the_new_password(tmp_path: Path, name: str) -> 
     assert os.listdir(tmp_path) == ["ana.key"]
     if os.name == "posix":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize("version", ["1.8.0", "1.9.1"])
+def test_key_with_an_empty_password_opens_and_gets_a_real_one(
+    tmp_path: Path, version: str
+) -> None:
+    path = Path(shutil.copyfile(KEYS / f"empty-{version}.key", tmp_path / "ana.key"))
+    assert load_secret_key(path, password=b"") == SECRET_KEY["512"]
+    change_secret_key_password(path, password=b"", new_password=NEW)
+    assert load_secret_key(path, password=NEW) == SECRET_KEY["512"]
 
 
 @posix_only
@@ -133,6 +144,7 @@ def test_rejected_key_or_password_changes_nothing(key: Path) -> None:
         ("not a key", PASSWORD, NEW, KeySerializationError),
         (good, PASSWORD.decode(), NEW, TypeError),
         (good, PASSWORD, "text", TypeError),
+        (good, PASSWORD, b"", InvalidParameterError),
     ):
         key.write_text(content, encoding="utf-8")
         with pytest.raises(error):

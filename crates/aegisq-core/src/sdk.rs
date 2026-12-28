@@ -162,9 +162,6 @@ impl SecretKey {
     /// - [`AegisQError::RngError`] if the system has no secure randomness.
     /// - [`AegisQError::OutOfMemory`] if there is not enough memory for Argon2id.
     pub fn to_encrypted_pem(&self, password: &[u8]) -> Result<String, AegisQError> {
-        if password.is_empty() {
-            return Err(AegisQError::InvalidParameter("password must not be empty"));
-        }
         let blob = key_wrap::wrap_secret_key(&self.bytes, password, self.level)?;
         Ok(pem::encode(pem::ENCRYPTED_SECRET_KEY, &blob))
     }

@@ -185,7 +185,8 @@ pub fn load_secret_key_pem<'py>(
 /// Raises:
 ///     DecryptionError: Si la contrasena es incorrecta o el blob esta corrupto.
 ///     KeySerializationError: Si el PEM/Base64/magic son invalidos.
-///     InvalidParameterError: Si la llave ya estaba danada al guardarla.
+///     InvalidParameterError: Si `new_password` esta vacia o la llave ya estaba danada al
+///         guardarla.
 ///     RngError: Si el CSPRNG no esta disponible.
 ///     MemoryError: Si no hay memoria para Argon2id.
 #[pyfunction]
