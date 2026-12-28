@@ -39,7 +39,7 @@ If you want to build from source (e.g., for development or auditing), follow eit
 <TabItem label="uv">
 ```bash
 # Clone and build
-git clone --branch v1.9.1 https://github.com/AC-Santiago/AegisQ.git
+git clone --branch v1.10.0 https://github.com/AC-Santiago/AegisQ.git
 cd AegisQ
 
 uv sync --dev
@@ -50,7 +50,7 @@ uv run maturin develop --release
 <TabItem label="pip">
 ```bash
 # Clone and build
-git clone --branch v1.9.1 https://github.com/AC-Santiago/AegisQ.git
+git clone --branch v1.10.0 https://github.com/AC-Santiago/AegisQ.git
 cd AegisQ
 
 python -m venv .venv
@@ -72,6 +72,8 @@ For development and testing, you can use a debug build which compiles faster:
 ```bash
 uv run maturin develop
 ```
+
+To run the Python tests, add `--features test-vectors`. It adds the functions that the [NIST vectors](/reference/fips203-compliance/) need, which the published package does not have.
 
 ## System Requirements
 

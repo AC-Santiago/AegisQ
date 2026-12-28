@@ -28,6 +28,8 @@ The module is **v1.3.0** and lives in `aegisq/keys.py`. Every function accepts e
 `save_secret_key` and `secret_key_to_pem` encrypt exports; `load_secret_key` returns plaintext `bytes`. All require `password: bytes`, but `KeyPair.secret_key` remains available without a password.
 
 Since 1.9, the encryption key is derived from the password with **Argon2id**, which makes each guess slow and costly in memory. **A weak password is still weak**: use a long random one, and retain it securely for recovery. The examples use `secrets.token_bytes(32)`; applications must store that secret separately from the encrypted key.
+
+**Since 1.10**, an empty password raises `InvalidParameterError` when you save a key or change its password. Up to 1.9 it was accepted, and anyone with the file can open such a key. Those keys still open with `password=b""`: give them a real password with [`change_secret_key_password`](#change_secret_key_password).
 :::
 
 ## Public-Key Persistence
@@ -125,7 +127,7 @@ The file looks like:
 
 The blob contains `magic || version || level_id || Argon2id cost (6 B) || salt (16 B) || nonce (12 B) || ciphertext || tag (16 B)`. Everything before the nonce is authenticated: a changed cost or level is rejected. The bridge uses `getrandom::fill` for fresh salt and nonce and propagates RNG failures; repeat exports are randomized, not guaranteed distinct.
 
-**Raises:** `RngError` if the OS CSPRNG is unavailable; `MemoryError` if there is not enough memory; `OSError` on filesystem failure, or if the permissions of an existing file cannot be corrected.
+**Raises:** `InvalidParameterError` if `password` is empty; `RngError` if the OS CSPRNG is unavailable; `MemoryError` if there is not enough memory; `OSError` on filesystem failure, or if the permissions of an existing file cannot be corrected.
 
 If the file already exists, it is replaced without warning.
 
@@ -199,7 +201,7 @@ The new file is written next to the old one, checked, and put in its place in a 
 
 It takes about three times as long as opening a key, because it opens the old key, encrypts it again and checks the result.
 
-**Raises:** the same errors as [`load_secret_key`](#load_secret_key); `RngError` if the OS CSPRNG is unavailable; `OSError` if the file cannot be replaced.
+**Raises:** the same errors as [`load_secret_key`](#load_secret_key); `InvalidParameterError` if `new_password` is empty; `RngError` if the OS CSPRNG is unavailable; `OSError` if the file cannot be replaced.
 
 ```python
 from aegisq.keys import change_secret_key_password
