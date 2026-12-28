@@ -149,7 +149,8 @@ fn wrap_cipher(wrap_key: &[u8; 32]) -> Result<Aes256Gcm, AegisQError> {
 /// Cifra una llave secreta ML-KEM con una contrasena, retorna blob binario opaco.
 ///
 /// # Errors
-/// - `AegisQError::InvalidParameter` si `secret_key.len()` no coincide con `level.secret_key_size()`.
+/// - `AegisQError::InvalidParameter` si `password` esta vacia o `secret_key.len()` no coincide
+///   con `level.secret_key_size()`.
 /// - `AegisQError::RngError` si el CSPRNG no esta disponible.
 /// - `AegisQError::OutOfMemory` si no hay memoria para Argon2id.
 pub fn wrap_secret_key(
@@ -157,6 +158,10 @@ pub fn wrap_secret_key(
     password: &[u8],
     level: SecurityLevel,
 ) -> Result<Vec<u8>, AegisQError> {
+    // Solo al guardar: Python hasta 1.9 lo permitia y esas llaves se siguen abriendo.
+    if password.is_empty() {
+        return Err(AegisQError::InvalidParameter("password must not be empty"));
+    }
     let mut salt = [0u8; SALT_SIZE];
     let mut nonce = [0u8; NONCE_SIZE];
     getrandom::fill(&mut salt).map_err(|_| AegisQError::RngError)?;

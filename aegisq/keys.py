@@ -248,9 +248,10 @@ def save_secret_key(
     Args:
         keypair: El ``KeyPair`` del cual exportar la llave privada.
         path: Ruta del archivo destino. Se recomienda extension ``.key``.
-        password: Contrasena para derivar la clave de cifrado.
+        password: Contrasena para derivar la clave de cifrado. No puede estar vacia.
 
     Raises:
+        InvalidParameterError: Si ``password`` esta vacia. Hasta 1.9 se aceptaba.
         RngError: Si el CSPRNG del OS no esta disponible.
         MemoryError: Si no hay memoria para Argon2id (64 MiB).
         OSError: Si no se puede escribir el archivo o corregir sus permisos.
@@ -326,12 +327,13 @@ def change_secret_key_password(
     Args:
         path: Ruta del archivo PEM ENCRYPTED.
         password: Contrasena actual.
-        new_password: Contrasena nueva.
+        new_password: Contrasena nueva. No puede estar vacia.
 
     Raises:
         DecryptionError: Si la contrasena es incorrecta o el archivo esta corrupto.
         KeySerializationError: Si el PEM/Base64/magic son invalidos.
-        InvalidParameterError: Si la llave ya estaba danada al guardarla.
+        InvalidParameterError: Si ``new_password`` esta vacia o la llave ya estaba
+            danada al guardarla.
         RngError: Si el CSPRNG del OS no esta disponible.
         MemoryError: Si no hay memoria para Argon2id (64 MiB).
         OSError: Si no se puede leer o sustituir el archivo.
