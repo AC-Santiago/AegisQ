@@ -9,6 +9,15 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.10.0] - 2026-12-28
+
+**Guardar una clave con la contraseña vacía da error desde Python.** Es el único cambio que
+puede afectar a un programa normal. Los demás solo afectan a mensajes de casi 64 GiB o a quien
+usara piezas internas. No cambian los formatos: las claves, los paquetes y los streams de
+versiones anteriores se siguen abriendo, y la 1.9 abre los de la 1.10.
+
 ### Added
 - PyPI indica que el paquete funciona con Python 3.14. Es el mismo archivo para todas las
   versiones desde la 3.11.
@@ -510,7 +519,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...v1.8.0

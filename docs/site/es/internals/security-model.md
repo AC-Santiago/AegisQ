@@ -45,7 +45,7 @@ Desde 1.7, el core de Rust limpia la memoria que contiene estos secretos al libe
 
 Eliminar un objeto `bytes` o salir de `with AegisCipher()` no garantiza su borrado.
 
-El context manager del cipher solo sobrescribe buffers mutables registrados mediante su hook privado. No borra claves del llamador, plaintext ni el estado Rust de un generador de streaming suspendido. Consulte [Context Manager](/es/api-reference/context-manager/).
+El context manager del cipher solo lo marca como activo. No borra claves del llamador, plaintext ni el estado Rust de un generador de streaming suspendido. Consulte [Context Manager](/es/api-reference/context-manager/).
 
 ## Protección contra Overflow de Enteros
 

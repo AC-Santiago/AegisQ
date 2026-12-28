@@ -57,6 +57,15 @@ AegisQ verifies its ML-KEM implementation against the official NIST ACVP (Automa
 - **KeyGen** — `tests/python/json-files/ML-KEM-keyGen-FIPS203/`
 - **Encap/Decap** — `tests/python/json-files/ML-KEM-encapDecap-FIPS203/`
 
-`tests/python/test_kat_vectors.py` explicitly compares expected KeyGen and encapsulation outputs byte-for-byte. It does not invoke decapsulation or assert the expected decapsulation/rejection outputs from the combined corpus. Roundtrips are checked separately in `tests/python/test_kem_api.py`; `tests/python/test_implicit_rejection.py` covers invalid capsule contents. Those tests do not replace decapsulation known-answer tests.
+`tests/python/test_kat_vectors.py` explicitly compares expected KeyGen and encapsulation outputs byte-for-byte. `tests/python/test_nist_decapsulation.py` does the same for decapsulation, including altered capsules, which must give the expected rejection value. The vectors that check keys are in `tests/python/test_public_key_validation.py` and `tests/python/test_secret_key_validation.py`.
+
+KeyGen and encapsulation normally use random values, but each vector fixes them. **Since 1.10**, the two functions that accept fixed values are not in the published package: keys made from predictable values can be guessed. They only exist in a test build:
+
+```bash
+uv run maturin develop --release --features test-vectors
+uv run pytest tests/python/
+```
+
+The rest of the code is the same in both builds. The decapsulation and key vectors only need the public API, so they can also check the published package.
 
 Passing these tests is correctness evidence for the checked inputs, not a proof of security, exhaustive vector coverage, or official certification. A pass claim must refer to an actual run against the matching source and native extension.

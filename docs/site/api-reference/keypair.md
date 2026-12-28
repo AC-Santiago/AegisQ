@@ -119,7 +119,7 @@ Returns the public key as a **self-describing JSON** with `algorithm`, `level`, 
 :::caution[Export helpers encrypt; raw access remains available]
 `export_secret_key_raw()` and `export_secret_key_pem()` encrypt with **AES-256-GCM**, using a key derived from `password` via **Argon2id** since 1.9. Losing that input prevents recovery of the encrypted export. The `secret_key` property still exposes plaintext bytes.
 
-Argon2id makes each guess slow and costly in memory, but a weak password is still weak. Use high-entropy secret bytes from a secret manager or a CSPRNG. Each export takes tenths of a second and 64 MiB of memory, and raises `MemoryError` if there is not enough. Versions up to 1.8 [cannot open these exports](/api-reference/key-serialization/#save_secret_key). Protect and retain that secret separately.
+Argon2id makes each guess slow and costly in memory, but a weak password is still weak. Use high-entropy secret bytes from a secret manager or a CSPRNG. Each export takes tenths of a second and 64 MiB of memory, and raises `MemoryError` if there is not enough. Since 1.10, an empty password raises `InvalidParameterError`. Versions up to 1.8 [cannot open these exports](/api-reference/key-serialization/#save_secret_key). Protect and retain that secret separately.
 :::
 
 ### `export_secret_key_raw(password: bytes) -> bytes`

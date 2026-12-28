@@ -232,5 +232,5 @@ Generators expose incremental processing and let the caller control I/O. Native 
 ## See Also
 
 - [`AegisCipher.encrypt_async` / `decrypt_async`](/api-reference/async-methods/) — non-blocking one-shot variants
-- [`AegisCipher` context manager](/api-reference/context-manager/) — private buffer cleanup and its limits
+- [`AegisCipher` context manager](/api-reference/context-manager/) — what `with` does and what it does not
 - [Hybrid KEM-DEM internals](/internals/hybrid-kem-dem/) — how the Transit Package is structured
