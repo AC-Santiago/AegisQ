@@ -16,6 +16,17 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   hasta 1.9 se siguen abriendo; conviene ponerles una contraseña con
   `change_secret_key_password`.
 
+### Removed
+- **El paquete publicado ya no lleva `generate_keypair_deterministic` ni
+  `encapsulate_deterministic`** — Estaban en el módulo interno `aegisq._aegisq_core`, solo
+  para comprobar AegisQ con los vectores del NIST. Con valores previsibles, las claves se
+  pueden adivinar. Los vectores se siguen comprobando en cada cambio con una compilación de
+  pruebas: `maturin develop --features test-vectors`.
+
+### Tests
+- Se comprueban también los vectores de desencapsulación del NIST, con capsules alteradas, y
+  que no falte ninguno de los 240.
+
 ---
 
 ## [1.9.1] - 2026-12-27

@@ -45,7 +45,9 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Lint with Clippy
-        run: cargo clippy --workspace -- -D warnings
+        run: |
+          cargo clippy --workspace -- -D warnings
+          cargo clippy --workspace --all-features -- -D warnings
 
       - name: Run tests
         run: cargo test --workspace
@@ -123,8 +125,8 @@ jobs:
       - name: Install Python dependencies
         run: uv sync --dev
 
-      - name: Build native extension (release)
-        run: uv run maturin develop --release
+      - name: Build native extension (release, with the functions for the NIST vectors)
+        run: uv run maturin develop --release --features test-vectors
 
       - name: Run Python tests
         run: uv run pytest tests/python/ -v

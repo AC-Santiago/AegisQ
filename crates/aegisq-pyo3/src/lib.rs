@@ -28,14 +28,17 @@ fn _aegisq_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(kem_bindings::serialize_public_key, m)?)?;
     m.add_function(wrap_pyfunction!(kem_bindings::deserialize_public_key, m)?)?;
 
-    m.add_function(wrap_pyfunction!(
-        kem_bindings::generate_keypair_deterministic,
-        m
-    )?)?;
-    m.add_function(wrap_pyfunction!(
-        kem_bindings::encapsulate_deterministic,
-        m
-    )?)?;
+    #[cfg(feature = "test-vectors")]
+    {
+        m.add_function(wrap_pyfunction!(
+            kem_bindings::generate_keypair_deterministic,
+            m
+        )?)?;
+        m.add_function(wrap_pyfunction!(
+            kem_bindings::encapsulate_deterministic,
+            m
+        )?)?;
+    }
 
     m.add_function(wrap_pyfunction!(hybrid_bindings::encrypt_hybrid, m)?)?;
     m.add_function(wrap_pyfunction!(hybrid_bindings::decrypt_hybrid, m)?)?;

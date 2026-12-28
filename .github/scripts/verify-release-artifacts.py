@@ -135,8 +135,11 @@ def wheel_content(path, version):
         metadata_ok(wheel.read(metadata[0]), version)
         require({"aegisq/__init__.py", "aegisq/py.typed", "aegisq/_aegisq_core.pyi"}
                 <= set(names), "missing public package or type information")
-        require(any(n.startswith("aegisq/_aegisq_core") and n.endswith((".so", ".pyd"))
-                    for n in names), "missing native extension")
+        native = [n for n in names if n.startswith("aegisq/_aegisq_core")]
+        require(any(n.endswith((".so", ".pyd")) for n in native), "missing native extension")
+        # Built without `test-vectors`: keys from chosen seeds never reach users.
+        require(all(b"deterministic" not in wheel.read(n) for n in native),
+                "test-only functions in the native extension")
 
 
 def locked(*names):

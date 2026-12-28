@@ -315,7 +315,8 @@ maturin develop --release          # Release build (optimized)
 # Rust tests (all crates)
 cargo test --workspace
 
-# Python tests
+# Python tests. The NIST vectors need two functions that the published package does not have
+maturin develop --features test-vectors
 pytest tests/python/ -v
 
 # Specific test suites
