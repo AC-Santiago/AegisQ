@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 
 from aegisq import AegisCipher, EphemeralSession, MlKem, SecurityLevel
-from aegisq._aegisq_core import encapsulate_deterministic, load_public_key_json
+from aegisq import _aegisq_core as native
+from aegisq._aegisq_core import load_public_key_json
 from aegisq.exceptions import InvalidParameterError
 from aegisq.keys import load_public_key
 
@@ -62,7 +63,7 @@ ENTRY_POINTS: dict[str, Callable[[bytes, str, Path], object]] = {
     ),
     "session": lambda k, n, _: EphemeralSession(BY_NAME[n]).encrypt(b"x", k),
     "encapsulate": lambda k, n, _: MlKem(BY_NAME[n]).encapsulate(k),
-    "encapsulate_deterministic": lambda k, n, _: encapsulate_deterministic(
+    "encapsulate_deterministic": lambda k, n, _: native.encapsulate_deterministic(
         k, bytes(32), BY_NAME[n]
     ),
     "load_b64": lambda k, n, _: MlKem(BY_NAME[n]).load_public_key_b64(_b64(k)),

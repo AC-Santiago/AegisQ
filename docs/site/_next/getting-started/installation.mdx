@@ -23,6 +23,10 @@ uv run maturin develop --release
 `abi3-py311`; this does not establish compatibility with every future Python
 runtime or free-threaded build.
 
+To run the Python tests, build with `--features test-vectors`. It adds the functions that
+the [NIST vectors](/reference/fips203-compliance/) need, which the published package does
+not have.
+
 Continue with the [quickstart](/getting-started/quickstart/). Development examples
 may change before release. This page does not claim a prerelease is available
 on PyPI or TestPyPI.

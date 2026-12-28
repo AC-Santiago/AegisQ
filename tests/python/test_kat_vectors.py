@@ -1,5 +1,7 @@
 """Vectores KAT oficiales de NIST ACVP.
 
+Necesitan una compilacion de pruebas: ``maturin develop --features test-vectors``.
+
 https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files
 """
 
@@ -132,7 +134,7 @@ class TestEncapDecapVectors:
                 test_cases = group["tests"]
                 break
         else:
-            pytest.skip(
+            pytest.fail(
                 f"No se encontraron vectores de encapsulacion para {parameter_set}"
             )
 
