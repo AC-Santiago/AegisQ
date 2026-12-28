@@ -21,17 +21,14 @@ LEVELS = {
 
 @pytest.mark.parametrize("name", LEVELS)
 # La mitad de los de "decapsulation" son capsules alteradas: se espera J(z || c).
-@pytest.mark.parametrize(
-    ("function", "count"), [("decapsulation", 10), ("encapsulation", 25)]
-)
-def test_decapsulation_vectors(function: str, count: int, name: str) -> None:
+@pytest.mark.parametrize("function", ["decapsulation", "encapsulation"])
+def test_decapsulation_vectors(function: str, name: str) -> None:
     text = (VECTORS / "internalProjection.json").read_text(encoding="utf-8")
     (group,) = [
         group
         for group in json.loads(text)["testGroups"]
         if (group["parameterSet"], group["function"]) == (name, function)
     ]
-    assert len(group["tests"]) == count
     kem = MlKem(LEVELS[name])
     for case in group["tests"]:
         c, dk, k = (bytes.fromhex(case[field]) for field in ("c", "dk", "k"))

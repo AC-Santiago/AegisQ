@@ -154,6 +154,7 @@ maturin develop --release --features test-vectors
 cargo test --workspace
 pytest tests/python/ -v
 cargo fmt --all -- --check
+cargo clippy --workspace -- -D warnings
 cargo clippy --workspace --all-features -- -D warnings
 ruff check aegisq/
 ruff format --check aegisq/

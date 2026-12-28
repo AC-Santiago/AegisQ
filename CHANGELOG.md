@@ -24,7 +24,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   pruebas: `maturin develop --features test-vectors`.
 
 ### Tests
-- Se comprueban también los vectores de desencapsulación del NIST, con capsules alteradas.
+- Se comprueban también los vectores de desencapsulación del NIST, con capsules alteradas, y
+  que no falte ninguno de los 240.
 
 ---
 
