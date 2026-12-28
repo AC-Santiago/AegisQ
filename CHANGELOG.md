@@ -9,6 +9,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- PyPI indica que el paquete funciona con Python 3.14. Es el mismo archivo para todas las
+  versiones desde la 3.11.
+
 ### Changed
 - **Guardar una clave con la contraseña vacía da error en Python** — `save_secret_key`,
   `secret_key_to_pem`, `change_secret_key_password` y las dos funciones `export_secret_key_*`
