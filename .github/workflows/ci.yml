@@ -131,6 +131,17 @@ jobs:
       - name: Run Python tests
         run: uv run pytest tests/python/ -v
 
+      - name: Run Python tests on the newest version listed on PyPI
+        if: runner.os == 'Linux'
+        env:
+          UV_PYTHON: "3.14"
+          UV_PROJECT_ENVIRONMENT: .venv-newest
+        run: |
+          uv sync --dev --no-install-project
+          uv run --no-sync maturin develop --release --features test-vectors
+          uv run --no-sync python -VV
+          uv run --no-sync pytest tests/python/
+
       - name: Test release gate
         if: runner.os == 'Linux'
         run: uv run --with pyyaml==6.0.3 python .github/scripts/test_verify_release_artifacts.py
