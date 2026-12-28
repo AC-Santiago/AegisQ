@@ -1,6 +1,6 @@
 [package]
 name    = "aegisq-pyo3"
-version = "1.9.1"
+version = "1.10.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -8,6 +8,10 @@ publish = false
 [lib]
 name       = "_aegisq_core"
 crate-type = ["cdylib"]
+
+[features]
+# Funciones sin azar para los vectores del NIST. El paquete publicado no las lleva.
+test-vectors = []
 
 [dependencies]
 # abi3-py311: un unico wheel para Python 3.11 o posterior.

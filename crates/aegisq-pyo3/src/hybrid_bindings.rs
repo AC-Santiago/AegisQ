@@ -16,7 +16,8 @@ use crate::types::SecurityLevel;
 ///     [ML-KEM Capsule | AES Nonce (12B) | Auth Tag (16B) | Ciphertext]
 ///
 /// Raises:
-///     InvalidParameterError: Si la clave publica no es valida para el nivel.
+///     InvalidParameterError: Si la clave publica no es valida para el nivel o el
+///         plaintext supera los 2^36 - 32 bytes.
 ///     RngError: Si el CSPRNG del OS no esta disponible.
 #[pyfunction]
 #[pyo3(signature = (recipient_public_key, plaintext, level=SecurityLevel::MlKem768))]

@@ -193,7 +193,7 @@ class GateTests(unittest.TestCase):
         regression = self.root / "test_native_stubs.py"
         regression.write_text("def test_unused(): assert False\n")
         evidence = self.root / "evidence.json"
-        for case in ("name", "version", "stub", "native"):
+        for case in ("name", "version", "stub", "native", "test build"):
             with self.subTest(case=case):
                 with zipfile.ZipFile(wheel, "w") as archive:
                     archive.writestr("aegisq_pqc-1.5.1.dist-info/METADATA",
@@ -204,7 +204,8 @@ class GateTests(unittest.TestCase):
                     if case != "stub":
                         archive.writestr("aegisq/_aegisq_core.pyi", "")
                     if case != "native":
-                        archive.writestr("aegisq/_aegisq_core.abi3.so", "")
+                        archive.writestr("aegisq/_aegisq_core.abi3.so",
+                                         "encapsulate_deterministic" if case == "test build" else "")
                 before = wheel.read_bytes()
                 result = subprocess.run([
                     sys.executable, str(SCRIPT), "validate", "--dist", str(source),
@@ -217,7 +218,8 @@ class GateTests(unittest.TestCase):
                 messages = {"name": "wrong distribution metadata name",
                             "version": "wrong distribution metadata version",
                             "stub": "missing public package or type information",
-                            "native": "missing native extension"}
+                            "native": "missing native extension",
+                            "test build": "test-only functions in the native extension"}
                 self.assertEqual(result.stderr, f"release artifact gate: {messages[case]}\n")
                 self.assertFalse(evidence.exists())
                 self.assertEqual(wheel.read_bytes(), before)

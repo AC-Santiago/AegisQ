@@ -51,6 +51,20 @@ fn reads_the_keys_of_every_version() {
     }
 }
 
+/// Python accepted an empty password up to 1.9.
+#[test]
+fn reads_keys_saved_with_an_empty_password_but_does_not_write_them() {
+    for text in [
+        include_str!("data/keys/empty-1.8.0.key"),
+        include_str!("data/keys/empty-1.9.1.key"),
+    ] {
+        let (key, level) = key_wrap::unwrap_secret_key(&blob(text), b"").unwrap();
+        assert_eq!(key[..], expected(level)[..]);
+        let result = key_wrap::wrap_secret_key(&key, b"", level);
+        assert!(matches!(result, Err(AegisQError::InvalidParameter(_))));
+    }
+}
+
 #[test]
 fn a_wrong_password_and_an_altered_file_give_the_same_error() {
     for (name, texts) in [V1[3], V2] {

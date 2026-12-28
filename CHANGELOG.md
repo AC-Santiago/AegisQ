@@ -11,6 +11,44 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [1.10.0] - 2026-12-28
+
+**Guardar una clave con la contraseña vacía da error desde Python.** Es el único cambio que
+puede afectar a un programa normal. Los demás solo afectan a mensajes de casi 64 GiB o a quien
+usara piezas internas. No cambian los formatos: las claves, los paquetes y los streams de
+versiones anteriores se siguen abriendo, y la 1.9 abre los de la 1.10.
+
+### Added
+- PyPI indica que el paquete funciona con Python 3.14. Es el mismo archivo para todas las
+  versiones desde la 3.11.
+
+### Changed
+- **Guardar una clave con la contraseña vacía da error en Python** — `save_secret_key`,
+  `secret_key_to_pem`, `change_secret_key_password` y las dos funciones `export_secret_key_*`
+  lanzan `InvalidParameterError`, como ya hacían el crate y la CLI. Las claves guardadas así
+  hasta 1.9 se siguen abriendo; conviene ponerles una contraseña con
+  `change_secret_key_password`.
+- **Cifrar un mensaje de más de 2^36 - 32 bytes (casi 64 GiB) da `InvalidParameterError`** —
+  Es el límite de AES-GCM. Hasta 1.9 daba `RngError`, como si hubiera fallado el generador de
+  números aleatorios, y solo después de copiar el mensaje entero. En el crate es
+  `InvalidParameter`.
+
+### Removed
+- **`AegisCipher` ya no tiene `_register_session_buffer` ni `_zeroize_session`** — Eran
+  internos: una lista de buffers que se borraban al salir del `with`, pero ningún método de
+  AegisQ añadía ninguno. `with AegisCipher()` sigue funcionando igual.
+- **El paquete publicado ya no lleva `generate_keypair_deterministic` ni
+  `encapsulate_deterministic`** — Estaban en el módulo interno `aegisq._aegisq_core`, solo
+  para comprobar AegisQ con los vectores del NIST. Con valores previsibles, las claves se
+  pueden adivinar. Los vectores se siguen comprobando en cada cambio con una compilación de
+  pruebas: `maturin develop --features test-vectors`.
+
+### Tests
+- Se comprueban también los vectores de desencapsulación del NIST, con capsules alteradas, y
+  que no falte ninguno de los 240.
+
+---
+
 ## [1.9.1] - 2026-12-27
 
 Corrige el guardado de claves privadas en Python. No cambian los formatos ni la API. El código
@@ -481,7 +519,8 @@ cifrado.
 | `Fixed` | Corrección de bugs |
 | `Security` | Correcciones de seguridad o cambios relevantes para la seguridad |
 
-[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/AC-Santiago/AegisQ/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/AC-Santiago/AegisQ/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/AC-Santiago/AegisQ/compare/v1.7.0...v1.8.0

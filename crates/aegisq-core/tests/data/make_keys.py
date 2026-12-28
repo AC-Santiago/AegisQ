@@ -3,7 +3,8 @@
     uv run crates/aegisq-core/tests/data/make_keys.py
 
 v1-VERSION-LEVEL.key: written by the published package. The salt is random, so running this
-again changes the files. v2-LEVEL.key: written here, with argon2-cffi (the reference C code)
+again changes the files. empty-VERSION.key: the same, with an empty password, which Python
+accepted up to 1.9. v2-LEVEL.key: written here, with argon2-cffi (the reference C code)
 and cryptography, from the table of docs/adr/0003-password-key-format.md.
 """
 
@@ -38,6 +39,12 @@ def v1(version):
         (KEYS / f"v1-{version}-{name}.key").write_text(text)
 
 
+def empty(version):
+    _, pair = next(keypairs())
+    text = NOTE + pair.export_secret_key_pem(b"")
+    (KEYS / f"empty-{version}.key").write_text(text)
+
+
 def v2():
     from argon2.low_level import Type, hash_secret_raw
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -61,7 +68,9 @@ def v2():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2:
+    if len(sys.argv) == 3:
+        empty(sys.argv[1])
+    elif len(sys.argv) == 2:
         v2() if sys.argv[1] == "v2" else v1(sys.argv[1])
     else:
         KEYS.mkdir(exist_ok=True)
@@ -69,5 +78,8 @@ if __name__ == "__main__":
         for version in ("1.5.1", "1.6.0", "1.7.0", "1.8.0"):
             package = ["--with", f"aegisq-pqc=={version}"]
             subprocess.run([*run, *package, "python", __file__, version], check=True)
+        for version in ("1.8.0", "1.9.1"):
+            with_empty = ["--with", f"aegisq-pqc=={version}", "python", __file__]
+            subprocess.run([*run, *with_empty, version, "empty"], check=True)
         package += ["--with", "argon2-cffi==25.1.0", "--with", "cryptography==46.0.3"]
         subprocess.run([*run, *package, "python", __file__, "v2"], check=True)

@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -9,12 +10,13 @@ from aegisq import (
     SecurityLevel,
 )
 from aegisq._aegisq_core import load_secret_key_raw
-from aegisq.exceptions import DecryptionError
+from aegisq.exceptions import DecryptionError, InvalidParameterError
 from aegisq.keys import (
     load_public_key,
     load_secret_key,
     save_public_key,
     save_secret_key,
+    secret_key_to_pem,
 )
 
 PEM_PUBLIC_HEADER = "-----BEGIN ML-KEM PUBLIC KEY-----"
@@ -146,6 +148,24 @@ class TestSecretKeyWrapUnwrap:
 
         with pytest.raises(DecryptionError):
             load_secret_key_raw(blob, b"WRONG-password")
+
+    def test_empty_password_is_rejected(self, tmp_path: Path) -> None:
+        keypair = _fresh_keypair(SecurityLevel.ML_KEM_512)
+        path = tmp_path / "private.key"
+        for save in (
+            lambda: keypair.export_secret_key_raw(b""),
+            lambda: keypair.export_secret_key_pem(b""),
+            lambda: secret_key_to_pem(keypair, password=b""),
+            lambda: save_secret_key(keypair, path, password=b""),
+        ):
+            with pytest.raises(InvalidParameterError, match="must not be empty"):
+                save()
+        assert not path.exists()
+
+        path.write_text("previous key")
+        with pytest.raises(InvalidParameterError):
+            save_secret_key(keypair, path, password=b"")
+        assert path.read_text() == "previous key"
 
     def test_secret_key_pem_header_footer_format(self) -> None:
         keypair = _fresh_keypair(SecurityLevel.ML_KEM_768)

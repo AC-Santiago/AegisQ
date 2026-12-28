@@ -5,7 +5,7 @@
 use alloc::vec::Vec;
 
 use aes_gcm::aead::{Aead, KeyInit};
-use aes_gcm::{Aes256Gcm, Nonce};
+use aes_gcm::{Aes256Gcm, Nonce, P_MAX};
 use getrandom::fill;
 
 use crate::error::AegisQError;
@@ -27,6 +27,10 @@ pub const AES_GCM_NONCE_SIZE: usize = 12;
 /// Tamano del auth tag AES-GCM en bytes (128 bits).
 pub const AES_GCM_TAG_SIZE: usize = 16;
 
+/// Unico fallo posible al cifrar con AES-GCM (NIST SP 800-38D).
+pub(crate) const PLAINTEXT_TOO_LARGE: AegisQError =
+    AegisQError::InvalidParameter("plaintext exceeds the AES-GCM limit of 2^36 - 32 bytes");
+
 /// Calcula el overhead fijo del Transit Package (capsule + nonce + tag).
 pub const fn transit_package_overhead(level: SecurityLevel) -> usize {
     level.capsule_size() + AES_GCM_NONCE_SIZE + AES_GCM_TAG_SIZE
@@ -36,12 +40,14 @@ pub const fn transit_package_overhead(level: SecurityLevel) -> usize {
 ///
 /// # Errors
 /// - `AegisQError::InvalidParameter` si `recipient_public_key` no es valida para el nivel
+///   o `plaintext` supera los 2^36 - 32 bytes
 /// - `AegisQError::RngError` si el CSPRNG del OS no esta disponible
 pub fn encrypt(
     recipient_public_key: &[u8],
     plaintext: &[u8],
     level: SecurityLevel,
 ) -> Result<Vec<u8>, AegisQError> {
+    check_plaintext_size(plaintext.len() as u64)?;
     let encaps_result = kem::encapsulate(recipient_public_key, level)?;
     let capsule = encaps_result.capsule;
     let shared_secret = encaps_result.shared_secret;
@@ -103,6 +109,14 @@ pub fn decrypt(
     aes_gcm_decrypt(&shared_secret, nonce_bytes, ciphertext, tag)
 }
 
+/// Antes de cifrar: `aes-gcm` copia el mensaje entero y solo despues mira su tamano.
+fn check_plaintext_size(len: u64) -> Result<(), AegisQError> {
+    if len > P_MAX {
+        return Err(PLAINTEXT_TOO_LARGE);
+    }
+    Ok(())
+}
+
 fn aes_gcm_encrypt(
     key: &[u8],
     nonce_bytes: &[u8],
@@ -116,7 +130,7 @@ fn aes_gcm_encrypt(
 
     cipher
         .encrypt(&nonce, plaintext)
-        .map_err(|_| AegisQError::RngError) // encrypt only fails on alloc/nonce issues
+        .map_err(|_| PLAINTEXT_TOO_LARGE)
 }
 
 fn aes_gcm_decrypt(
@@ -145,6 +159,15 @@ fn aes_gcm_decrypt(
 mod tests {
     use super::*;
     use alloc::vec;
+
+    #[test]
+    fn test_plaintext_size_limit() {
+        assert_eq!(check_plaintext_size((1 << 36) - 32), Ok(()));
+        assert_eq!(
+            check_plaintext_size((1 << 36) - 31),
+            Err(PLAINTEXT_TOO_LARGE)
+        );
+    }
 
     #[test]
     fn test_aes_gcm_encrypt_decrypt_roundtrip() {

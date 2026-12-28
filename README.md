@@ -34,7 +34,7 @@ plaintext = cipher.decrypt(package, keypair.secret_key)
 - **Borrowed FFI inputs** — Bindings accept byte slices; returned Python bytes and key getters create copies
 - **GIL release** — Rust crypto operations release the Python GIL via `py.detach()`, enabling true parallelism
 - **Type information** — PEP 561 marker and native API stubs; streaming bindings are not yet included in the native stub
-- **Python 3.11+** — Built with PyO3 abi3 stable ABI for broad compatibility (3.11 through 3.13+)
+- **Python 3.11+** — Built with PyO3 abi3 stable ABI for broad compatibility (tested from 3.11 to 3.14)
 - **Ephemeral sessions** — `EphemeralSession` generates a session keypair and disables access on close; secure erasure and protocol-level forward secrecy are not guaranteed
 - **Async support** — `encrypt_async()` / `decrypt_async()` methods for non-blocking cryptographic operations
 
@@ -315,7 +315,8 @@ maturin develop --release          # Release build (optimized)
 # Rust tests (all crates)
 cargo test --workspace
 
-# Python tests
+# Python tests. The NIST vectors need two functions that the published package does not have
+maturin develop --features test-vectors
 pytest tests/python/ -v
 
 # Specific test suites

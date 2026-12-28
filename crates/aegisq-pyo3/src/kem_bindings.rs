@@ -103,6 +103,7 @@ pub fn decapsulate<'py>(
 ///
 /// Raises:
 ///     ValueError: Si d o z no tienen exactamente 32 bytes.
+#[cfg(feature = "test-vectors")]
 #[pyfunction]
 #[pyo3(signature = (d, z, level=SecurityLevel::MlKem768))]
 pub fn generate_keypair_deterministic(
@@ -149,6 +150,7 @@ pub fn generate_keypair_deterministic(
 /// Raises:
 ///     ValueError: Si m no tiene exactamente 32 bytes.
 ///     InvalidParameterError: Si el tamaño de la clave pública no corresponde al nivel.
+#[cfg(feature = "test-vectors")]
 #[pyfunction]
 #[pyo3(signature = (public_key, m, level=SecurityLevel::MlKem768))]
 pub fn encapsulate_deterministic<'py>(
