@@ -36,7 +36,7 @@ Se lanza cuando falla la verificación del authentication tag de AES-GCM. Esto s
 
 ### `InvalidParameterError`
 
-Se lanza cuando los tamaños de los parámetros no coinciden con los valores esperados para el nivel de seguridad (por ejemplo, proporcionar una clave pública de 768 bytes cuando ML-KEM-1024 espera 1568 bytes). Desde 1.7, también cuando una clave pública del tamaño correcto tiene un coeficiente igual o mayor que q = 3329 (FIPS 203 §7.2), o una clave secreta está [dañada](/es/api-reference/key-serialization/#load_secret_key) en su parte pública o en el hash de esta (§7.3). Desde 1.10, también al guardar una clave con una [contraseña vacía](/es/api-reference/key-serialization/). Hereda de `AegisQError`, **no** de `ValueError`. Capture esta excepción explícitamente o capture `AegisQError`.
+Se lanza cuando los tamaños de los parámetros no coinciden con los valores esperados para el nivel de seguridad (por ejemplo, proporcionar una clave pública de 768 bytes cuando ML-KEM-1024 espera 1568 bytes). Desde 1.7, también cuando una clave pública del tamaño correcto tiene un coeficiente igual o mayor que q = 3329 (FIPS 203 §7.2), o una clave secreta está [dañada](/es/api-reference/key-serialization/#load_secret_key) en su parte pública o en el hash de esta (§7.3). Desde 1.10, también al guardar una clave con una [contraseña vacía](/es/api-reference/key-serialization/) o al cifrar más de 2^36 - 32 bytes (casi 64 GiB) con `encrypt()`. Las versiones anteriores lanzaban `RngError` con ese tamaño. Hereda de `AegisQError`, **no** de `ValueError`. Capture esta excepción explícitamente o capture `AegisQError`.
 
 ### `KeySerializationError`
 

@@ -36,7 +36,7 @@ Raised when AES-GCM authentication tag verification fails. This means either:
 
 ### `InvalidParameterError`
 
-Raised when parameter sizes don't match the expected values for the security level (e.g., providing a 768-byte public key when ML-KEM-1024 expects 1568 bytes). Since 1.7, also raised when a public key of the right size has a coefficient equal to or greater than q = 3329 (FIPS 203 §7.2), or a secret key is [damaged](/api-reference/key-serialization/#load_secret_key) in its public part or the hash of that part (§7.3). Since 1.10, also raised when you save a key with an [empty password](/api-reference/key-serialization/). Inherits from `AegisQError`, **not** `ValueError`. Catch it explicitly or catch `AegisQError`.
+Raised when parameter sizes don't match the expected values for the security level (e.g., providing a 768-byte public key when ML-KEM-1024 expects 1568 bytes). Since 1.7, also raised when a public key of the right size has a coefficient equal to or greater than q = 3329 (FIPS 203 §7.2), or a secret key is [damaged](/api-reference/key-serialization/#load_secret_key) in its public part or the hash of that part (§7.3). Since 1.10, also raised when you save a key with an [empty password](/api-reference/key-serialization/), or encrypt more than 2^36 - 32 bytes (almost 64 GiB) with `encrypt()`. Earlier versions raised `RngError` for that size. Inherits from `AegisQError`, **not** `ValueError`. Catch it explicitly or catch `AegisQError`.
 
 ### `KeySerializationError`
 

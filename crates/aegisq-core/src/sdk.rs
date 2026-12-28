@@ -88,7 +88,9 @@ impl PublicKey {
     /// Encrypts `plaintext`, held whole in memory, for the owner of this key.
     ///
     /// # Errors
-    /// [`AegisQError::RngError`] if the system has no secure randomness.
+    /// - [`AegisQError::InvalidParameter`] if `plaintext` is larger than 2^36 - 32 bytes,
+    ///   the AES-GCM limit.
+    /// - [`AegisQError::RngError`] if the system has no secure randomness.
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, AegisQError> {
         hybrid::encrypt(&self.bytes, plaintext, self.level)
     }
