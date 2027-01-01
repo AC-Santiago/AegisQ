@@ -4,7 +4,7 @@
 //! moves a value, or that the AES code makes of its round keys, stay on the stack.
 
 /// More than any operation uses in release: 13 KiB on x86-64. `tests/stack.rs` checks it.
-const STACK_SIZE: usize = 16 * 1024;
+pub(crate) const STACK_SIZE: usize = 16 * 1024;
 
 /// Runs `operation` and clears the stack that it used. Its result must not hold secrets by
 /// value, only on the heap: it is moved to the stack of the caller. Do not nest it: each

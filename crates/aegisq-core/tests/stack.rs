@@ -5,6 +5,10 @@
 //! `cargo test --release -p aegisq --features hazmat --test stack`
 #![cfg(all(target_os = "linux", not(debug_assertions)))]
 
+#[allow(dead_code)]
+#[path = "../src/stack.rs"]
+mod stack;
+
 use std::fs::File;
 use std::hint::black_box;
 use std::mem::{ManuallyDrop, MaybeUninit};
@@ -19,10 +23,9 @@ use aegisq::hazmat::{hybrid, kem, key_wrap, stream};
 use aes_gcm::{Aes256Gcm, KeyInit};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use sha3::{Digest, Sha3_256, Sha3_512};
+use stack::STACK_SIZE;
 
 const PASSWORD: &[u8] = "contraseña de prueba".as_bytes();
-/// What `src/stack.rs` clears.
-const CLEARED: usize = 16 * 1024;
 
 /// Not inlined, so that all that `operation` uses is below its caller.
 #[inline(never)]
@@ -215,7 +218,7 @@ fn every_operation_fits_in_the_stack_that_is_cleared() {
         let fits = |name: &str, stack: Vec<u8>| {
             let used = stack.len() - stack.iter().position(|byte| *byte != 0).unwrap();
             eprintln!("{level:?} {name}: {used} bytes");
-            assert!(used < CLEARED + 256, "{name}, {level:?}: {used} bytes");
+            assert!(used < STACK_SIZE + 256, "{name}, {level:?}: {used} bytes");
         };
         fits(
             "KeyGen",
