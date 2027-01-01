@@ -251,7 +251,8 @@ la RC y la final deben usar la misma.
    contenido, y preparar la siguiente prerelease. No crear PRs de sync vacíos
    porque los hashes difieran después de squash; comparar árboles completos.
 
-CLI: tiene versión propia y se publica después del SDK. Con su versión en `main`,
+CLI: tiene versión propia y se publica después del SDK. Su historial está en «Versiones» de la
+guía `command-line.md`, en los dos idiomas: añadir ahí cada versión. Con su versión en `main`,
 `cargo publish` y el tag `cli-vX.Y.Z`, que crea las descargas con `cli-release.yml`.
 Cada cosa necesita su permiso.
 

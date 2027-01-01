@@ -148,6 +148,44 @@ El comando 0.2 y AegisQ 1.9 guardan las claves secretas en un formato que hace l
 
 Al revés no funciona: **el comando 0.1 y AegisQ 1.8 o anterior no abren las claves guardadas en el formato nuevo.** Actualícelos antes.
 
+## Enseñar AegisQ a su Agente
+
+Si programa con un agente, como Claude Code o Codex, instale la skill de AegisQ. Es un texto que enseña al agente a usar AegisQ desde Python, Rust o la terminal, y a no dejar sus claves ni sus contraseñas en la conversación. Necesita la versión 0.3 del comando.
+
+Ejecute esto en la carpeta raíz de su proyecto:
+
+```bash
+aegisq skills add
+```
+
+```text
+  1  claude-code
+  2  codex
+  3  cursor
+  4  github-copilot
+  5  gemini-cli
+  6  opencode
+  7  pi
+  8  antigravity
+Which agents? Write one or more numbers: 1
+For you, in all your projects (u), or only in this folder (p)? p
+.claude/skills/aegisq/SKILL.md: installed for claude-code. Start a new session to use it
+```
+
+Primero se eligen los agentes, por su número. Después, `u` la instala para usted, en todos sus proyectos, y `p`, solo en esa carpeta. En un script, dé las respuestas como opciones:
+
+```bash
+aegisq skills add --agent claude-code --agent codex --user
+```
+
+La mayoría de los agentes lee la misma carpeta, `.agents/skills`, así que instalarla para uno vale para los demás. El comando dice para cuáles. Pi solo lee las skills de un proyecto si usted confía en ese proyecto.
+
+`aegisq skills list` muestra dónde está la skill, y `aegisq skills remove` la quita. Después de actualizar el comando, ejecute `aegisq skills add --force` para cambiar el texto por el nuevo. Sin `--force`, una skill que no es la de su versión se queda como está, por si usted la cambió.
+
+:::caution[Es una guía, no una garantía]
+El agente se puede equivocar. Revise su código, y cree las claves usted, en su propia terminal: si el agente ejecuta `keygen`, la contraseña queda en la conversación.
+:::
+
 ## Opciones
 
 | Opción | Qué hace |
@@ -158,8 +196,10 @@ Al revés no funciona: **el comando 0.1 y AegisQ 1.8 o anterior no abren las cla
 | `--level` | En `keygen`, `512`, `768` o `1024`. Sin ella, `768`. Vea los [niveles de seguridad](/es/api-reference/security-levels/) |
 | `--password-file` | En `keygen`, `decrypt` y `passwd`, lee la contraseña de un archivo |
 | `--new-password-file` | En `passwd`, lee la contraseña nueva de un archivo |
-| `--force` | Reemplaza archivos que ya existen |
-| `--json` | Escribe el resultado como un objeto JSON |
+| `--agent` | En `skills`, el agente. Se puede repetir |
+| `--user`, `--project` | En `skills`, para todos sus proyectos o solo para la carpeta actual |
+| `--force` | Reemplaza archivos que ya existen. En `skills remove`, borra una skill modificada |
+| `--json` | Escribe el resultado como un objeto JSON. `skills` no la tiene |
 
 Sin `--force`, el comando nunca reemplaza un archivo, salvo `passwd`, que cambia la clave que usted le indique.
 
@@ -227,6 +267,20 @@ with open("informe.pdf.aegisq", "rb") as src, open("informe.partial", "wb") as o
 Use `informe.partial` solo si el código termina sin errores: hasta entonces no se ha comprobado que esté completo. A diferencia del comando, este código no limita quién puede leer ese archivo y, si falla, lo deja ahí: bórrelo.
 
 Hay dos excepciones. El comando no lee las claves públicas guardadas en JSON, que solo abre Python. Tampoco los paquetes de `AegisCipher.encrypt`, que se abren desde Python o con el crate de Rust.
+
+## Versiones
+
+El comando tiene su propio número de versión, distinto del que llevan el paquete de Python y el crate de Rust. `aegisq --version` muestra la suya.
+
+| Versión | Fecha | AegisQ que lleva | Qué cambió |
+|---|---|---|---|
+| 0.3.0 | 1 de enero de 2027 | 1.10.0 | [`skills`](#enseñar-aegisq-a-su-agente), para enseñar AegisQ a un agente de programación |
+| 0.2.0 | 27 de diciembre de 2026 | 1.9.0 | `passwd`, claves secretas que frenan a quien prueba contraseñas y descargas que no necesitan Rust |
+| 0.1.0 | 27 de diciembre de 2026 | 1.8.0 | Primera versión: `keygen`, `encrypt`, `decrypt` e `inspect` |
+
+Todas leen y escriben los mismos archivos `.aegisq`. Las claves secretas tienen una excepción: la 0.1 [no abre](#claves-guardadas-con-versiones-anteriores) las que guardan la 0.2 y las siguientes.
+
+Para instalar una versión concreta, indíquela: `cargo install aegisq-cli --version 0.2.0 --locked`. Las descargas de cada una están en las [versiones de GitHub](https://github.com/AC-Santiago/AegisQ/releases?q=aegisq-cli), desde la 0.2.0.
 
 ## Límites
 
