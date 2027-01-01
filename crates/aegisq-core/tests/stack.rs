@@ -30,7 +30,7 @@ fn below<T>(operation: impl FnOnce() -> T) -> T {
     operation()
 }
 
-/// Runs `operation` in a new thread. Returns its result and the stack that it could use.
+/// Runs `operation` in a new thread. Returns its result and the 1 MiB of stack below it.
 fn stack_after<T: Send>(operation: impl FnOnce() -> T + Send) -> (T, Vec<u8>) {
     // Each stack is larger than the ones before, and than the 2 MiB of the test threads, so that
     // none is reused with old data.
@@ -52,23 +52,10 @@ fn stack_after<T: Send>(operation: impl FnOnce() -> T + Send) -> (T, Vec<u8>) {
             .unwrap();
         let (result, here) = receive.recv().unwrap();
         let memory = File::open("/proc/self/mem").unwrap();
-        let mut pages = Vec::new();
-        let mut page = [0; 4096];
-        // Down to the guard page, which cannot be read.
-        for start in (0..=here & !4095)
-            .rev()
-            .step_by(4096)
-            .map(|end| end & !4095)
-        {
-            if memory.read_exact_at(&mut page, start).is_err() {
-                break;
-            }
-            pages.push(page);
-        }
+        let mut stack = vec![0; 1024 * 1024];
+        let start = here - stack.len() as u64;
+        memory.read_exact_at(&mut stack, start).unwrap();
         done.send(()).unwrap();
-        let above = 4096 - (here as usize % 4096);
-        let mut stack: Vec<u8> = pages.into_iter().rev().flatten().collect();
-        stack.truncate(stack.len() - above);
         (result, stack)
     })
 }
