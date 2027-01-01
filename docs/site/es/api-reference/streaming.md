@@ -232,5 +232,5 @@ Los generadores permiten procesamiento incremental y control de I/O. AES-GCM nat
 ## Ver También
 
 - [`AegisCipher.encrypt_async` / `decrypt_async`](/es/api-reference/async-methods/) — variantes one-shot no bloqueantes
-- [Context Manager de `AegisCipher`](/es/api-reference/context-manager/) — limpieza de buffers registrados internamente y sus límites
+- [Context Manager de `AegisCipher`](/es/api-reference/context-manager/) — qué hace `with` y qué no hace
 - [Hybrid KEM-DEM internals](/es/internals/hybrid-kem-dem/) — cómo se estructura el Transit Package

@@ -57,6 +57,15 @@ AegisQ verifica su implementación de ML-KEM contra los vectores de prueba ofici
 - **KeyGen** — `tests/python/json-files/ML-KEM-keyGen-FIPS203/`
 - **Encap/Decap** — `tests/python/json-files/ML-KEM-encapDecap-FIPS203/`
 
-`tests/python/test_kat_vectors.py` compara explícitamente las salidas esperadas de KeyGen y encapsulación byte por byte. No invoca la desencapsulación ni verifica las salidas esperadas de desencapsulación/rechazo del corpus combinado. `tests/python/test_kem_api.py` comprueba roundtrips por separado y `tests/python/test_implicit_rejection.py` cubre contenido inválido de capsules. Esos tests no sustituyen los tests de respuesta conocida de desencapsulación.
+`tests/python/test_kat_vectors.py` compara explícitamente las salidas esperadas de KeyGen y encapsulación byte por byte. `tests/python/test_nist_decapsulation.py` hace lo mismo con la desencapsulación, también con capsules alteradas, que deben dar el valor de rechazo esperado. Los vectores que comprueban claves están en `tests/python/test_public_key_validation.py` y `tests/python/test_secret_key_validation.py`.
+
+KeyGen y la encapsulación usan normalmente valores aleatorios, pero cada vector los fija. **Desde 1.10**, las dos funciones que aceptan valores fijos no están en el paquete publicado: las claves creadas con valores previsibles se pueden adivinar. Solo existen en una compilación de pruebas:
+
+```bash
+uv run maturin develop --release --features test-vectors
+uv run pytest tests/python/
+```
+
+El resto del código es el mismo en las dos compilaciones. Los vectores de desencapsulación y de claves solo necesitan la API pública, así que también sirven para comprobar el paquete publicado.
 
 Superar estos tests aporta evidencia de corrección para las entradas comprobadas, no una prueba de seguridad, cobertura exhaustiva ni certificación oficial. Cualquier afirmación de éxito debe referirse a una ejecución real con el código y la extensión nativa correspondientes.

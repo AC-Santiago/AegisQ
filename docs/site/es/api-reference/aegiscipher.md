@@ -34,7 +34,7 @@ antes de usarlo con datos sensibles.
 
 La clase también proporciona tres interfaces adicionales:
 
-- **[Context Manager](#context-manager)** (`__enter__` / `__exit__`) — limpieza de buffers mutables registrados internamente (v1.4.0), no claves del llamador.
+- **[Context Manager](#context-manager)** (`__enter__` / `__exit__`) — marca el cipher como activo dentro de un bloque `with` (v1.4.0). No borra claves.
 - **[Cifrado en Streaming](#cifrado-en-streaming)** (`encrypt_stream` / `decrypt_stream`) — procesamiento de archivos grandes en bloques acotados (v1.5.0).
 - **[Métodos Asíncronos](#métodos-asíncronos)** (`encrypt_async` / `decrypt_async`) — wrappers de thread pool para asyncio.
 
@@ -113,7 +113,7 @@ Cifra plaintext usando la clave pública del receptor. Internamente realiza la e
 **Retorna:** `bytes` — El Transit Package cifrado: `[Capsule | Nonce (12 B) | Auth Tag (16 B) | Ciphertext]`
 
 **Lanza:**
-- `InvalidParameterError` — Si el tamaño de la clave pública no coincide con el nivel de seguridad o hay un coeficiente fuera de rango (FIPS 203 §7.2)
+- `InvalidParameterError` — Si el tamaño de la clave pública no coincide con el nivel de seguridad, hay un coeficiente fuera de rango (FIPS 203 §7.2) o `plaintext` supera los 2^36 - 32 bytes (casi 64 GiB, el límite de AES-GCM). Para datos grandes, use [streaming](#cifrado-en-streaming)
 - `RngError` — Si el CSPRNG del OS no está disponible
 
 ### `decrypt(encrypted_package, secret_key)`
@@ -227,7 +227,7 @@ Documentación completa: [Métodos Asíncronos](/es/api-reference/async-methods/
 El protocolo `__enter__` / `__exit__` fue introducido en v1.4.0.
 :::
 
-`AegisCipher` puede usarse dentro de un bloque `with`. Al salir, sobrescribe buffers mutables registrados con su hook privado. Los métodos públicos actuales no registran buffers allí. No borra claves/plaintext del llamador ni cierra un stream suspendido; tampoco impide nuevas llamadas al cipher.
+`AegisCipher` puede usarse dentro de un bloque `with`. El bloque solo marca el cipher como activo. No borra claves ni plaintext, no cierra un stream suspendido y no impide nuevas llamadas.
 
 ```python
 from aegisq import AegisCipher
@@ -235,7 +235,7 @@ from aegisq import AegisCipher
 with AegisCipher() as cipher:
     keypair = cipher.generate_keypair()
     package = cipher.encrypt(b"hola", keypair.public_key)
-# __exit__ zeroiza cualquier buffer registrado; las excepciones se propagan igual.
+# El cipher queda inactivo. Las excepciones se propagan normalmente.
 ```
 
 `__repr__` refleja el estado de la sesión:
