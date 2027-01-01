@@ -31,7 +31,7 @@ jobs:
       maturin: ${{ steps.get-branch.outputs.maturin }}
       rc: ${{ steps.get-branch.outputs.rc }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # necesario para ver las ramas remotas
           persist-credentials: false
@@ -97,7 +97,7 @@ jobs:
       matrix:
         target: [x86_64, aarch64]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
         with:
@@ -122,7 +122,7 @@ jobs:
     needs: check-branch
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
         with:
@@ -148,7 +148,7 @@ jobs:
       matrix:
         target: [x86_64, aarch64]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
         with:
@@ -170,7 +170,7 @@ jobs:
     needs: check-branch
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
         with:
@@ -216,7 +216,7 @@ jobs:
             os: ubuntu-24.04
             artifact: wheels-sdist
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -243,6 +243,24 @@ jobs:
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --regression "$GITHUB_WORKSPACE/tests/python/test_native_stubs.py" \
             --manifest "$RUNNER_TEMP/release/manifests/$RELEASE_TARGET.json"
+
+      # El primer x86-64: falla si el wheel usa instrucciones más nuevas sin comprobar que existen.
+      - name: Run the exact wheel on the oldest x86-64 processor
+        if: matrix.target == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-user
+          python -m venv "$RUNNER_TEMP/old-cpu"
+          "$RUNNER_TEMP/old-cpu/bin/python" -m pip install --no-index --no-deps "$RUNNER_TEMP"/release/dist/*.whl
+          cd "$RUNNER_TEMP"
+          qemu-x86_64 -cpu Opteron_G1 old-cpu/bin/python -c '
+          from aegisq import AegisCipher, SecurityLevel
+          for level in SecurityLevel.all():
+              cipher = AegisCipher(level)
+              pair = cipher.generate_keypair()
+              package = cipher.encrypt(b"old processor" * 1000, pair.public_key)
+              assert cipher.decrypt(package, pair.secret_key) == b"old processor" * 1000
+          print("ok")'
 
       - name: Validate CHANGELOG entry for this version
         id: changelog

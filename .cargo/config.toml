@@ -1,5 +1,0 @@
-# x86-64-v3 y no `native`: en CI, `native` genero instrucciones que la CPU rechaza (SIGILL).
-# No aplicarlo a ARM: AArch64 conserva su CPU y sus extensiones ABI predeterminadas.
-
-[target.'cfg(target_arch = "x86_64")']
-rustflags = ["-C", "target-cpu=x86-64-v3"]

@@ -395,7 +395,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn(field, prepare)
         steps = prepare["steps"]
         self.assertEqual([s.get("uses") for s in steps],
-                         ["actions/checkout@v6", None, "actions/upload-artifact@v7"])
+                         ["actions/checkout@v7", None, "actions/upload-artifact@v7"])
         self.assertEqual(steps[0]["with"]["persist-credentials"], "false")
         self.assertEqual(steps[2]["with"]["name"], "release-verifier")
         self.assertEqual(steps[2]["with"]["path"], ".github/scripts/verify-release-artifacts.py")
