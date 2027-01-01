@@ -9,6 +9,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.10.1] - 2027-01-01
+
+**El paquete de PyPI funciona en procesadores x86-64 sin AVX2.** No cambia ninguna función,
+formato ni resultado. El crate de Rust no cambia, así que esta versión no se publica en crates.io.
+
 ### Added
 - **CLI 0.3.0: `aegisq skills`** — Instala una skill que enseña a un agente de programación a
   usar AegisQ desde Python, Rust o la terminal, y a no exponer claves ni contraseñas. Pregunta
