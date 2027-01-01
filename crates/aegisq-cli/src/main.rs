@@ -3,6 +3,7 @@
 mod commands;
 mod files;
 mod password;
+mod skills;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -17,6 +18,8 @@ Encrypt files with ML-KEM and AES-256-GCM.
   aegisq decrypt -k KEY.key [-o OUT] [--password-file FILE] FILE
   aegisq passwd  -k KEY.key [--password-file FILE] [--new-password-file FILE]
   aegisq inspect FILE
+  aegisq skills  add|remove [--agent NAME]... [--user|--project]
+  aegisq skills  list
 
 keygen writes NAME.key, protected by a password, and NAME.pub. It creates a random
 password and shows it once, unless you give your own with --password-file.
@@ -24,6 +27,9 @@ encrypt writes FILE.aegisq. decrypt removes that suffix.
 passwd changes the password of KEY.key, and updates a key saved by an older version. It
 creates the new password like keygen, unless you give your own with --new-password-file.
 inspect needs no key, so it cannot verify what it shows.
+skills installs the instructions that teach a coding agent to use AegisQ. It asks for which
+agent, and if it is for you (--user) or only for this folder (--project). NAME: claude-code,
+codex, cursor, github-copilot, gemini-cli, opencode, pi or antigravity.
 
   --force  replace existing files     --json     one JSON object on stdout
   --help   show this text             --version  show the version
@@ -53,6 +59,8 @@ fn at(path: &Path) -> impl Fn(io::Error) -> Failure + '_ {
 #[derive(Default)]
 struct Args {
     command: Option<OsString>,
+    /// What `skills` has to do.
+    action: Option<OsString>,
     file: Option<PathBuf>,
     out: Option<PathBuf>,
     recipient: Option<PathBuf>,
@@ -60,6 +68,9 @@ struct Args {
     level: Option<String>,
     password_file: Option<PathBuf>,
     new_password_file: Option<PathBuf>,
+    agents: Vec<String>,
+    user: bool,
+    project: bool,
     force: bool,
     json: bool,
     given: Vec<&'static str>,
@@ -117,6 +128,18 @@ fn parse() -> Result<Args, lexopt::Error> {
                 args.new_password_file = Some(parser.value()?.into());
                 "--new-password-file"
             }
+            Long("agent") => {
+                args.agents.push(parser.value()?.string()?);
+                "--agent"
+            }
+            Long("user") => {
+                args.user = true;
+                "--user"
+            }
+            Long("project") => {
+                args.project = true;
+                "--project"
+            }
             Long("force") => {
                 args.force = true;
                 "--force"
@@ -129,13 +152,19 @@ fn parse() -> Result<Args, lexopt::Error> {
                 args.command = Some(value);
                 continue;
             }
+            Value(value)
+                if args.action.is_none() && args.command.as_deref() == Some("skills".as_ref()) =>
+            {
+                args.action = Some(value);
+                continue;
+            }
             Value(value) if args.file.is_none() => {
                 args.file = Some(value.into());
                 "FILE"
             }
             other => return Err(other.unexpected()),
         };
-        if args.given.contains(&option) {
+        if option != "--agent" && args.given.contains(&option) {
             return Err(format!("{option} is repeated").into());
         }
         args.given.push(option);
@@ -155,9 +184,10 @@ fn run() -> Res<String> {
         Some("decrypt") => commands::decrypt(&args),
         Some("passwd") => commands::passwd(&args),
         Some("inspect") => commands::inspect(&args),
+        Some("skills") => skills::run(&args),
         _ => fail(
             2,
-            "expected keygen, encrypt, decrypt, passwd or inspect. Try aegisq --help",
+            "expected keygen, encrypt, decrypt, passwd, inspect or skills. Try aegisq --help",
         ),
     }?;
     text.push('\n');

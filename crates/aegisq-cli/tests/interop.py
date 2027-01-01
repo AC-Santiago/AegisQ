@@ -5,6 +5,8 @@ Needs both built. From the root: pytest crates/aegisq-cli/tests/interop.py
 
 import json
 import os
+import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -21,6 +23,7 @@ from aegisq.keys import (
 CLI = os.environ.get(
     "AEGISQ_CLI", str(Path(__file__).parents[1] / "target" / "debug" / "aegisq")
 )
+SKILL = Path(__file__).parents[1] / "skills" / "aegisq" / "SKILL.md"
 PASSWORD = b"synthetic password"
 DATA = os.urandom(700_001)
 
@@ -94,3 +97,33 @@ def test_packages_of_encrypt_are_not_recognized(folder: Path) -> None:
     package = cipher.encrypt(DATA, cipher.generate_keypair().public_key)
     (folder / "package").write_bytes(package)
     _run(folder, "inspect", "package", code=4)
+
+
+def _blocks(language: str) -> list[str]:
+    text = SKILL.read_text(encoding="utf-8")
+    return re.findall(rf"^```{language}\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
+
+
+def test_the_python_of_the_skill_works(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(folder)
+    monkeypatch.setenv("KEY_PASSWORD", PASSWORD.decode())
+    (folder / "video.mp4").write_bytes(DATA)
+    blocks = _blocks("python")
+    assert len(blocks) == 3
+    exec("\n".join(blocks), {})  # each one goes on from the one before
+    assert (folder / "video-decrypted.mp4").read_bytes() == DATA
+    assert not (folder / "video.partial").exists()
+
+
+def test_the_commands_of_the_skill_work(folder: Path) -> None:
+    (folder / "pw").rename(folder / "password.txt")
+    (folder / "report.pdf").write_bytes(DATA)
+    _run(folder, "keygen", "-o", "alice", "--password-file", "password.txt")
+    (commands,) = _blocks("bash")
+    for command in commands.splitlines():
+        name, *args = shlex.split(command)
+        assert name == "aegisq"
+        _run(folder, *args)
+    assert (folder / "report-decrypted.pdf").read_bytes() == DATA

@@ -1,0 +1,2 @@
+# The command carries this text: it must be the same whatever system builds it.
+crates/aegisq-cli/skills/** text eol=lf

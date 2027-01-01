@@ -9,6 +9,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- **CLI 0.3.0: `aegisq skills`** — Instala una skill que enseña a un agente de programación a
+  usar AegisQ desde Python, Rust o la terminal, y a no exponer claves ni contraseñas. Pregunta
+  para qué agentes, y si es para la persona o solo para el proyecto. Sirve para Claude Code,
+  Codex, Cursor, GitHub Copilot, Gemini CLI, OpenCode, Pi y Antigravity. Diseño en
+  `docs/adr/0004-cli-skills.md`.
+
 ---
 
 ## [1.10.0] - 2026-12-28

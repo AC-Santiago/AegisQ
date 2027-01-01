@@ -51,6 +51,9 @@ La CLI, `crates/aegisq-cli/`, no es una capa: es una aplicación que solo usa la
 pública de Rust, sin `hazmat`. Tiene su propio workspace, `Cargo.lock` y versión
 ([ADR 0002](docs/adr/0002-rust-cli.md)). Los comandos de la sección 7 no la cubren:
 ejecutarlos también en su carpeta, y actualizar su lockfile al cambiar la versión del core.
+Lleva dentro la skill para quien usa AegisQ, `crates/aegisq-cli/skills/aegisq/`, que no es de
+las de la sección 2 ([ADR 0004](docs/adr/0004-cli-skills.md)). Actualizarla cuando cambie un
+contrato público.
 
 - El core nunca importa PyO3 ni conoce Python.
 - El bridge no implementa matemáticas de retículos ni lógica criptográfica.

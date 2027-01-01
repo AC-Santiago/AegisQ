@@ -5,7 +5,7 @@
 #     "pywinpty==3.1.2; sys_platform == 'win32'",
 # ]
 # ///
-"""The password in a real terminal, which `cargo test` does not have.
+"""The questions in a real terminal, which `cargo test` does not have.
 
 Needs the command built. From crates/aegisq-cli: uv run tests/prompt.py
 """
@@ -27,20 +27,25 @@ CLI = Path(__file__).parents[1] / "target" / "debug" / "aegisq"
 OTHER = "contraseña €"
 
 
-def terminal(folder: Path, *args: str, answer: str | None = None) -> tuple[int, str]:
+def terminal(
+    folder: Path, *args: str, answer: str | None = None, **answers: str
+) -> tuple[int, str]:
+    """`answer` is the password, and each of `answers` starts with a word of its question."""
     process = PtyProcess.spawn([str(CLI), *args], cwd=str(folder))
     shown = ""
+    pending = dict(answers)
+    if answer is not None:
+        pending["Password"] = answer
     while True:
         try:
             shown += process.read(1024)
         except EOFError:
             break
-        if answer is not None and "Password for" in shown:
+        for word in [w for w in pending if f"{w} " in shown]:
             time.sleep(0.5)  # the question is shown just before the echo is off
-            process.write(answer + "\r")
-            answer = None
+            process.write(pending.pop(word) + "\r")
     process.wait()
-    assert answer is None, f"no prompt: {shown!r}"
+    assert not pending, f"no prompt: {shown!r}"
     return process.exitstatus, re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", shown)
 
 
@@ -67,4 +72,15 @@ with tempfile.TemporaryDirectory() as name:
         code, shown = terminal(folder, *command, answer=password)
         assert code == 0 and password not in shown, (key, code, shown)
         assert (folder / f"{key}.out").read_bytes() == b"hello"
-print("The terminal shows the password once, asks for it and does not echo it")
+
+    code, shown = terminal(folder, "skills", "add", Which="1, 2", For="p")
+    assert code == 0, (code, shown)
+    for place in (".claude", ".agents"):
+        assert (folder / place / "skills" / "aegisq" / "SKILL.md").exists(), shown
+    for wrong in ("", "0", "9", "codex"):
+        code, shown = terminal(folder, "skills", "remove", Which=wrong)
+        assert code == 2 and "from 1 to 8" in shown, (wrong, code, shown)
+    code, shown = terminal(folder, "skills", "remove", "--project", Which="2")
+    assert code == 0 and not (folder / ".agents/skills/aegisq").exists(), (code, shown)
+print("The terminal shows the password once, asks for it and does not echo it.")
+print("It also asks for the agent and the place of the skill")
