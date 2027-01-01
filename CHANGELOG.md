@@ -16,6 +16,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   Codex, Cursor, GitHub Copilot, Gemini CLI, OpenCode, Pi y Antigravity. Diseño en
   `docs/adr/0004-cli-skills.md`.
 
+### Fixed
+- **El paquete de PyPI funciona en cualquier procesador x86-64.** Hasta la 1.10.0, los de Linux,
+  Windows y macOS Intel exigían AVX2. En un procesador sin esas instrucciones, Python se cerraba
+  al importar `aegisq`, con «Illegal instruction». AES sigue usando las instrucciones del
+  procesador cuando existen. En nuestras medidas, cifrar y descifrar tarda entre un 3 y un 7 %
+  más, y las operaciones de ML-KEM entre un 2 y un 21 %. El crate de Rust y la CLI ya se
+  publicaban así.
+
 ---
 
 ## [1.10.0] - 2026-12-28
