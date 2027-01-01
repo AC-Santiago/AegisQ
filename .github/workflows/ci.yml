@@ -131,14 +131,6 @@ jobs:
       - name: Run Python tests
         run: uv run pytest tests/python/ -v
 
-      # Hasta la 1.10.0, el wheel exigía AVX2 y Python se cerraba al importarlo sin él.
-      - name: Run Python tests on a processor without AVX2
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qemu-user
-          qemu-x86_64 -cpu Opteron_G1 .venv/bin/python -m pytest tests/python/
-
       - name: Run Python tests on the newest version listed on PyPI
         if: runner.os == 'Linux'
         env:
@@ -159,6 +151,37 @@ jobs:
 
       - name: Check formatting with Ruff
         run: uv run ruff format --check aegisq/
+
+  # Hasta la 1.10.0, el wheel exigía AVX2 y Python se cerraba al importarlo sin él.
+  test-old-processor:
+    name: Python (x86-64 without AVX2)
+    needs: test-rust
+    # No `ubuntu-latest`: su propia libc ya exige AVX2.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+
+      - name: Build native extension
+        run: |
+          uv sync --locked --dev --no-install-project
+          uv run --no-sync maturin develop --release --features test-vectors
+
+      - name: Run Python tests on an emulated first-generation x86-64
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-user
+          qemu-x86_64 -cpu Opteron_G1 .venv/bin/python -m pytest tests/python/
 
   deny:
     name: cargo-deny
