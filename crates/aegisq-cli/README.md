@@ -64,6 +64,21 @@ is no option to write it in the command, because it would stay in the shell hist
 whose format does not slow down guessing; `inspect` says which ones. Copies keep the old
 password. **Version 0.1, and AegisQ 1.8 or earlier, cannot open the keys saved by this one.**
 
+## Coding agents
+
+`aegisq skills add` installs a skill: instructions that teach a coding agent to use AegisQ from
+Python, Rust or the terminal, and to keep keys and passwords out of the conversation. It asks
+for which agents, and if it is for you or only for the current folder. Without questions:
+
+```bash
+aegisq skills add --agent claude-code --agent codex --project
+```
+
+The agents are `claude-code`, `codex`, `cursor`, `github-copilot`, `gemini-cli`, `opencode`,
+`pi` and `antigravity`. With `--user` it is for all your projects. `aegisq skills list` shows
+where it is, and `aegisq skills remove` deletes it. It uses no network: the text comes with the
+command, so update the command and run `add --force` to get a newer one.
+
 ## Limits
 
 - **It does not prove who sent a file.** Anyone with your public key can encrypt for you.

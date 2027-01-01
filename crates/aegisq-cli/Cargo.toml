@@ -14,7 +14,7 @@ repository = "https://github.com/AC-Santiago/AegisQ"
 homepage = "https://aegisq.dev"
 keywords = ["post-quantum", "ml-kem", "encryption", "file", "cli"]
 categories = ["command-line-utilities", "cryptography"]
-include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+include = ["/src/**/*.rs", "/skills/**/*.md", "/README.md", "/LICENSE"]
 
 [[bin]]
 name = "aegisq"
