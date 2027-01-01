@@ -1,15 +1,15 @@
 ---
 title: Context Manager
-description: AegisCipher como context manager — zeroización proactiva de cualquier buffer Python-side de sesión al salir.
+description: AegisCipher como context manager — qué hace `with` y qué no hace.
 sidebar:
   badge:
     text: v1.4.0
     variant: tip
 ---
 
-[`AegisCipher`](/es/api-reference/aegiscipher/) implementa el **protocolo de context manager** de Python (`__enter__` / `__exit__`). Al salir, sobrescribe **con ceros in-place** los buffers mutables registrados con su hook privado, limpia la lista y marca el cipher como inactivo.
+[`AegisCipher`](/es/api-reference/aegiscipher/) implementa el **protocolo de context manager** de Python (`__enter__` / `__exit__`). El bloque `with` solo marca el cipher como activo, y `repr` lo muestra. No es necesario para cifrar ni descifrar.
 
-Los métodos públicos actuales no registran buffers con este hook. El core de Rust limpia sus secretos al liberarlos, independientemente de `with`. Los generadores de streaming conservan estado nativo durante la iteración.
+El core de Rust limpia sus secretos al liberarlos, con `with` o sin él. Los generadores de streaming conservan estado nativo durante la iteración.
 
 :::caution[No es un límite de borrado de secretos]
 Salir del bloque no borra el `KeyPair` generado, los bytes `secret_key` del llamador, el plaintext ni un generador de streaming suspendido. Tampoco cierra el cipher ni impide nuevas llamadas. Consulte los límites de limpieza en el [modelo de seguridad](/es/internals/security-model/).
@@ -24,24 +24,22 @@ with AegisCipher() as cipher:
     keypair = cipher.generate_keypair()
     package = cipher.encrypt(b"hola", keypair.public_key)
     plaintext = cipher.decrypt(package, keypair.secret_key)
-# Al salir, __exit__ corre y zeroiza cualquier buffer registrado (ninguno hoy).
-# Las excepciones dentro del bloque se propagan normalmente.
+# Al salir, el cipher queda inactivo. Las excepciones se propagan normalmente.
 ```
 
 La sentencia `with`:
 
 1. Llama a `__enter__()` — marca la sesión como activa y retorna `self`
 2. Ejecuta el cuerpo
-3. Llama a `__exit__(exc_type, exc_val, exc_tb)` — realiza la zeroización, luego propaga excepciones
+3. Llama a `__exit__(exc_type, exc_val, exc_tb)` — marca la sesión como inactiva y deja que las excepciones se propaguen
 
 ## Comportamiento
 
 | Aspecto | Garantía |
 |---------|----------|
-| Excepciones | **No se suprimen** — `__exit__` retorna `False`, así que cualquier error dentro del bloque se propaga al llamador después de que la zeroización corra |
-| Idempotencia | Llamar a `__exit__` (o `_zeroize_session()`) más de una vez es seguro |
-| Uso anidado | Instancias diferentes tienen listas independientes. Reentrar en la misma instancia comparte su lista; la salida interior la limpia y marca la instancia como inactiva |
-| Performance | El trabajo de limpieza escala con el número de buffers más su tamaño total en bytes; no se afirma un benchmark de tiempo |
+| Excepciones | **No se suprimen** — `__exit__` retorna `False`, así que cualquier error dentro del bloque se propaga al llamador |
+| Idempotencia | Llamar a `__exit__` más de una vez es seguro |
+| Uso anidado | Se puede reentrar en la misma instancia; la salida interior la marca como inactiva |
 
 ## `__repr__`
 
@@ -62,30 +60,27 @@ Esto facilita verificar en logs y `print()` que el cipher está actualmente dent
 
 ## Hook Interno: `_register_session_buffer`
 
-```python
-def _register_session_buffer(self, buf: bytearray) -> bytearray
-```
+**Retirado en 1.10**, junto con `_zeroize_session`. Era una lista interna de buffers que se sobrescribían al salir, pero ningún método de AegisQ añadía ninguno, así que no protegía nada.
 
-Registra un `bytearray` para zeroización proactiva cuando la sesión termina. El buffer se sobrescribe con ceros **in-place**, así que cualquier referencia externa al mismo bytearray también ve ceros — no solo la lista interna.
-
-Esta es una **API interna** (prefijada con `_`). Se expone para que features de sesión futuras de AegisQ puedan registrar sus propios buffers sin esperar un rediseño de API pública.
+Si su código lo llamaba, sobrescriba su propio `bytearray` cuando termine de usarlo:
 
 ```python
-def _zeroize_session(self) -> None:
-    """Sobrescribe todos los buffers registrados con ceros y limpia la lista."""
+secret = bytearray(b"secreto temporal")
+try:
+    print(len(secret))  # úselo aquí
+finally:
+    secret[:] = bytes(len(secret))
 ```
-
-Este método es llamado por `__exit__` y también es seguro llamarlo manualmente (es idempotente).
 
 ## ¿Cuándo Importa?
 
 ### Comportamiento actual
 
-`with AegisCipher() as cipher:` cambia el estado mostrado por `repr` e invoca el hook privado de limpieza al salir. No cambia el resultado criptográfico ni borra material del llamador. La limpieza Rust one-shot es independiente del context manager.
+`with AegisCipher() as cipher:` solo cambia el estado que muestra `repr`. No cambia el resultado criptográfico ni borra material del llamador. Para descartar una clave secreta temporal al terminar un bloque, use [`EphemeralSession`](/es/api-reference/ephemeral-session/).
 
 ### APIs de Sesión Futuras
 
-El hook privado de registro está disponible para uso interno. No es una API pública `bind_session` ni una promesa sobre comportamiento futuro.
+Esta página solo describe el comportamiento actual. No es una promesa sobre sesiones futuras.
 
 ## Ejemplo Completo con Manejo de Errores
 
@@ -101,12 +96,9 @@ try:
     with cipher:  # entra a la sesión
         print(repr(cipher))  # AegisCipher(level=..., active)
         keypair = cipher.generate_keypair()
-        # Supongamos que una API futura registra un buffer Python-side acá.
-        # (Hoy: nada se registra.)
         package = cipher.encrypt(b"ultra secreto", keypair.public_key)
         plaintext = cipher.decrypt(package, keypair.secret_key)
 except DecryptionError:
-    # __exit__ corrió antes de que la excepción se propagara → buffers zeroizados
     print("falló el descifrado — contexto finalizado")
 except AegisQError:
     print("otro error de AegisQ — contexto finalizado")

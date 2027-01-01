@@ -45,7 +45,7 @@ Since 1.7, the Rust core clears the memory that holds these secrets when it rele
 
 Deleting a `bytes` object or leaving `with AegisCipher()` does not guarantee its erasure.
 
-The cipher context manager only overwrites mutable buffers registered with its private hook. It does not erase caller-owned keys, plaintext, or a suspended streaming generator's Rust state. See [Context Manager](/api-reference/context-manager/).
+The cipher context manager only marks the cipher as active. It does not erase caller-owned keys, plaintext, or a suspended streaming generator's Rust state. See [Context Manager](/api-reference/context-manager/).
 
 ## Integer Overflow Protection
 

@@ -28,6 +28,8 @@ El módulo es **v1.3.0** y vive en `aegisq/keys.py`. Cada función acepta tanto 
 `save_secret_key` y `secret_key_to_pem` cifran las exportaciones; `load_secret_key` devuelve `bytes` en texto plano. Todos requieren `password: bytes`, pero `KeyPair.secret_key` sigue disponible sin contraseña.
 
 Desde 1.9, la clave de cifrado sale de la contraseña con **Argon2id**, que hace que cada intento de adivinarla sea lento y gaste mucha memoria. **Una contraseña débil sigue siendo débil**: usa una larga y aleatoria, y guárdala de forma segura para recuperar la clave. Los ejemplos usan `secrets.token_bytes(32)`; la aplicación debe guardar ese secreto separado de la clave cifrada.
+
+**Desde 1.10**, una contraseña vacía lanza `InvalidParameterError` al guardar una clave o cambiar su contraseña. Hasta 1.9 se aceptaba, y cualquiera que tenga el archivo puede abrir esa clave. Esas claves se siguen abriendo con `password=b""`: ponles una contraseña de verdad con [`change_secret_key_password`](#change_secret_key_password).
 :::
 
 ## Persistencia de Clave Pública
@@ -125,7 +127,7 @@ El archivo luce así:
 
 El blob contiene `magic || version || level_id || coste de Argon2id (6 B) || salt (16 B) || nonce (12 B) || ciphertext || tag (16 B)`. Todo lo anterior al nonce está autenticado: si alguien cambia el coste o el nivel, la clave no se abre. El bridge usa `getrandom::fill` para generar salt y nonce frescos y propaga los fallos del RNG; las exportaciones son aleatorias, no garantizadamente distintas.
 
-**Lanza:** `RngError` si el CSPRNG del SO no está disponible; `MemoryError` si no hay memoria suficiente; `OSError` ante un fallo del sistema de archivos, o si no se pueden corregir los permisos de un archivo que ya existe.
+**Lanza:** `InvalidParameterError` si `password` está vacía; `RngError` si el CSPRNG del SO no está disponible; `MemoryError` si no hay memoria suficiente; `OSError` ante un fallo del sistema de archivos, o si no se pueden corregir los permisos de un archivo que ya existe.
 
 Si el archivo ya existe, se sustituye sin avisar.
 
@@ -199,7 +201,7 @@ El archivo nuevo se escribe al lado del anterior, se comprueba y ocupa su lugar 
 
 Tarda unas tres veces lo que abrir una clave, porque abre la anterior, la cifra de nuevo y comprueba el resultado.
 
-**Lanza:** los mismos errores que [`load_secret_key`](#load_secret_key); `RngError` si el CSPRNG del SO no está disponible; `OSError` si no se puede sustituir el archivo.
+**Lanza:** los mismos errores que [`load_secret_key`](#load_secret_key); `InvalidParameterError` si `new_password` está vacía; `RngError` si el CSPRNG del SO no está disponible; `OSError` si no se puede sustituir el archivo.
 
 ```python
 from aegisq.keys import change_secret_key_password

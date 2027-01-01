@@ -33,7 +33,7 @@ the [security model](/internals/security-model/) before sensitive use.
 
 The class also provides three additional interfaces:
 
-- **[Context manager](#context-manager)** (`__enter__` / `__exit__`) — cleanup of privately registered mutable buffers (v1.4.0), not caller-owned keys.
+- **[Context manager](#context-manager)** (`__enter__` / `__exit__`) — marks the cipher as active inside a `with` block (v1.4.0). It does not erase keys.
 - **[Streaming encryption](#streaming-encryption)** (`encrypt_stream` / `decrypt_stream`) — process large files in bounded chunks (v1.5.0).
 - **[Async methods](#async-methods)** (`encrypt_async` / `decrypt_async`) — thread-pool wrappers for asyncio code paths.
 
@@ -112,7 +112,7 @@ Encrypts plaintext using the recipient's public key. Internally performs ML-KEM 
 **Returns:** `bytes` — The encrypted transit package: `[Capsule | Nonce (12 B) | Auth Tag (16 B) | Ciphertext]`
 
 **Raises:**
-- `InvalidParameterError` — If the public key size doesn't match the security level, or a coefficient is out of range (FIPS 203 §7.2)
+- `InvalidParameterError` — If the public key size doesn't match the security level, a coefficient is out of range (FIPS 203 §7.2), or `plaintext` is larger than 2^36 - 32 bytes (almost 64 GiB, the AES-GCM limit). For large data, use [streaming](#streaming-encryption)
 - `RngError` — If the OS CSPRNG is unavailable
 
 ### `decrypt(encrypted_package, secret_key)`
@@ -226,7 +226,7 @@ Full documentation: [Async Methods](/api-reference/async-methods/).
 The `__enter__` / `__exit__` protocol was introduced in v1.4.0.
 :::
 
-`AegisCipher` can be used inside a `with` block. On exit, mutable buffers registered with its private hook are overwritten. The current public methods do not register buffers there. This does not erase caller-owned keys/plaintext or close a suspended stream; it does not disable further cipher calls.
+`AegisCipher` can be used inside a `with` block. The block only marks the cipher as active. It does not erase keys or plaintext, close a suspended stream or prevent later calls.
 
 ```python
 from aegisq import AegisCipher
@@ -234,7 +234,7 @@ from aegisq import AegisCipher
 with AegisCipher() as cipher:
     keypair = cipher.generate_keypair()
     package = cipher.encrypt(b"hello", keypair.public_key)
-# __exit__ zeroizes any registered buffer; exceptions still propagate.
+# The cipher is now inactive. Exceptions propagate normally.
 ```
 
 `__repr__` reflects the session state:

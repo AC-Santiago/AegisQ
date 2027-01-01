@@ -124,8 +124,8 @@ It also has a cost: moving data between Rust and Python makes copies. And separa
 
 ## How It Is Tested and Published
 
-**On every pull request,** the automatic checks run the Rust and Python tests on Linux and macOS, and the core tests on the oldest supported Rust version. They also look for known vulnerabilities in the dependencies. On Windows, only the tests of the command run. The Python package is installed there and given a short test before a version is published. Another check looks for branches and memory addresses that depend on secrets in the core compiled for x86-64. It is a limited check, not a proof of constant time.
+**On every pull request,** the automatic checks run the Rust tests on Linux and macOS, the Python tests on Linux, macOS and Windows, and the core tests on the oldest supported Rust version. They also look for known vulnerabilities in the dependencies. The tests of the command also run on the three systems. Before a version is published, each package is installed on its system and given a short test. Another check looks for branches and memory addresses that depend on secrets in the core compiled for x86-64. It is a limited check, not a proof of constant time.
 
-The tests include public NIST vectors for key generation and encapsulation. They provide evidence, not certification: [FIPS 203 compliance](/reference/fips203-compliance/) explains their scope.
+The tests include public NIST vectors for key generation, encapsulation, decapsulation and key checks. They provide evidence, not certification: [FIPS 203 compliance](/reference/fips203-compliance/) explains their scope.
 
 **To publish a version,** a release candidate goes to TestPyPI first. The final version only reaches PyPI if its source matches that candidate, apart from the version number. The Rust crate is published afterwards, by hand and from the same commit.

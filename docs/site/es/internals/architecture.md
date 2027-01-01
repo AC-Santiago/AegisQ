@@ -124,8 +124,8 @@ También tiene un coste: pasar datos entre Rust y Python crea copias. Y separar 
 
 ## Cómo se Prueba y se Publica
 
-**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust y Python en Linux y macOS, y las del núcleo en la versión de Rust más antigua admitida. También buscan vulnerabilidades conocidas en las dependencias. En Windows solo se ejecutan las pruebas del comando. El paquete de Python se instala allí y pasa una prueba corta antes de publicar una versión. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. Es limitada: no demuestra tiempo constante.
+**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust en Linux y macOS, las de Python en Linux, macOS y Windows, y las del núcleo en la versión de Rust más antigua admitida. También buscan vulnerabilidades conocidas en las dependencias. Las del comando también se ejecutan en los tres sistemas. Antes de publicar una versión, cada paquete se instala en su sistema y pasa una prueba corta. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. Es limitada: no demuestra tiempo constante.
 
-Las pruebas incluyen vectores públicos del NIST para la generación de claves y la encapsulación. Aportan evidencia, no una certificación: [Cumplimiento FIPS 203](/es/reference/fips203-compliance/) explica su alcance.
+Las pruebas incluyen vectores públicos del NIST para la generación de claves, la encapsulación, la desencapsulación y la comprobación de claves. Aportan evidencia, no una certificación: [Cumplimiento FIPS 203](/es/reference/fips203-compliance/) explica su alcance.
 
 **Para publicar una versión,** primero se sube una candidata a TestPyPI. La versión final solo llega a PyPI si su código fuente coincide con el de esa candidata, salvo el número de versión. El crate de Rust se publica después, a mano y desde el mismo commit.

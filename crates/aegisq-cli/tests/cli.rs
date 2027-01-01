@@ -37,6 +37,10 @@ impl Folder {
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(BIN);
         command.args(args).current_dir(self.0.path());
+        // The skills of whoever runs the tests must stay as they are.
+        command.env("HOME", self.path("home"));
+        command.env("USERPROFILE", self.path("home"));
+        command.env_remove("CLAUDE_CONFIG_DIR");
         command.stdin(Stdio::null());
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         command
@@ -825,4 +829,202 @@ mod unix {
         }
         assert!(!folder.path("x").exists() && !folder.path("x.key").exists());
     }
+}
+
+const SKILL: &str = include_str!("../skills/aegisq/SKILL.md");
+
+#[test]
+fn the_skill_is_installed_where_each_agent_reads_it() {
+    let folder = Folder::new();
+    for (agent, scope, place) in [
+        ("claude-code", "--project", ".claude/skills"),
+        ("codex", "--project", ".agents/skills"),
+        ("antigravity", "--project", ".agents/skills"),
+        ("claude-code", "--user", "home/.claude/skills"),
+        ("opencode", "--user", "home/.agents/skills"),
+        ("antigravity", "--user", "home/.gemini/config/skills"),
+    ] {
+        let file = format!("{place}/aegisq/SKILL.md");
+        let args = ["--agent", agent, scope];
+        let text = folder.ok(&[&["skills", "add"], &args[..]].concat());
+        assert!(text.contains("installed for") && text.contains(agent));
+        assert_eq!(folder.read(&file), SKILL.as_bytes());
+        let text = folder.ok(&[&["skills", "add"], &args[..]].concat());
+        assert!(text.contains("already up to date"), "{text}");
+        assert!(folder.ok(&["skills", "list"]).contains(agent));
+
+        folder.ok(&[&["skills", "remove"], &args[..]].concat());
+        assert!(!folder.path(&format!("{place}/aegisq")).exists());
+        assert!(folder.path(place).exists());
+        let text = folder.ok(&[&["skills", "remove"], &args[..]].concat());
+        assert!(text.contains("not installed"), "{text}");
+    }
+    assert!(folder.ok(&["skills", "list"]).contains("is not installed"));
+}
+
+#[test]
+fn several_agents_share_one_copy() {
+    let folder = Folder::new();
+    let args = "--project --agent codex --agent claude-code --agent cursor";
+    let args: Vec<&str> = args.split(' ').collect();
+    let text = folder.ok(&[&["skills", "add"], &args[..]].concat());
+    assert_eq!(text.lines().count(), 2, "{text}");
+    assert!(text.contains("installed for codex, cursor, github-copilot"));
+    assert_eq!(folder.ok(&["skills", "list"]).lines().count(), 2);
+}
+
+#[test]
+fn claude_code_can_have_its_folder_elsewhere() {
+    let folder = Folder::new();
+    let mut command = folder.command(&["skills", "add", "--agent", "claude-code", "--user"]);
+    command.env("CLAUDE_CONFIG_DIR", folder.path("moved"));
+    assert!(command.status().unwrap().success());
+    assert!(folder.path("moved/skills/aegisq/SKILL.md").exists());
+
+    // It is the folder of the user, even if it is written from the current one.
+    fs::create_dir(folder.path("project")).unwrap();
+    let mut command = folder.command(&["skills", "remove", "--agent", "claude-code", "--user"]);
+    command.current_dir(folder.path("project"));
+    command.env("CLAUDE_CONFIG_DIR", "../moved");
+    assert!(command.status().unwrap().success());
+    assert!(!folder.path("moved/skills/aegisq").exists());
+    assert!(!folder.path("home").exists());
+}
+
+#[test]
+fn a_changed_skill_needs_force() {
+    let folder = Folder::new();
+    let both = "--project --agent claude-code --agent codex";
+    let both: Vec<&str> = both.split(' ').collect();
+    let (ours, other) = (
+        ".agents/skills/aegisq/SKILL.md",
+        ".claude/skills/aegisq/SKILL.md",
+    );
+    fs::create_dir_all(folder.path(".agents/skills/aegisq")).unwrap();
+    folder.write(ours, "mine");
+    folder.write(".agents/skills/aegisq/notes.md", "my notes");
+
+    for action in ["add", "remove"] {
+        folder.error(1, &[&["skills", action], &both[..]].concat());
+        assert_eq!(folder.read(ours), b"mine");
+        // The problem is in one of the two: the other does not change either.
+        assert!(!folder.path(other).exists());
+    }
+    let text = folder.ok(&["skills", "list"]);
+    assert!(text.contains("not the one in this version"), "{text}");
+
+    folder.ok(&[&["skills", "add", "--force"], &both[..]].concat());
+    assert_eq!(folder.read(ours), SKILL.as_bytes());
+    assert_eq!(folder.read(other), SKILL.as_bytes());
+    folder.ok(&[&["skills", "remove"], &both[..]].concat());
+    assert!(!folder.path(ours).exists());
+    assert_eq!(folder.read(".agents/skills/aegisq/notes.md"), b"my notes");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_skill_is_not_changed() {
+    let folder = Folder::new();
+    fs::create_dir_all(folder.path("shared")).unwrap();
+    fs::create_dir_all(folder.path(".claude/skills")).unwrap();
+    folder.write("shared/SKILL.md", "mine");
+    std::os::unix::fs::symlink(folder.path("shared"), folder.path(".claude/skills/aegisq"))
+        .unwrap();
+    for action in ["add", "remove"] {
+        let args = ["skills", action, "--agent", "claude-code", "--project"];
+        folder.error(1, &[&args[..], &["--force"]].concat());
+    }
+    // The problem of one folder does not hide the others.
+    folder.ok(&["skills", "add", "--agent", "codex", "--project"]);
+    let text = folder.ok(&["skills", "list"]);
+    assert!(text.contains("is a link") && text.contains("up to date, for codex"));
+    assert_eq!(folder.read("shared/SKILL.md"), b"mine");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_does_not_reach_the_skills_of_the_user() {
+    use std::os::unix::fs::symlink;
+    let folder = Folder::new();
+    folder.ok(&["skills", "add", "--agent", "codex", "--user"]);
+    fs::create_dir_all(folder.path("project/.claude")).unwrap();
+    let run = |action: &str, agent: &str| {
+        let args = ["skills", action, "--agent", agent, "--project", "--force"];
+        let mut command = folder.command(&args);
+        command.current_dir(folder.path("project"));
+        command.output().unwrap()
+    };
+
+    symlink(folder.path("home/.agents"), folder.path("project/.agents")).unwrap();
+    for action in ["add", "remove"] {
+        let output = run(action, "codex");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("out of this folder"));
+    }
+    let user = "home/.agents/skills/aegisq/SKILL.md";
+    assert_eq!(folder.read(user), SKILL.as_bytes());
+
+    // A link that stays in the project is usual.
+    fs::remove_file(folder.path("project/.agents")).unwrap();
+    fs::create_dir_all(folder.path("project/.agents/skills")).unwrap();
+    symlink("../.agents/skills", folder.path("project/.claude/skills")).unwrap();
+    assert!(run("add", "claude-code").status.success());
+    assert!(
+        folder
+            .path("project/.agents/skills/aegisq/SKILL.md")
+            .exists()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_error_says_what_was_done_before() {
+    let folder = Folder::new();
+    fs::create_dir(folder.path(".agents")).unwrap();
+    std::os::unix::fs::symlink("nowhere", folder.path(".agents/skills")).unwrap();
+    let args = "skills add --project --agent claude-code --agent codex";
+    let text = folder.error(1, &args.split(' ').collect::<Vec<_>>());
+    assert!(text.contains("installed for claude-code"), "{text}");
+    assert!(
+        text.lines()
+            .last()
+            .unwrap()
+            .starts_with(".agents/skills/aegisq: ")
+    );
+}
+
+#[test]
+fn skills_explains_wrong_usage() {
+    let folder = Folder::new();
+    for (args, reason) in [
+        ("skills", "add, list or remove"),
+        ("skills update", "add, list or remove"),
+        ("skills add --project", "without a terminal"),
+        ("skills add --agent codex", "without a terminal"),
+        (
+            "skills add --agent vim --user",
+            "must be one of: claude-code",
+        ),
+        ("skills add --agent codex --user --project", "together"),
+        ("skills add --agent codex --user --user", "repeated"),
+        ("skills add --agent codex --user data", "FILE"),
+        ("skills list --user", "does not use --user"),
+        ("inspect --agent codex data", "does not use --agent"),
+    ] {
+        let args: Vec<&str> = args.split(' ').collect();
+        let text = folder.error(2, &args);
+        assert!(text.contains(reason), "{args:?}: {text}");
+    }
+    assert!(!folder.path("home").exists() && !folder.path(".agents").exists());
+}
+
+/// The README of the crate is compiled and run with its tests.
+#[test]
+fn the_rust_example_of_the_skill_is_the_one_in_the_crate() {
+    let readme = fs::read_to_string("../aegisq-core/README.md").unwrap();
+    let example = |text: &str| {
+        let (_, rest) = text.split_once("```rust").unwrap();
+        rest.split_once("```").unwrap().0.replace('\r', "")
+    };
+    assert_eq!(example(SKILL), example(&readme));
 }

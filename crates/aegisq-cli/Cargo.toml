@@ -4,7 +4,7 @@
 
 [package]
 name = "aegisq-cli"
-version = "0.3.0-dev"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.87"
 description = "Encrypt files with post-quantum keys: ML-KEM (FIPS 203) + AES-256-GCM"
@@ -14,7 +14,7 @@ repository = "https://github.com/AC-Santiago/AegisQ"
 homepage = "https://aegisq.dev"
 keywords = ["post-quantum", "ml-kem", "encryption", "file", "cli"]
 categories = ["command-line-utilities", "cryptography"]
-include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+include = ["/src/**/*.rs", "/skills/**/*.md", "/README.md", "/LICENSE"]
 
 [[bin]]
 name = "aegisq"
