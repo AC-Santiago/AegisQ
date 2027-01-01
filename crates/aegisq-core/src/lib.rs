@@ -21,6 +21,7 @@ mod key_wrap;
 mod mlkem;
 mod pem;
 mod sdk;
+mod stack;
 mod stream;
 
 pub use error::AegisQError;

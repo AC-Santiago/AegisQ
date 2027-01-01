@@ -4,6 +4,7 @@ use crate::mlkem::encaps::{ml_kem_encaps, ml_kem_encaps_deterministic};
 use crate::mlkem::keygen::{ml_kem_keygen, ml_kem_keygen_deterministic};
 use crate::mlkem::params::Q;
 use crate::mlkem::sampling::hash_h;
+use crate::stack::on_clean_stack;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -104,11 +105,13 @@ pub struct DeterministicEncapsulationResult {
 /// # Errors
 /// Returns `AegisQError::RngError` if the OS CSPRNG is unavailable.
 pub fn generate_keypair(level: SecurityLevel) -> Result<KeyPair, AegisQError> {
-    let (public_key, secret_key) = ml_kem_keygen(level)?;
-    Ok(KeyPair {
-        public_key,
-        secret_key,
-        level,
+    on_clean_stack(|| {
+        let (public_key, secret_key) = ml_kem_keygen(level)?;
+        Ok(KeyPair {
+            public_key,
+            secret_key,
+            level,
+        })
     })
 }
 
@@ -123,10 +126,12 @@ pub fn encapsulate(
     public_key: &[u8],
     level: SecurityLevel,
 ) -> Result<EncapsulationResult, AegisQError> {
-    let (shared_secret, capsule) = ml_kem_encaps(public_key, level)?;
-    Ok(EncapsulationResult {
-        capsule,
-        shared_secret,
+    on_clean_stack(|| {
+        let (shared_secret, capsule) = ml_kem_encaps(public_key, level)?;
+        Ok(EncapsulationResult {
+            capsule,
+            shared_secret,
+        })
     })
 }
 
@@ -145,18 +150,20 @@ pub fn decapsulate(
     secret_key: &[u8],
     level: SecurityLevel,
 ) -> Result<Zeroizing<alloc::vec::Vec<u8>>, AegisQError> {
-    ml_kem_decaps(capsule, secret_key, level)
+    on_clean_stack(|| ml_kem_decaps(capsule, secret_key, level))
 }
 
 /// KeyGen (FIPS 203 Alg. 15) con seeds dados. DETERMINISTA: solo para vectores KAT,
 /// nunca en produccion.
 pub fn generate_keypair_deterministic(d: &[u8; 32], z: &[u8; 32], level: SecurityLevel) -> KeyPair {
-    let (public_key, secret_key) = ml_kem_keygen_deterministic(d, z, level);
-    KeyPair {
-        public_key,
-        secret_key,
-        level,
-    }
+    on_clean_stack(|| {
+        let (public_key, secret_key) = ml_kem_keygen_deterministic(d, z, level);
+        KeyPair {
+            public_key,
+            secret_key,
+            level,
+        }
+    })
 }
 
 /// Encaps (FIPS 203 Alg. 16) con un mensaje dado. DETERMINISTA: solo para vectores KAT,
@@ -169,13 +176,15 @@ pub fn encapsulate_deterministic(
     m: &[u8; 32],
     level: SecurityLevel,
 ) -> Result<DeterministicEncapsulationResult, AegisQError> {
-    validate_public_key(public_key, level)?;
+    on_clean_stack(|| {
+        validate_public_key(public_key, level)?;
 
-    let (shared_secret, capsule) = ml_kem_encaps_deterministic(public_key, m, level);
-    Ok(DeterministicEncapsulationResult {
-        capsule,
-        shared_secret,
-        m: *m,
+        let (shared_secret, capsule) = ml_kem_encaps_deterministic(public_key, m, level);
+        Ok(DeterministicEncapsulationResult {
+            capsule,
+            shared_secret,
+            m: *m,
+        })
     })
 }
 

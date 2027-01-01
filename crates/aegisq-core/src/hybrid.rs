@@ -9,7 +9,10 @@ use aes_gcm::{Aes256Gcm, Nonce, P_MAX};
 use getrandom::fill;
 
 use crate::error::AegisQError;
-use crate::kem::{self, SecurityLevel};
+use crate::kem::SecurityLevel;
+use crate::mlkem::decaps::ml_kem_decaps;
+use crate::mlkem::encaps::ml_kem_encaps;
+use crate::stack::on_clean_stack;
 
 struct OsRng;
 
@@ -47,29 +50,29 @@ pub fn encrypt(
     plaintext: &[u8],
     level: SecurityLevel,
 ) -> Result<Vec<u8>, AegisQError> {
-    check_plaintext_size(plaintext.len() as u64)?;
-    let encaps_result = kem::encapsulate(recipient_public_key, level)?;
-    let capsule = encaps_result.capsule;
-    let shared_secret = encaps_result.shared_secret;
+    on_clean_stack(|| {
+        check_plaintext_size(plaintext.len() as u64)?;
+        let (shared_secret, capsule) = ml_kem_encaps(recipient_public_key, level)?;
 
-    let mut nonce_bytes = [0u8; AES_GCM_NONCE_SIZE];
-    OsRng.fill_bytes(&mut nonce_bytes)?;
+        let mut nonce_bytes = [0u8; AES_GCM_NONCE_SIZE];
+        OsRng.fill_bytes(&mut nonce_bytes)?;
 
-    let ct_with_tag = aes_gcm_encrypt(&shared_secret, &nonce_bytes, plaintext)?;
+        let ct_with_tag = aes_gcm_encrypt(&shared_secret, &nonce_bytes, plaintext)?;
 
-    // aes-gcm retorna ciphertext || tag; el paquete lleva el tag delante.
-    let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
-    let ciphertext = &ct_with_tag[..ct_len];
-    let tag = &ct_with_tag[ct_len..];
+        // aes-gcm retorna ciphertext || tag; el paquete lleva el tag delante.
+        let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
+        let ciphertext = &ct_with_tag[..ct_len];
+        let tag = &ct_with_tag[ct_len..];
 
-    let total_size = capsule.len() + AES_GCM_NONCE_SIZE + AES_GCM_TAG_SIZE + ciphertext.len();
-    let mut package = Vec::with_capacity(total_size);
-    package.extend_from_slice(&capsule);
-    package.extend_from_slice(&nonce_bytes);
-    package.extend_from_slice(tag);
-    package.extend_from_slice(ciphertext);
+        let total_size = capsule.len() + AES_GCM_NONCE_SIZE + AES_GCM_TAG_SIZE + ciphertext.len();
+        let mut package = Vec::with_capacity(total_size);
+        package.extend_from_slice(&capsule);
+        package.extend_from_slice(&nonce_bytes);
+        package.extend_from_slice(tag);
+        package.extend_from_slice(ciphertext);
 
-    Ok(package)
+        Ok(package)
+    })
 }
 
 /// Descifra un Transit Package usando la clave secreta propia.
@@ -86,27 +89,29 @@ pub fn decrypt(
     secret_key: &[u8],
     level: SecurityLevel,
 ) -> Result<Vec<u8>, AegisQError> {
-    let overhead = transit_package_overhead(level);
+    on_clean_stack(|| {
+        let overhead = transit_package_overhead(level);
 
-    if encrypted_package.len() < overhead {
-        return Err(AegisQError::InvalidParameter(
-            "Encrypted package too small for the given security level",
-        ));
-    }
+        if encrypted_package.len() < overhead {
+            return Err(AegisQError::InvalidParameter(
+                "Encrypted package too small for the given security level",
+            ));
+        }
 
-    let capsule_size = level.capsule_size();
-    let capsule = &encrypted_package[..capsule_size];
-    let nonce_start = capsule_size;
-    let nonce_end = nonce_start + AES_GCM_NONCE_SIZE;
-    let nonce_bytes = &encrypted_package[nonce_start..nonce_end];
-    let tag_start = nonce_end;
-    let tag_end = tag_start + AES_GCM_TAG_SIZE;
-    let tag = &encrypted_package[tag_start..tag_end];
-    let ciphertext = &encrypted_package[tag_end..];
+        let capsule_size = level.capsule_size();
+        let capsule = &encrypted_package[..capsule_size];
+        let nonce_start = capsule_size;
+        let nonce_end = nonce_start + AES_GCM_NONCE_SIZE;
+        let nonce_bytes = &encrypted_package[nonce_start..nonce_end];
+        let tag_start = nonce_end;
+        let tag_end = tag_start + AES_GCM_TAG_SIZE;
+        let tag = &encrypted_package[tag_start..tag_end];
+        let ciphertext = &encrypted_package[tag_end..];
 
-    let shared_secret = kem::decapsulate(capsule, secret_key, level)?;
+        let shared_secret = ml_kem_decaps(capsule, secret_key, level)?;
 
-    aes_gcm_decrypt(&shared_secret, nonce_bytes, ciphertext, tag)
+        aes_gcm_decrypt(&shared_secret, nonce_bytes, ciphertext, tag)
+    })
 }
 
 /// Antes de cifrar: `aes-gcm` copia el mensaje entero y solo despues mira su tamano.
@@ -158,6 +163,7 @@ fn aes_gcm_decrypt(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kem;
     use alloc::vec;
 
     #[test]
