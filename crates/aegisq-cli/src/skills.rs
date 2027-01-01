@@ -57,6 +57,7 @@ impl Agent {
 /// A folder for the skill, and the agents that read it.
 struct Place {
     folder: PathBuf,
+    user: bool,
     agents: String,
 }
 
@@ -76,6 +77,7 @@ fn places(chosen: &[&Agent], user: bool) -> Res<Vec<Place>> {
         }
         places.push(Place {
             folder,
+            user,
             agents: readers.join(", "),
         });
     }
@@ -104,7 +106,7 @@ impl Place {
         }
         // `.claude/skills` can be a link to `.agents/skills`, but not to the folder of the user:
         // --project would change the skill of all the projects.
-        if self.folder.is_relative() {
+        if !self.user {
             let here = fs::canonicalize(".").map_err(at(Path::new(".")))?;
             let real = self.folder.ancestors().find_map(|f| f.canonicalize().ok());
             if real.is_some_and(|real| !real.starts_with(here)) {

@@ -880,6 +880,14 @@ fn claude_code_can_have_its_folder_elsewhere() {
     command.env("CLAUDE_CONFIG_DIR", folder.path("moved"));
     assert!(command.status().unwrap().success());
     assert!(folder.path("moved/skills/aegisq/SKILL.md").exists());
+
+    // It is the folder of the user, even if it is written from the current one.
+    fs::create_dir(folder.path("project")).unwrap();
+    let mut command = folder.command(&["skills", "remove", "--agent", "claude-code", "--user"]);
+    command.current_dir(folder.path("project"));
+    command.env("CLAUDE_CONFIG_DIR", "../moved");
+    assert!(command.status().unwrap().success());
+    assert!(!folder.path("moved/skills/aegisq").exists());
     assert!(!folder.path("home").exists());
 }
 
