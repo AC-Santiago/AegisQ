@@ -102,6 +102,21 @@ impl Place {
                 format!("{}: is a link. Remove it first", self.folder.display()),
             );
         }
+        // `.claude/skills` can be a link to `.agents/skills`, but not to the folder of the user:
+        // --project would change the skill of all the projects.
+        if self.folder.is_relative() {
+            let here = fs::canonicalize(".").map_err(at(Path::new(".")))?;
+            let real = self.folder.ancestors().find_map(|f| f.canonicalize().ok());
+            if real.is_some_and(|real| !real.starts_with(here)) {
+                return fail(
+                    1,
+                    format!(
+                        "{}: a link takes it out of this folder. Remove the link, or use --user",
+                        self.folder.display()
+                    ),
+                );
+            }
+        }
         match fs::read(self.file()) {
             Ok(text) if text == SKILL.as_bytes() => Ok(State::Same),
             Ok(_) => Ok(State::Different),
@@ -161,6 +176,18 @@ fn chosen(args: &Args) -> Res<Vec<(Place, State)>> {
     Ok(found)
 }
 
+fn install(place: &Place, force: bool) -> Res<()> {
+    fs::create_dir_all(&place.folder).map_err(at(&place.folder))?;
+    let mut output = Output::create(place.file(), false, force)?;
+    output.write(SKILL.as_bytes())?;
+    output.publish()
+}
+
+/// An error in one folder does not hide what was already done in the others.
+fn after(done: &[String]) -> impl Fn(Failure) -> Failure + '_ {
+    move |Failure(code, text)| Failure(code, [done, &[text]].concat().join("\n"))
+}
+
 fn add(args: &Args) -> Res<String> {
     let mut lines = Vec::new();
     for (place, state) in chosen(args)? {
@@ -169,10 +196,7 @@ fn add(args: &Args) -> Res<String> {
             lines.push(format!("{}: already up to date", file.display()));
             continue;
         }
-        fs::create_dir_all(&place.folder).map_err(at(&place.folder))?;
-        let mut output = Output::create(file.clone(), false, args.force)?;
-        output.write(SKILL.as_bytes())?;
-        output.publish()?;
+        install(&place, args.force).map_err(after(&lines))?;
         lines.push(format!(
             "{}: installed for {agents}. Start a new session to use it",
             file.display()
@@ -189,7 +213,9 @@ fn remove(args: &Args) -> Res<String> {
             lines.push(format!("{}: not installed", file.display()));
             continue;
         }
-        fs::remove_file(&file).map_err(at(&file))?;
+        fs::remove_file(&file)
+            .map_err(at(&file))
+            .map_err(after(&lines))?;
         // It fails if someone keeps other files there, and they must stay.
         let _ = fs::remove_dir(&place.folder);
         lines.push(format!("{}: removed for {agents}", file.display()));
@@ -203,13 +229,13 @@ fn list(args: &Args) -> Res<String> {
     let mut lines = Vec::new();
     for user in [true, false] {
         for place in places(&all, user)? {
-            let state = if place.folder.is_symlink() {
-                "a link made by another tool"
-            } else {
-                match place.state()? {
-                    State::Missing => continue,
-                    State::Same => "up to date",
-                    State::Different => "not the one in this version",
+            let state = match place.state() {
+                Ok(State::Missing) => continue,
+                Ok(State::Same) => "up to date",
+                Ok(State::Different) => "not the one in this version",
+                Err(Failure(_, text)) => {
+                    lines.push(text);
+                    continue;
                 }
             };
             let (file, agents) = (place.file(), &place.agents);

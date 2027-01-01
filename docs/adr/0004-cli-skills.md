@@ -29,6 +29,7 @@ Para no preguntar: `--agent NOMBRE`, que se puede repetir, y `--user` o `--proje
 | Skill distinta | Error. `--force` la sustituye o la quita | Sustituirla siempre. Borraría los cambios de la persona | También lo pide al actualizar desde otra versión |
 | Otros archivos en su carpeta | No se tocan | Borrar la carpeta entera | Puede quedar una carpeta con ellos |
 | Carpeta que es un enlace | Error, también con `--force` | Seguirlo. Cambiaría un archivo de otra herramienta | Hay que quitar antes el enlace |
+| `--project` a través de un enlace | Vale si no sale del proyecto, como `.claude/skills` hacia `.agents/skills` | Seguirlo siempre. Podría cambiar o borrar la skill de la persona | Ninguno |
 | Dependencias | Ninguna nueva | Una librería de menús | Las preguntas son texto y números |
 
 ## Dónde la lee cada agente

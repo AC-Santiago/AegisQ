@@ -926,8 +926,63 @@ fn a_linked_skill_is_not_changed() {
         let args = ["skills", action, "--agent", "claude-code", "--project"];
         folder.error(1, &[&args[..], &["--force"]].concat());
     }
-    assert!(folder.ok(&["skills", "list"]).contains("a link"));
+    // The problem of one folder does not hide the others.
+    folder.ok(&["skills", "add", "--agent", "codex", "--project"]);
+    let text = folder.ok(&["skills", "list"]);
+    assert!(text.contains("is a link") && text.contains("up to date, for codex"));
     assert_eq!(folder.read("shared/SKILL.md"), b"mine");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_does_not_reach_the_skills_of_the_user() {
+    use std::os::unix::fs::symlink;
+    let folder = Folder::new();
+    folder.ok(&["skills", "add", "--agent", "codex", "--user"]);
+    fs::create_dir_all(folder.path("project/.claude")).unwrap();
+    let run = |action: &str, agent: &str| {
+        let args = ["skills", action, "--agent", agent, "--project", "--force"];
+        let mut command = folder.command(&args);
+        command.current_dir(folder.path("project"));
+        command.output().unwrap()
+    };
+
+    symlink(folder.path("home/.agents"), folder.path("project/.agents")).unwrap();
+    for action in ["add", "remove"] {
+        let output = run(action, "codex");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("out of this folder"));
+    }
+    let user = "home/.agents/skills/aegisq/SKILL.md";
+    assert_eq!(folder.read(user), SKILL.as_bytes());
+
+    // A link that stays in the project is usual.
+    fs::remove_file(folder.path("project/.agents")).unwrap();
+    fs::create_dir_all(folder.path("project/.agents/skills")).unwrap();
+    symlink("../.agents/skills", folder.path("project/.claude/skills")).unwrap();
+    assert!(run("add", "claude-code").status.success());
+    assert!(
+        folder
+            .path("project/.agents/skills/aegisq/SKILL.md")
+            .exists()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_error_says_what_was_done_before() {
+    let folder = Folder::new();
+    fs::create_dir(folder.path(".agents")).unwrap();
+    std::os::unix::fs::symlink("nowhere", folder.path(".agents/skills")).unwrap();
+    let args = "skills add --project --agent claude-code --agent codex";
+    let text = folder.error(1, &args.split(' ').collect::<Vec<_>>());
+    assert!(text.contains("installed for claude-code"), "{text}");
+    assert!(
+        text.lines()
+            .last()
+            .unwrap()
+            .starts_with(".agents/skills/aegisq: ")
+    );
 }
 
 #[test]
