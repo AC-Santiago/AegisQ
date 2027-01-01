@@ -124,7 +124,7 @@ También tiene un coste: pasar datos entre Rust y Python crea copias. Y separar 
 
 ## Cómo se Prueba y se Publica
 
-**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust en Linux y macOS, las de Python en Linux, macOS y Windows, y las del núcleo en la versión de Rust más antigua admitida. También buscan vulnerabilidades conocidas en las dependencias. Las del comando también se ejecutan en los tres sistemas. Antes de publicar una versión, cada paquete se instala en su sistema y pasa una prueba corta. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. Es limitada: no demuestra tiempo constante.
+**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust en Linux y macOS, las de Python en Linux, macOS y Windows, y las del núcleo en la versión de Rust más antigua admitida. Las de Python se ejecutan también en un procesador x86-64 emulado sin AVX2. También buscan vulnerabilidades conocidas en las dependencias. Las del comando también se ejecutan en los tres sistemas. Antes de publicar una versión, cada paquete se instala en su sistema y pasa una prueba corta. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. Es limitada: no demuestra tiempo constante.
 
 Las pruebas incluyen vectores públicos del NIST para la generación de claves, la encapsulación, la desencapsulación y la comprobación de claves. Aportan evidencia, no una certificación: [Cumplimiento FIPS 203](/es/reference/fips203-compliance/) explica su alcance.
 

@@ -1,6 +1,6 @@
 [package]
 name    = "aegisq"
-version = "1.10.0"
+version = "1.10.1"
 edition = "2024"
 rust-version = "1.87"
 description = "Post-quantum hybrid encryption: ML-KEM (FIPS 203) + AES-256-GCM"
@@ -31,7 +31,7 @@ blake2    = { workspace = true }
 
 [dev-dependencies]
 # Criterion usa std: solo puede ir en dev-dependencies, la lib es no_std.
-criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]
 name = "ntt"
