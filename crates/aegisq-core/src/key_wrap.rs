@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 use crate::error::AegisQError;
 use crate::kdf::hkdf_sha3_256;
 use crate::kem::{SecurityLevel, validate_secret_key};
+use crate::stack::on_clean_stack;
 
 /// Magic bytes que identifican un blob AegisQ.
 pub const MAGIC: &[u8; 4] = b"AQPK";
@@ -158,15 +159,17 @@ pub fn wrap_secret_key(
     password: &[u8],
     level: SecurityLevel,
 ) -> Result<Vec<u8>, AegisQError> {
-    // Solo al guardar: Python hasta 1.9 lo permitia y esas llaves se siguen abriendo.
-    if password.is_empty() {
-        return Err(AegisQError::InvalidParameter("password must not be empty"));
-    }
-    let mut salt = [0u8; SALT_SIZE];
-    let mut nonce = [0u8; NONCE_SIZE];
-    getrandom::fill(&mut salt).map_err(|_| AegisQError::RngError)?;
-    getrandom::fill(&mut nonce).map_err(|_| AegisQError::RngError)?;
-    wrap_secret_key_with(secret_key, password, level, Cost::DEFAULT, salt, nonce)
+    on_clean_stack(|| {
+        // Solo al guardar: Python hasta 1.9 lo permitia y esas llaves se siguen abriendo.
+        if password.is_empty() {
+            return Err(AegisQError::InvalidParameter("password must not be empty"));
+        }
+        let mut salt = [0u8; SALT_SIZE];
+        let mut nonce = [0u8; NONCE_SIZE];
+        getrandom::fill(&mut salt).map_err(|_| AegisQError::RngError)?;
+        getrandom::fill(&mut nonce).map_err(|_| AegisQError::RngError)?;
+        wrap_secret_key_with(secret_key, password, level, Cost::DEFAULT, salt, nonce)
+    })
 }
 
 /// Privada: repetir `rng_salt` y `rng_nonce` con la misma contrasena rompe AES-GCM.
@@ -290,31 +293,33 @@ pub fn unwrap_secret_key(
     blob: &[u8],
     password: &[u8],
 ) -> Result<(Zeroizing<Vec<u8>>, SecurityLevel), AegisQError> {
-    let parts = parse(blob)?;
-    let wrap_key = match parts.kdf {
-        Kdf::Hkdf => hkdf_sha3_256(password, parts.salt, HKDF_INFO),
-        Kdf::Argon2id(cost) => argon2id(password, parts.salt, cost)?,
-    };
+    on_clean_stack(|| {
+        let parts = parse(blob)?;
+        let wrap_key = match parts.kdf {
+            Kdf::Hkdf => hkdf_sha3_256(password, parts.salt, HKDF_INFO),
+            Kdf::Argon2id(cost) => argon2id(password, parts.salt, cost)?,
+        };
 
-    // Un tag invalido es DecryptionFailed, nunca KeySerializationError.
-    let payload = Payload {
-        msg: parts.ciphertext,
-        aad: parts.aad,
-    };
-    let plaintext = Zeroizing::new(
-        wrap_cipher(&wrap_key)?
-            .decrypt(&Nonce::from(*parts.nonce), payload)
-            .map_err(|_| AegisQError::DecryptionFailed)?,
-    );
+        // Un tag invalido es DecryptionFailed, nunca KeySerializationError.
+        let payload = Payload {
+            msg: parts.ciphertext,
+            aad: parts.aad,
+        };
+        let plaintext = Zeroizing::new(
+            wrap_cipher(&wrap_key)?
+                .decrypt(&Nonce::from(*parts.nonce), payload)
+                .map_err(|_| AegisQError::DecryptionFailed)?,
+        );
 
-    if plaintext.len() != parts.level.secret_key_size() {
-        // Tratar como fallo de autenticacion (no filtrar que el tamano fue incorrecto)
-        return Err(AegisQError::DecryptionFailed);
-    }
-    // El blob es autentico: si falla, la llave ya estaba danada al guardarla.
-    validate_secret_key(&plaintext, parts.level)?;
+        if plaintext.len() != parts.level.secret_key_size() {
+            // Tratar como fallo de autenticacion (no filtrar que el tamano fue incorrecto)
+            return Err(AegisQError::DecryptionFailed);
+        }
+        // El blob es autentico: si falla, la llave ya estaba danada al guardarla.
+        validate_secret_key(&plaintext, parts.level)?;
 
-    Ok((plaintext, parts.level))
+        Ok((plaintext, parts.level))
+    })
 }
 
 #[cfg(test)]

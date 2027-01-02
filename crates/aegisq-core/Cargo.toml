@@ -58,3 +58,7 @@ required-features = ["hazmat"]
 [[test]]
 name = "key_memory"
 required-features = ["hazmat"]
+
+[[test]]
+name = "stack"
+required-features = ["hazmat"]
