@@ -1,4 +1,5 @@
 //! Llave secreta cifrada con contrasena. Diseno en `docs/adr/0003-password-key-format.md`.
+//! De una llave ML-DSA se guarda su semilla (`docs/adr/0005-sender-signature.md`).
 //!
 //! - v2, la que se escribe, con Argon2id:
 //!   `[ "AQPK" | 2 | level_id (1B) | memoria en KiB (4B, BE) | pasadas (1B) | carriles (1B)
@@ -19,6 +20,8 @@ use zeroize::Zeroizing;
 use crate::error::AegisQError;
 use crate::kdf::hkdf_sha3_256;
 use crate::kem::{SecurityLevel, validate_secret_key};
+use crate::mldsa::params::SEED_SIZE;
+use crate::signature::SignatureLevel;
 use crate::stack::on_clean_stack;
 
 /// Magic bytes que identifican un blob AegisQ.
@@ -93,7 +96,7 @@ enum Kdf {
 
 /// Partes de un blob. Nada esta autenticado hasta descifrarlo.
 struct Parts<'a> {
-    level: SecurityLevel,
+    kind: Kind,
     kdf: Kdf,
     aad: &'a [u8],
     salt: &'a [u8; SALT_SIZE],
@@ -101,22 +104,62 @@ struct Parts<'a> {
     ciphertext: &'a [u8],
 }
 
-fn level_to_id(level: SecurityLevel) -> u8 {
-    match level {
-        SecurityLevel::MlKem512 => 0,
-        SecurityLevel::MlKem768 => 1,
-        SecurityLevel::MlKem1024 => 2,
-    }
+/// Que llave guarda un blob.
+#[derive(Clone, Copy)]
+enum Kind {
+    Kem(SecurityLevel),
+    Signing(SignatureLevel),
 }
 
-fn id_to_level(id: u8) -> Result<SecurityLevel, AegisQError> {
-    match id {
-        0 => Ok(SecurityLevel::MlKem512),
-        1 => Ok(SecurityLevel::MlKem768),
-        2 => Ok(SecurityLevel::MlKem1024),
-        _ => Err(AegisQError::KeySerializationError(
-            "unknown level_id in wrapped blob",
-        )),
+impl Kind {
+    fn id(self) -> u8 {
+        match self {
+            Self::Kem(SecurityLevel::MlKem512) => 0,
+            Self::Kem(SecurityLevel::MlKem768) => 1,
+            Self::Kem(SecurityLevel::MlKem1024) => 2,
+            Self::Signing(SignatureLevel::MlDsa44) => 3,
+            Self::Signing(SignatureLevel::MlDsa65) => 4,
+            Self::Signing(SignatureLevel::MlDsa87) => 5,
+        }
+    }
+
+    fn from_id(id: u8) -> Result<Self, AegisQError> {
+        match id {
+            0 => Ok(Self::Kem(SecurityLevel::MlKem512)),
+            1 => Ok(Self::Kem(SecurityLevel::MlKem768)),
+            2 => Ok(Self::Kem(SecurityLevel::MlKem1024)),
+            3 => Ok(Self::Signing(SignatureLevel::MlDsa44)),
+            4 => Ok(Self::Signing(SignatureLevel::MlDsa65)),
+            5 => Ok(Self::Signing(SignatureLevel::MlDsa87)),
+            _ => Err(AegisQError::KeySerializationError(
+                "unknown level_id in wrapped blob",
+            )),
+        }
+    }
+
+    fn secret_size(self) -> usize {
+        match self {
+            Self::Kem(level) => level.secret_key_size(),
+            Self::Signing(_) => SEED_SIZE,
+        }
+    }
+
+    fn kem(self) -> Result<SecurityLevel, AegisQError> {
+        match self {
+            Self::Kem(level) => Ok(level),
+            Self::Signing(_) => Err(AegisQError::KeySerializationError(
+                "the wrapped blob holds a signing key, not an ML-KEM key",
+            )),
+        }
+    }
+
+    fn signing(self) -> Result<SignatureLevel, AegisQError> {
+        match self {
+            Self::Signing(level) => Ok(level),
+            Self::Kem(_) => Err(AegisQError::KeySerializationError(
+                "the wrapped blob holds an ML-KEM key, not a signing key",
+            )),
+        }
     }
 }
 
@@ -159,6 +202,22 @@ pub fn wrap_secret_key(
     password: &[u8],
     level: SecurityLevel,
 ) -> Result<Vec<u8>, AegisQError> {
+    wrap(secret_key, password, Kind::Kem(level))
+}
+
+/// Lo mismo para la semilla de una llave ML-DSA.
+///
+/// # Errors
+/// Los de [`wrap_secret_key`].
+pub fn wrap_signing_seed(
+    seed: &[u8],
+    password: &[u8],
+    level: SignatureLevel,
+) -> Result<Vec<u8>, AegisQError> {
+    wrap(seed, password, Kind::Signing(level))
+}
+
+fn wrap(secret_key: &[u8], password: &[u8], kind: Kind) -> Result<Vec<u8>, AegisQError> {
     on_clean_stack(|| {
         // Solo al guardar: Python hasta 1.9 lo permitia y esas llaves se siguen abriendo.
         if password.is_empty() {
@@ -168,20 +227,20 @@ pub fn wrap_secret_key(
         let mut nonce = [0u8; NONCE_SIZE];
         getrandom::fill(&mut salt).map_err(|_| AegisQError::RngError)?;
         getrandom::fill(&mut nonce).map_err(|_| AegisQError::RngError)?;
-        wrap_secret_key_with(secret_key, password, level, Cost::DEFAULT, salt, nonce)
+        wrap_with(secret_key, password, kind, Cost::DEFAULT, salt, nonce)
     })
 }
 
 /// Privada: repetir `rng_salt` y `rng_nonce` con la misma contrasena rompe AES-GCM.
-fn wrap_secret_key_with(
+fn wrap_with(
     secret_key: &[u8],
     password: &[u8],
-    level: SecurityLevel,
+    kind: Kind,
     cost: Cost,
     rng_salt: [u8; SALT_SIZE],
     rng_nonce: [u8; NONCE_SIZE],
 ) -> Result<Vec<u8>, AegisQError> {
-    if secret_key.len() != level.secret_key_size() {
+    if secret_key.len() != kind.secret_size() {
         return Err(AegisQError::InvalidParameter(
             "secret key size does not match the specified security level",
         ));
@@ -191,7 +250,7 @@ fn wrap_secret_key_with(
         Vec::with_capacity(HEADER_SIZE + SALT_SIZE + NONCE_SIZE + secret_key.len() + TAG_SIZE);
     blob.extend_from_slice(MAGIC);
     blob.push(VERSION);
-    blob.push(level_to_id(level));
+    blob.push(kind.id());
     blob.extend_from_slice(&cost.memory_kib.to_be_bytes());
     blob.push(cost.passes);
     blob.push(cost.lanes);
@@ -224,17 +283,20 @@ fn parse(blob: &[u8]) -> Result<Parts<'_>, AegisQError> {
         ));
     }
 
-    let (level, kdf, header_size) = match blob[4] {
-        LEGACY_VERSION => (id_to_level(blob[5])?, Kdf::Hkdf, LEGACY_HEADER_SIZE),
+    let (kind, kdf, header_size) = match blob[4] {
+        LEGACY_VERSION => {
+            let kind = Kind::Kem(Kind::from_id(blob[5])?.kem()?);
+            (kind, Kdf::Hkdf, LEGACY_HEADER_SIZE)
+        }
         VERSION => {
-            let level = id_to_level(blob[5])?;
-            check_size(blob, HEADER_SIZE, level)?;
+            let kind = Kind::from_id(blob[5])?;
+            check_size(blob, HEADER_SIZE, kind)?;
             let cost = Cost {
                 memory_kib: u32::from_be_bytes([blob[6], blob[7], blob[8], blob[9]]),
                 passes: blob[10],
                 lanes: blob[11],
             };
-            (level, Kdf::Argon2id(cost.check()?), HEADER_SIZE)
+            (kind, Kdf::Argon2id(cost.check()?), HEADER_SIZE)
         }
         _ => {
             return Err(AegisQError::KeySerializationError(
@@ -250,7 +312,7 @@ fn parse(blob: &[u8]) -> Result<Parts<'_>, AegisQError> {
     let (salt, rest) = blob[header_size..].split_first_chunk().ok_or(TOO_SHORT)?;
     let (nonce, ciphertext) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
     Ok(Parts {
-        level,
+        kind,
         kdf,
         aad,
         salt,
@@ -259,8 +321,8 @@ fn parse(blob: &[u8]) -> Result<Parts<'_>, AegisQError> {
     })
 }
 
-fn check_size(blob: &[u8], header_size: usize, level: SecurityLevel) -> Result<(), AegisQError> {
-    if blob.len() != header_size + SALT_SIZE + NONCE_SIZE + level.secret_key_size() + TAG_SIZE {
+fn check_size(blob: &[u8], header_size: usize, kind: Kind) -> Result<(), AegisQError> {
+    if blob.len() != header_size + SALT_SIZE + NONCE_SIZE + kind.secret_size() + TAG_SIZE {
         return Err(AegisQError::KeySerializationError(
             "wrapped blob size does not match its security level",
         ));
@@ -272,13 +334,14 @@ fn check_size(blob: &[u8], header_size: usize, level: SecurityLevel) -> Result<(
 /// tamano corresponda y que el coste de Argon2id este dentro de los limites.
 ///
 /// # Errors
-/// - `AegisQError::KeySerializationError` si el header o el tamano no son validos.
+/// - `AegisQError::KeySerializationError` si el header o el tamano no son validos, o si la
+///   llave es de firma.
 pub fn wrapped_level(blob: &[u8]) -> Result<SecurityLevel, AegisQError> {
     let parts = parse(blob)?;
     if matches!(parts.kdf, Kdf::Hkdf) {
-        check_size(blob, LEGACY_HEADER_SIZE, parts.level)?;
+        check_size(blob, LEGACY_HEADER_SIZE, parts.kind)?;
     }
-    Ok(parts.level)
+    parts.kind.kem()
 }
 
 /// Descifra un blob v1 o v2 y retorna la llave secreta en `Zeroizing<Vec<u8>>`.
@@ -295,31 +358,51 @@ pub fn unwrap_secret_key(
 ) -> Result<(Zeroizing<Vec<u8>>, SecurityLevel), AegisQError> {
     on_clean_stack(|| {
         let parts = parse(blob)?;
-        let wrap_key = match parts.kdf {
-            Kdf::Hkdf => hkdf_sha3_256(password, parts.salt, HKDF_INFO),
-            Kdf::Argon2id(cost) => argon2id(password, parts.salt, cost)?,
-        };
-
-        // Un tag invalido es DecryptionFailed, nunca KeySerializationError.
-        let payload = Payload {
-            msg: parts.ciphertext,
-            aad: parts.aad,
-        };
-        let plaintext = Zeroizing::new(
-            wrap_cipher(&wrap_key)?
-                .decrypt(&Nonce::from(*parts.nonce), payload)
-                .map_err(|_| AegisQError::DecryptionFailed)?,
-        );
-
-        if plaintext.len() != parts.level.secret_key_size() {
-            // Tratar como fallo de autenticacion (no filtrar que el tamano fue incorrecto)
-            return Err(AegisQError::DecryptionFailed);
-        }
+        let level = parts.kind.kem()?;
+        let secret_key = unwrap(&parts, password)?;
         // El blob es autentico: si falla, la llave ya estaba danada al guardarla.
-        validate_secret_key(&plaintext, parts.level)?;
-
-        Ok((plaintext, parts.level))
+        validate_secret_key(&secret_key, level)?;
+        Ok((secret_key, level))
     })
+}
+
+/// Lo mismo para la semilla de una llave ML-DSA.
+///
+/// # Errors
+/// Los de [`unwrap_secret_key`], salvo `InvalidParameter`.
+pub fn unwrap_signing_seed(
+    blob: &[u8],
+    password: &[u8],
+) -> Result<(Zeroizing<Vec<u8>>, SignatureLevel), AegisQError> {
+    on_clean_stack(|| {
+        let parts = parse(blob)?;
+        let level = parts.kind.signing()?;
+        Ok((unwrap(&parts, password)?, level))
+    })
+}
+
+fn unwrap(parts: &Parts<'_>, password: &[u8]) -> Result<Zeroizing<Vec<u8>>, AegisQError> {
+    let wrap_key = match parts.kdf {
+        Kdf::Hkdf => hkdf_sha3_256(password, parts.salt, HKDF_INFO),
+        Kdf::Argon2id(cost) => argon2id(password, parts.salt, cost)?,
+    };
+
+    // Un tag invalido es DecryptionFailed, nunca KeySerializationError.
+    let payload = Payload {
+        msg: parts.ciphertext,
+        aad: parts.aad,
+    };
+    let plaintext = Zeroizing::new(
+        wrap_cipher(&wrap_key)?
+            .decrypt(&Nonce::from(*parts.nonce), payload)
+            .map_err(|_| AegisQError::DecryptionFailed)?,
+    );
+
+    if plaintext.len() != parts.kind.secret_size() {
+        // Tratar como fallo de autenticacion (no filtrar que el tamano fue incorrecto)
+        return Err(AegisQError::DecryptionFailed);
+    }
+    Ok(plaintext)
 }
 
 #[cfg(test)]
@@ -334,6 +417,53 @@ mod tests {
         passes: 1,
         lanes: 1,
     };
+
+    fn wrap_secret_key_with(
+        secret_key: &[u8],
+        password: &[u8],
+        level: SecurityLevel,
+        cost: Cost,
+        salt: [u8; SALT_SIZE],
+        nonce: [u8; NONCE_SIZE],
+    ) -> Result<Vec<u8>, AegisQError> {
+        wrap_with(secret_key, password, Kind::Kem(level), cost, salt, nonce)
+    }
+
+    #[test]
+    fn a_signing_seed_and_an_ml_kem_key_are_not_mixed_up() {
+        let seed = [0x5a; SEED_SIZE];
+        for (i, &level) in SignatureLevel::all().iter().enumerate() {
+            let kind = Kind::Signing(level);
+            let blob = wrap_with(&seed, b"pwd", kind, CHEAP, [1; 16], [2; 12]).unwrap();
+            assert_eq!((blob[5], blob.len()), (3 + i as u8, 12 + 16 + 12 + 32 + 16));
+            let (read, found) = unwrap_signing_seed(&blob, b"pwd").unwrap();
+            assert_eq!((&read[..], found), (&seed[..], level));
+            assert_eq!(
+                unwrap_signing_seed(&blob, b"other"),
+                Err(AegisQError::DecryptionFailed)
+            );
+            assert!(matches!(
+                unwrap_secret_key(&blob, b"pwd"),
+                Err(AegisQError::KeySerializationError(_))
+            ));
+            assert!(matches!(
+                wrapped_level(&blob),
+                Err(AegisQError::KeySerializationError(_))
+            ));
+            for at in 0..blob.len() {
+                let mut altered = blob.clone();
+                altered[at] ^= 1;
+                assert!(unwrap_signing_seed(&altered, b"pwd").is_err(), "byte {at}");
+            }
+        }
+        let level = SecurityLevel::MlKem512;
+        let sk = generate_keypair(level).unwrap().secret_key;
+        let blob = wrap_secret_key_with(&sk, b"pwd", level, CHEAP, [1; 16], [2; 12]).unwrap();
+        assert!(matches!(
+            unwrap_signing_seed(&blob, b"pwd"),
+            Err(AegisQError::KeySerializationError(_))
+        ));
+    }
 
     #[test]
     fn key_damaged_before_wrapping_is_rejected() {

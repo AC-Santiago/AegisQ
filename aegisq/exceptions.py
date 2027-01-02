@@ -20,6 +20,7 @@ from aegisq._aegisq_core import (
     InvalidParameterError,
     KeySerializationError,
     RngError,
+    SignatureError,
 )
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "KeySerializationError",
     "RngError",
     "SessionExpiredError",
+    "SignatureError",
 ]
 
 

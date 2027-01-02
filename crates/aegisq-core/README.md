@@ -5,7 +5,7 @@ key: ML-KEM (FIPS 203) establishes a fresh key and AES-256-GCM encrypts with it.
 
 Keys carry their security level, and you never choose or handle nonces or salts: the
 crate generates them and stores them with the encrypted data. Shared secrets never leave
-the crate.
+the crate. It can also sign, with ML-DSA (FIPS 204).
 
 > **Beta.** Without an independent security audit and without FIPS or CMVP
 > certification. Read the [limits](#limits) before you use it.
@@ -39,6 +39,34 @@ fn main() -> Result<(), AegisQError> {
     Ok(())
 }
 ```
+
+## Know who sent it
+
+Since 1.12. Anyone with a public key can encrypt for its owner. With a signature
+(ML-DSA, FIPS 204), the recipient knows who did.
+
+```rust
+use aegisq::{AegisQError, SecretKey, SecurityLevel, SignatureLevel, SigningKey};
+
+fn main() -> Result<(), AegisQError> {
+    let recipient = SecretKey::generate(SecurityLevel::default())?;
+    let sender = SigningKey::generate(SignatureLevel::default())?; // ML-DSA-65
+
+    // The signature goes encrypted, and is valid only for this recipient.
+    let package = recipient.public_key().encrypt_signed(b"hello", &sender)?;
+    let opened = recipient.decrypt_verified(&package, sender.verifying_key())?;
+    assert_eq!(opened, b"hello");
+
+    // Or sign without encrypting. The context says what the signature is for.
+    let signature = sender.sign(b"document", b"my-app/contract")?;
+    sender
+        .verifying_key()
+        .verify(b"document", &signature, b"my-app/contract")?;
+    Ok(())
+}
+```
+
+`SigningKey` and `VerifyingKey` are saved as PEM, like the other keys.
 
 ## Files and streams
 
@@ -128,9 +156,10 @@ Packages made with `PublicKey::encrypt` cannot be recognized: they look like ran
 
 ## Limits
 
-- **The sender is not authenticated.** Anyone with the public key can produce valid
-  encrypted data. Sign it, or use an authenticated channel, if you need to know who
-  sent it. Replays are not detected either.
+- **The sender is only authenticated if you ask for it.** Anyone with the public key can
+  produce valid encrypted data. Use `encrypt_signed` if you need to know who sent it, and get
+  the sender's verifying key through a channel that you trust. Streams cannot be signed.
+  Replays are not detected.
 - **Passwords.** Saved keys are protected with Argon2id, which makes each guess slow, but a
   weak password is still weak. Use a long random one. Saving or reading a key takes 64 MiB
   of memory and a noticeable time: in a server, read it once at startup. Versions up to 1.8

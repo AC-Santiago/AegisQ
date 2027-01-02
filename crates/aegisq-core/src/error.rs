@@ -24,6 +24,9 @@ pub enum AegisQError {
     /// Error al parsear o serializar el formato de llave (PEM header, JSON, magic bytes).
     KeySerializationError(&'static str),
 
+    /// La firma ML-DSA no es valida para ese mensaje, contexto y clave.
+    InvalidSignature,
+
     /// No hay memoria para derivar la clave de una contrasena con Argon2id.
     OutOfMemory,
 }
@@ -43,6 +46,7 @@ impl core::fmt::Display for AegisQError {
             AegisQError::KeySerializationError(msg) => {
                 write!(f, "key serialization error: {}", msg)
             }
+            AegisQError::InvalidSignature => write!(f, "signature verification failed"),
             AegisQError::OutOfMemory => {
                 write!(f, "not enough memory to derive a key from the password")
             }

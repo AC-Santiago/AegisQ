@@ -1,2 +1,4 @@
 # The command carries this text: it must be the same whatever system builds it.
 crates/aegisq-cli/skills/** text eol=lf
+# Test vectors: long lines that nobody reads in a diff.
+crates/aegisq-core/tests/data/mldsa/*.txt -diff linguist-generated
