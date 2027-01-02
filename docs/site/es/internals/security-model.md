@@ -5,12 +5,13 @@ description: Mecanismos de seguridad de AegisQ, supuestos y limitaciones conocid
 
 ## Mecanismos de Seguridad
 
-AegisQ implementa ML-KEM y AES-256-GCM. Su seguridad depende de los supuestos criptográficos, la implementación correcta, la gestión de claves y el entorno de ejecución. Esta página no es una certificación ni una prueba de seguridad de la implementación.
+AegisQ implementa ML-KEM, AES-256-GCM y, desde la 1.12, ML-DSA. Su seguridad depende de los supuestos criptográficos, la implementación correcta, la gestión de claves y el entorno de ejecución. Esta página no es una certificación ni una prueba de seguridad de la implementación.
 
 | Propiedad | Mecanismo implementado | Límite |
 |-----------|-----------------------|--------|
 | Encapsulación de claves | ML-KEM con implicit rejection | No se afirma una probabilidad universal de ataque |
 | Confidencialidad e integridad del payload | AES-256-GCM con tag de 128 bits | No autentica la identidad del emisor |
+| Autenticación del emisor, si se pide | [Firma ML-DSA](/es/api-reference/signatures/) dentro del paquete | No dice de quién es la clave ni detecta mensajes repetidos |
 | Defensas de timing | Comparación de capsules y selección de clave en tiempo constante; reducción Barrett | No constituye una auditoría integral de canales laterales |
 | Limpieza de memoria | Los buffers de Rust con secretos de ML-KEM, claves derivadas y claves de AES se limpian al liberarse | No es un borrado completo: quedan copias en Python y no se limpian los datos descifrados |
 | Overflow de enteros | `overflow-checks = true` en release | Las operaciones wrapping intencionales son excepciones explícitas |
@@ -25,6 +26,8 @@ ML-KEM está diseñado para seguridad **IND-CCA2** (Indistinguishability under A
 
 `mlkem/decaps.rs` usa `subtle::ConstantTimeEq` para comparar capsules y `ConditionallySelectable` para seleccionar la clave sin una rama dependiente de su validez. La aritmética de campo usa reducción Barrett. Estos mecanismos no demuestran inmunidad de timing para todo el core Rust, el bridge FFI, Python, el compilador o el hardware.
 
+Al firmar se descartan intentos hasta que uno es válido, así que el tiempo varía. FIPS 204 elige los límites para que esto no dependa de la clave. Una comprobación automática busca saltos y direcciones de memoria que dependan de la clave de firma en el código compilado para x86-64. Solo permite los que explica el [documento de diseño](https://github.com/AC-Santiago/AegisQ/blob/main/docs/adr/0005-sender-signature.md), que no revelan nada de la clave.
+
 Durante la mayor parte de su trabajo, Argon2id lee la memoria en direcciones que dependen de la contraseña. Es parte de su diseño, y nuestra comprobación de saltos según secretos no lo cubre.
 
 ## Zeroización de Memoria
@@ -32,9 +35,10 @@ Durante la mayor parte de su trabajo, Argon2id lee la memoria en direcciones que
 Desde 1.7, el core de Rust limpia la memoria que contiene estos secretos al liberarla, también en las rutas de error:
 
 - **ML-KEM:** semillas, ruido, el mensaje, todos los polinomios, la clave secreta codificada, el shared secret y el secreto de rechazo.
+- **ML-DSA,** desde 1.12: la semilla, todos los polinomios, la clave codificada y los valores de cada intento.
 - **Claves derivadas:** los intermedios de HKDF y HMAC, la clave que protege una clave secreta guardada y, desde 1.9, los 64 MiB que Argon2id usa para derivarla.
 - **Objetos de hash y cifrado:** el estado de SHA3 y SHAKE, y las claves expandidas de AES.
-- **`KeyPair`:** su copia nativa de la clave secreta, cuando Python destruye el objeto.
+- **`KeyPair` y `SigningKey`:** la copia nativa de la clave secreta, cuando Python destruye el objeto.
 - **La pila**, desde 1.11: los 16 KiB que quedan por debajo de cada operación, donde el compilador deja copias al mover un valor. Nuestras pruebas buscan allí claves, semillas y contraseñas después de cada operación, y no encuentran ninguna en Linux x86-64 ni ARM64. Hasta la 1.10 quedaban copias de las claves de AES.
 
 **No es un borrado completo.** Esto puede seguir en memoria hasta que otra cosa lo sobrescriba:
@@ -64,7 +68,7 @@ Si una clave secreta es comprometida, **todos los payloads cifrados con esa clav
 Quien copie el archivo de una clave cifrada puede probar contraseñas sin límite en sus propios equipos. Argon2id hace cada intento más lento, no imposible. Los archivos guardados con 1.8 o antes usan HKDF, que es muy rápido, y [cambiar la contraseña](/es/api-reference/key-serialization/#change_secret_key_password) no afecta a las copias que ya existen.
 :::
 
-Las claves públicas deben obtenerse mediante un canal confiable o autenticado. Cualquiera con una clave pública puede cifrar para su titular; verificar AES-GCM no demuestra la identidad del emisor. AegisQ tampoco proporciona protección contra replay, privacidad de metadatos ni una política de almacenamiento de claves persistentes.
+Las claves públicas deben obtenerse mediante un canal confiable o autenticado. Cualquiera con una clave pública puede cifrar para su titular; verificar AES-GCM no demuestra la identidad del emisor. Desde la 1.12 lo hace [`encrypt_signed`](/es/api-reference/signatures/), si obtuvo la clave pública de firma del emisor por un canal de confianza. AegisQ no proporciona protección contra replay, privacidad de metadatos ni una política de almacenamiento de claves persistentes.
 
 ### Contraste del Comportamiento de Errores
 
@@ -76,6 +80,7 @@ Entender cómo se propagan los errores a través del sistema híbrido KEM-DEM es
 | Tamaño incorrecto de clave/capsule o paquete demasiado corto | Error estructural (`InvalidParameterError`) | No se alcanza |
 | Capsule correcta, clave AES incorrecta | N/A (la clave se deriva de la capsule) | Error: `DecryptionError` |
 | Auth tag no coincide (payload manipulado) | N/A | Error: `DecryptionError` |
+| Paquete firmado y `decrypt`, o al revés | Retorna shared secret | Error: `DecryptionError` |
 | Todo correcto | Retorna shared secret | Retorna plaintext |
 
 Los fallos de autenticación de AES-GCM se manifiestan como `DecryptionError`, sin una señal independiente de validez de la capsule. Los errores estructurales siguen siendo distintos. Estos mecanismos no sustituyen la revisión del protocolo ni una auditoría de seguridad independiente.

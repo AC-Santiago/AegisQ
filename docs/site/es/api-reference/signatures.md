@@ -126,7 +126,7 @@ El nivel de la firma no tiene que coincidir con el del cifrado. `SignatureLevel.
 
 - **No dice de quién es la clave.** Obtenga la clave pública de firma por un canal de confianza, como en persona. Si un atacante le da la suya, sus firmas serán válidas.
 - **No detecta mensajes repetidos.** Un paquete firmado antiguo sigue siendo válido. Ponga una fecha o un número en el mensaje, y compruébelo.
-- **No firma streams.** `encrypt_stream` no tiene una versión firmada. Los datos que se firman deben caber en memoria.
+- **No firma streams.** `encrypt_stream` no tiene una versión firmada. Los datos que se firman deben caber en memoria. Para firmar archivos desde la terminal, use el [comando](/es/getting-started/command-line/#firmar-un-archivo).
 
 AegisQ usa el ML-DSA de FIPS 204 con azar nuevo en cada firma. HashML-DSA, la variante que firma un hash, no está disponible.
 

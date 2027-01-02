@@ -14,7 +14,8 @@ AegisQError(Exception)                                Excepción base
 ├── InvalidParameterError(AegisQError)                Tamaños incorrectos, clave pública inválida o secreta dañada
 ├── KeySerializationError(AegisQError)                PEM / JSON / magic / version malformados
 ├── RngError(AegisQError)                             CSPRNG del OS no disponible
-└── SessionExpiredError(AegisQError)                  Uso de una EphemeralSession cerrada
+├── SessionExpiredError(AegisQError)                  Uso de una EphemeralSession cerrada
+└── SignatureError(AegisQError)                       Firma no válida
 ```
 
 ## Detalle de las Excepciones
@@ -49,6 +50,10 @@ Se lanza cuando el CSPRNG del sistema operativo (Cryptographically Secure Pseudo
 ### `SessionExpiredError`
 
 Lanzada por [`EphemeralSession`](/es/api-reference/ephemeral-session/) cuando se llama a `encrypt()` o `decrypt()` después de que la sesión ha sido cerrada (ya sea explícitamente vía `close()` o implícitamente al salir del context manager). La referencia al keypair ha sido descartada en ese punto, así que la operación no puede proceder.
+
+### `SignatureError`
+
+Desde 1.12. La lanzan `VerifyingKey.verify()` y `AegisCipher.decrypt_verified()` cuando la firma no corresponde a los datos, al contexto o a la clave. No use los datos. Consulte [Firmas](/es/api-reference/signatures/).
 
 ### `MemoryError`
 
@@ -102,5 +107,6 @@ from aegisq import (
     KeySerializationError,
     RngError,
     SessionExpiredError,
+    SignatureError,
 )
 ```

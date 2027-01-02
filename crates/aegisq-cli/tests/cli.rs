@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use aegisq::{SecretKey, SecurityLevel};
+use aegisq::{SecretKey, SecurityLevel, SigningKey};
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_aegisq");
@@ -297,6 +297,224 @@ fn the_wrong_key_is_explained() {
     );
 }
 
+#[test]
+fn each_person_gets_a_file() {
+    let folder = Folder::new();
+    folder.write("report.pdf", sample(300_000));
+    folder.ok(&[
+        "keygen",
+        "-o",
+        "bea",
+        "--level",
+        "1024",
+        "--password-file",
+        "pw",
+    ]);
+    let to_both = ["encrypt", "-r", "ana.pub", "-r", "bea.pub", "report.pdf"];
+    let made = folder.ok(&[&to_both[..], &["--json"]].concat());
+
+    let file = |name: &str| {
+        let size = folder.read(&format!("{name}-report.pdf.aegisq")).len();
+        let shown = folder.ok(&["inspect", "--json", &format!("{name}.pub")]);
+        let fingerprint = shown.split('"').nth(9).unwrap().to_owned();
+        format!("{{\"bytes\":{size},\"recipient\":\"{fingerprint}\"}}")
+    };
+    assert_eq!(
+        made,
+        format!(
+            "{{\"type\":\"encrypted-streams\",\"files\":[{},{}]}}\n",
+            file("ana"),
+            file("bea")
+        )
+    );
+    for name in ["ana", "bea"] {
+        let (key, file) = (format!("{name}.key"), format!("{name}-report.pdf.aegisq"));
+        folder.ok(&["decrypt", "-k", &key, "--password-file", "pw", &file]);
+        assert_eq!(folder.read(&format!("{name}-report.pdf")), sample(300_000));
+    }
+    fs::remove_file(folder.path("bea-report.pdf")).unwrap();
+    folder.cannot_decrypt("bea-report.pdf.aegisq");
+}
+
+#[test]
+fn if_one_person_fails_nobody_gets_a_file() {
+    let folder = Folder::new();
+    folder.write("data", "data");
+    folder.write("bad.pub", "not a key");
+    fs::create_dir(folder.path("other")).unwrap();
+    fs::copy(folder.path("ana.pub"), folder.path("other/Ana.pub")).unwrap();
+    folder.ok(&["keygen", "-o", "bea", "--password-file", "pw"]);
+    folder.write("bea-data.aegisq", "mine");
+
+    let encrypt = |code, second| {
+        folder.error(code, &["encrypt", "-r", "ana.pub", "-r", second, "data"]);
+        assert!(!folder.path("ana-data.aegisq").exists());
+        assert_eq!(folder.incomplete(), [] as [PathBuf; 0]);
+    };
+    encrypt(4, "bad.pub");
+    encrypt(1, "missing.pub");
+    encrypt(1, "bea.pub");
+    encrypt(2, "other/Ana.pub");
+    assert_eq!(folder.read("bea-data.aegisq"), b"mine");
+}
+
+#[test]
+fn a_signature_is_only_valid_for_its_file_and_its_signer() {
+    let folder = Folder::new();
+    let data = sample(700_001);
+    folder.write("video.mp4", &data);
+    for (level, size) in [("44", 2420), ("65", 3309), ("87", 4627)] {
+        let (key, public) = (format!("k{level}.sign.key"), format!("k{level}.sign.pub"));
+        let name = format!("k{level}");
+        let keygen = [
+            "keygen",
+            "--sign",
+            "-o",
+            &name,
+            "--password-file",
+            "pw",
+            "--json",
+        ];
+        let made = folder.ok(&[&keygen[..], &["--level", level]].concat());
+        let shown = folder.ok(&["inspect", "--json", &public]);
+        let fingerprint = shown.split('"').nth(9).unwrap();
+        assert_eq!(fingerprint.len(), 16);
+        let rest = format!("\"level\":{level},\"fingerprint\":\"{fingerprint}\"}}\n");
+        assert_eq!(made, format!("{{\"type\":\"signing-key-pair\",{rest}"));
+        assert_eq!(shown, format!("{{\"type\":\"verifying-key\",{rest}"));
+        assert_eq!(
+            folder.ok(&["inspect", "--json", &key]),
+            "{\"type\":\"encrypted-signing-key\",\"verified\":false}\n"
+        );
+
+        let sign = [
+            "sign",
+            "-k",
+            &key,
+            "--password-file",
+            "pw",
+            "--force",
+            "--json",
+        ];
+        assert_eq!(
+            folder.ok(&[&sign[..], &["video.mp4"]].concat()),
+            format!("{{\"type\":\"signature\",\"bytes\":{size},\"signer\":\"{fingerprint}\"}}\n")
+        );
+        assert_eq!(folder.read("video.mp4.sig").len(), size);
+        assert_eq!(
+            folder.ok(&["verify", "-s", &public, "--json", "video.mp4"]),
+            format!("{{\"type\":\"verified-signature\",\"signer\":\"{fingerprint}\"}}\n")
+        );
+    }
+
+    let good = folder.read("video.mp4.sig");
+    let mut altered = good.clone();
+    altered[100] ^= 1;
+    let verify = ["verify", "-s", "k87.sign.pub", "--signature", "bad.sig"];
+    for bad in [&altered[..], &good[1..], &[&good[..], b"x"].concat(), b""] {
+        folder.write("bad.sig", bad);
+        folder.error(3, &[&verify[..], &["video.mp4"]].concat());
+    }
+    folder.write("bad.sig", &good);
+    folder.ok(&[&verify[..], &["video.mp4"]].concat());
+    folder.write("other", &data[1..]);
+    folder.error(3, &[&verify[..], &["other"]].concat());
+    folder.error(3, &["verify", "-s", "k65.sign.pub", "video.mp4"]);
+    folder.ok(&[
+        "keygen",
+        "--sign",
+        "-o",
+        "bea",
+        "--level",
+        "87",
+        "--password-file",
+        "pw",
+    ]);
+    folder.error(3, &["verify", "-s", "bea.sign.pub", "video.mp4"]);
+}
+
+/// A program can sign what others send it, to prove who it is. That must not sign a file.
+#[test]
+fn a_signature_made_for_something_else_is_not_valid() {
+    let folder = Folder::new();
+    folder.write("data", "data");
+    folder.ok(&["keygen", "--sign", "-o", "ana", "--password-file", "pw"]);
+    let pem = String::from_utf8(folder.read("ana.sign.key")).unwrap();
+    let key = SigningKey::from_encrypted_pem(&pem, PASSWORD.as_bytes()).unwrap();
+    let verify = ["verify", "-s", "ana.sign.pub", "data"];
+    for (code, context) in [(3, &b""[..]), (3, b"my-app/login"), (0, b"aegisq-file-v1")] {
+        folder.write("data.sig", key.sign(b"data", context).unwrap());
+        folder.run(code, &verify);
+    }
+}
+
+#[test]
+fn keys_to_sign_and_to_encrypt_do_not_mix() {
+    let folder = Folder::new();
+    folder.write("data", "data");
+    let before = (folder.read("ana.key"), folder.read("ana.pub"));
+    let keygen = ["keygen", "--sign", "-o", "ana", "--password-file", "pw"];
+    folder.ok(&keygen);
+    folder.error(1, &keygen);
+    folder.ok(&[&keygen[..], &["--force"]].concat());
+    assert_eq!(before, (folder.read("ana.key"), folder.read("ana.pub")));
+
+    let password = ["--password-file", "pw", "data"];
+    folder.error(4, &[&["sign", "-k", "ana.key"][..], &password].concat());
+    folder.error(
+        4,
+        &[&["sign", "-k", "ana.sign.pub"][..], &password].concat(),
+    );
+    folder.error(4, &["encrypt", "-r", "ana.sign.pub", "data"]);
+    folder.ok(&["encrypt", "-r", "ana.pub", "data"]);
+    let decrypt = ["decrypt", "-o", "x", "--password-file", "pw", "data.aegisq"];
+    folder.error(4, &[&decrypt[..], &["-k", "ana.sign.key"]].concat());
+    folder.ok(&[&["sign", "-k", "ana.sign.key"][..], &password].concat());
+    folder.error(
+        1,
+        &[&["sign", "-k", "ana.sign.key"][..], &password].concat(),
+    );
+    folder.error(4, &["verify", "-s", "ana.pub", "data"]);
+    folder.error(1, &["verify", "-s", "ana.sign.pub", "ana.pub"]);
+}
+
+#[test]
+fn passwd_changes_the_password_of_a_key_to_sign() {
+    let folder = Folder::new();
+    folder.write("new", "another password");
+    folder.write("data", "data");
+    folder.ok(&["keygen", "--sign", "-o", "ana", "--password-file", "pw"]);
+    let passwd = [
+        "passwd",
+        "--password-file",
+        "pw",
+        "--new-password-file",
+        "new",
+        "-k",
+    ];
+    let public = folder.ok(&["inspect", "--json", "ana.sign.pub"]);
+    assert_eq!(
+        folder.ok(&[&passwd[..], &["ana.sign.key", "--json"]].concat()),
+        public.replace("verifying-key", "password-changed")
+    );
+    let sign = ["sign", "-k", "ana.sign.key", "data", "--password-file"];
+    folder.error(3, &[&sign[..], &["pw"]].concat());
+    folder.ok(&[&sign[..], &["new"]].concat());
+    folder.ok(&["verify", "-s", "ana.sign.pub", "data"]);
+
+    // Two keys in a file: the result could only hold one.
+    let both = [folder.read("ana.key"), folder.read("ana.sign.key")].concat();
+    folder.write("both.key", &both);
+    folder.error(4, &[&passwd[..], &["both.key"]].concat());
+    assert_eq!(folder.read("both.key"), both);
+
+    let pem = String::from_utf8(folder.read("ana.sign.key")).unwrap();
+    folder.write("cut.key", &pem[..pem.len() / 2]);
+    folder.write("odd.key", pem.replacen("QVFQ", "QVFR", 1));
+    folder.error(4, &["inspect", "cut.key"]);
+    folder.error(4, &["inspect", "odd.key"]);
+}
+
 /// Written by version 1.8.0 of the Python package.
 const OLD_KEY: &str = include_str!("../../aegisq-core/tests/data/keys/v1-1.8.0-768.key");
 
@@ -462,7 +680,7 @@ fn wrong_usage_is_rejected() {
     let folder = Folder::new();
     folder.write("data", "data");
     folder.write("empty", "\n");
-    let cases: [&[&str]; 19] = [
+    let cases: [&[&str]; 29] = [
         &[],
         &["passwd"],
         &["passwd", "-k", "ana.key", "--password-file", "pw", "data"],
@@ -508,6 +726,37 @@ fn wrong_usage_is_rejected() {
         ],
         &["inspect"],
         &["inspect", "--force", "data"],
+        // Each kind of key has its own levels.
+        &[
+            "keygen",
+            "--sign",
+            "-o",
+            "x",
+            "--level",
+            "768",
+            "--password-file",
+            "pw",
+        ],
+        &[
+            "keygen",
+            "-o",
+            "x",
+            "--level",
+            "65",
+            "--password-file",
+            "pw",
+        ],
+        // Nobody must believe that this signs.
+        &["encrypt", "--sign", "-r", "ana.pub", "data"],
+        &["encrypt", "-s", "ana.pub", "-r", "ana.pub", "data"],
+        &[
+            "encrypt", "-r", "ana.pub", "-r", "bea.pub", "-o", "x", "data",
+        ],
+        &["sign", "data"],
+        &["sign", "-k", "ana.sign.key", "--password-file", "pw"],
+        &["verify", "data"],
+        &["verify", "-s", "ana.sign.pub"],
+        &["verify", "-k", "ana.sign.pub", "data"],
     ];
     for args in cases {
         folder.error(2, args);

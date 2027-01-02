@@ -8,6 +8,7 @@ description: Glosario de términos criptográficos y específicos de AegisQ, má
 | Término | Definición |
 |---------|------------|
 | **KEM** | Key Encapsulation Mechanism — establece un shared secret usando criptografía asimétrica. ML-KEM es el KEM resistente a quantum que se usa acá. |
+| **ML-DSA** | Module-Lattice-Based Digital Signature Algorithm — la [firma](/es/api-reference/signatures/) resistente a quantum que se usa, desde la 1.12, para demostrar quién envió los datos. |
 | **DEM** | Data Encapsulation Mechanism — cifrado simétrico para el payload real. AES-256-GCM es el DEM que se usa acá. |
 | **AEAD** | Authenticated Encryption with Associated Data — provee confidencialidad e integridad. AES-GCM es un esquema AEAD. |
 | **AAD** | Additional Authenticated Data — input al cómputo del tag de AES-GCM que **no** se cifra pero **sí** se autentica. En el streaming de AegisQ, el AAD es el índice de chunk de 4 bytes big-endian. |
@@ -51,6 +52,7 @@ description: Glosario de términos criptográficos y específicos de AegisQ, má
 | Documento | URL |
 |-----------|-----|
 | FIPS 203 (ML-KEM) | https://csrc.nist.gov/pubs/fips/203/final |
+| FIPS 204 (ML-DSA) | https://csrc.nist.gov/pubs/fips/204/final |
 | NIST SP 800-38D (AES-GCM) | https://csrc.nist.gov/pubs/sp/800/38/d/final |
 | RFC 5869 (HKDF) | https://www.rfc-editor.org/rfc/rfc5869 |
 | RFC 9106 (Argon2) | https://www.rfc-editor.org/rfc/rfc9106 |

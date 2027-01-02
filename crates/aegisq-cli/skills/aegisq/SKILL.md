@@ -1,6 +1,6 @@
 ---
 name: aegisq
-description: Encrypt and decrypt data, files and streams with AegisQ, which combines ML-KEM (FIPS 203) with AES-256-GCM, from Python (aegisq-pqc), Rust (the aegisq crate) or the aegisq command. Use when the user mentions AegisQ, when the code imports aegisq, or when a project needs post-quantum public-key encryption with AegisQ.
+description: Encrypt, decrypt and sign data and files with AegisQ, which combines ML-KEM (FIPS 203) with AES-256-GCM and signs with ML-DSA (FIPS 204), from Python (aegisq-pqc), Rust (the aegisq crate) or the aegisq command. Use when the user mentions AegisQ, when the code imports aegisq, or when a project needs post-quantum public-key encryption or signatures with AegisQ.
 license: MIT
 ---
 
@@ -9,7 +9,7 @@ license: MIT
 AegisQ encrypts for the owner of a public key. ML-KEM creates a new secret for each message and
 AES-256-GCM encrypts the data with it. Only the secret key opens the result.
 
-Written for AegisQ 1.12. Check the installed version before you rely on a detail.
+Written for AegisQ 1.12 and version 0.4 of the command. Check the installed version before you rely on a detail.
 
 | The user has | Use |
 |---|---|
@@ -154,30 +154,42 @@ at the end. Only `finalize` proves that the stream is complete. There is an exam
 
 ```bash
 aegisq encrypt -r alice.pub report.pdf
+aegisq sign -k bob.sign.key --password-file password.txt report.pdf.aegisq
 aegisq inspect report.pdf.aegisq
+aegisq verify -s bob.sign.pub report.pdf.aegisq
 aegisq decrypt -k alice.key --password-file password.txt -o report-decrypted.pdf report.pdf.aegisq
 ```
 
-Without `--password-file`, `decrypt` asks for the password in the terminal: let the user run it.
+Without `--password-file`, `decrypt` and `sign` ask for the password in the terminal: let the user
+run them.
+
+`sign` writes `report.pdf.aegisq.sig`, and `verify` looks for it next to the file. Verify before you
+decrypt, and stop if it fails. The user creates the signing keys with `aegisq keygen --sign -o bob`.
+Sign the encrypted file, not the original. The whole file is read into memory. To check the same
+signature in Python, use `context=b"aegisq-file-v1"`.
+
+For several people, repeat `-r`: each one gets a file, such as `alice-report.pdf.aegisq`.
+
 `inspect` describes a file without a key and verifies nothing. No command replaces a file without
 `--force`, except `passwd`, which changes the password of the key you give it.
 
 In scripts, add `--json` and look at the exit code: 0 done, 1 file or system error, 2 wrong usage,
-3 wrong password or a file that this key cannot decrypt, 4 not a valid key or file.
+3 wrong password, a file that this key cannot decrypt or a signature that is not valid, 4 not a
+valid key or file.
 
 ## What does not mix
 
 - The command does not open the packages of `AegisCipher.encrypt` or of `PublicKey::encrypt`, only
   streams. Nor does it open public keys saved as JSON.
 - AegisQ 1.8 or earlier does not open the secret keys saved by 1.9 or later.
-- One message or file is for one public key. For several people, encrypt it once for each.
+- One message or file is for one public key. In code, for several people, encrypt it once for each.
 
 ## Limits
 
 - **Beta.** No independent security audit, and no FIPS or CMVP certification. It implements
   FIPS 203, which is not the same as being certified.
-- **It proves who sent the data only with `encrypt_signed`.** Anyone with the public key can encrypt.
-  Streams and the command have no signature. Replays are never detected.
+- **It proves who sent the data only if it is signed,** with `encrypt_signed` or `aegisq sign`. Anyone
+  with the public key can encrypt. Streams have no signature inside. Replays are never detected.
 - **Check whose public key it is** before you encrypt. The fingerprint tells your own keys apart, but
   it does not prove whose key it is.
 - **It does not hide** the size of the data or the name of the file.
