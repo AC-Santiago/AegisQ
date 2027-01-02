@@ -53,7 +53,7 @@ Lanzada por [`EphemeralSession`](/es/api-reference/ephemeral-session/) cuando se
 
 ### `SignatureError`
 
-Desde 1.12. La lanzan `VerifyingKey.verify()` y `AegisCipher.decrypt_verified()` cuando la firma no corresponde a los datos, al contexto o a la clave. No use los datos. Consulte [Firmas](/es/api-reference/signatures/).
+Desde 1.12. La lanzan `VerifyingKey.verify()`, `VerifyingKey.verify_stream()` y `AegisCipher.decrypt_verified()` cuando la firma no corresponde a los datos, al contexto o a la clave. No use los datos. Consulte [Firmas](/es/api-reference/signatures/).
 
 ### `MemoryError`
 

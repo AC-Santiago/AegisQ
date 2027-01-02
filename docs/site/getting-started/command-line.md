@@ -155,7 +155,7 @@ Get `bob.sign.pub` through a channel that you trust. If someone replaces it with
 You can also sign a file without encrypting it, such as a public download. If you encrypt it, sign the `.aegisq` and not the original: a signature of the original in plain sight lets others check if they have guessed its content.
 
 - **The signature does not include the date or the name of the file.** An old one is still valid if they send it to you again, or with another name.
-- **The whole file is read into memory,** to sign and to check. `encrypt` and `decrypt` do not have that limit.
+- **The file can be of any size.** Since 0.5 it is read in pieces. Version 0.4 needs as much memory as the size of the file. The signatures are the same.
 
 ## See What a File Is
 
@@ -358,6 +358,7 @@ The command has its own version number, different from the one of the Python pac
 
 | Version | Date | AegisQ inside | What changed |
 |---|---|---|---|
+| 0.5.0 | January 2, 2027 | 1.13.0 | `sign` and `verify` work with files that do not fit in memory |
 | 0.4.0 | January 2, 2027 | 1.12.0 | [`sign` and `verify`](#sign-a-file), to know who sent a file, and [`encrypt` for several people](#folders-and-several-people) |
 | 0.3.0 | January 1, 2027 | 1.10.0 | [`skills`](#teach-your-coding-agent), to teach AegisQ to a coding agent |
 | 0.2.0 | December 27, 2026 | 1.9.0 | `passwd`, secret keys that slow down whoever guesses passwords, and downloads that do not need Rust |
