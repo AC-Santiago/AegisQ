@@ -1,7 +1,7 @@
 //! The public signature API as an external crate sees it.
 
 use aegisq::{AegisQError, PublicKey, SecretKey, SecurityLevel};
-use aegisq::{SignatureLevel, SigningKey, VerifyingKey};
+use aegisq::{SignatureLevel, SigningKey, StreamSigner, StreamVerifier, VerifyingKey};
 
 const INVALID: Result<(), AegisQError> = Err(AegisQError::InvalidSignature);
 
@@ -58,6 +58,44 @@ fn a_signature_is_valid_only_for_its_message_context_and_key() {
 }
 
 #[test]
+fn a_signature_does_not_depend_on_how_the_message_is_cut() {
+    let message: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+    for &level in SignatureLevel::all() {
+        let key = SigningKey::generate(level).unwrap();
+        let public = key.verifying_key();
+        let verify = |message: &[u8], size, signature: &[u8], context| {
+            let mut verifier = StreamVerifier::new(public, context).unwrap();
+            message
+                .chunks(size)
+                .for_each(|piece| verifier.update(piece));
+            verifier.verify(signature)
+        };
+        let whole = key.sign(&message, b"context").unwrap();
+        for size in [1, 136, 4099, 65_536, 200_000] {
+            let mut signer = StreamSigner::new(&key, b"context").unwrap();
+            message.chunks(size).for_each(|piece| signer.update(piece));
+            let signature = signer.sign().unwrap();
+            assert_eq!(public.verify(&message, &signature, b"context"), Ok(()));
+            assert_eq!(verify(&message, 777, &signature, b"context"), Ok(()));
+            assert_eq!(verify(&message, size, &whole, b"context"), Ok(()));
+
+            assert_eq!(verify(&message, size, &whole, b"contexT"), INVALID);
+            assert_eq!(verify(&message[1..], size, &whole, b"context"), INVALID);
+            assert_eq!(
+                verify(&message[..99_999], size, &whole, b"context"),
+                INVALID
+            );
+            assert_eq!(verify(&message, size, &whole[1..], b"context"), INVALID);
+        }
+        // Without pieces, or with empty ones, the message is empty.
+        let mut signer = StreamSigner::new(&key, b"").unwrap();
+        signer.update(b"");
+        assert_eq!(public.verify(b"", &signer.sign().unwrap(), b""), Ok(()));
+        assert_eq!(verify(b"", 1, &key.sign(b"", b"").unwrap(), b""), Ok(()));
+    }
+}
+
+#[test]
 fn the_context_has_at_most_255_bytes() {
     let key = SigningKey::generate(SignatureLevel::MlDsa44).unwrap();
     let signature = key.sign(b"", &[1; 255]).unwrap();
@@ -69,6 +107,8 @@ fn the_context_has_at_most_255_bytes() {
     for result in [
         key.sign(b"", &too_long).map(|_| ()),
         key.verifying_key().verify(b"", &signature, &too_long),
+        StreamSigner::new(&key, &too_long).map(|_| ()),
+        StreamVerifier::new(key.verifying_key(), &too_long).map(|_| ()),
     ] {
         assert!(matches!(result, Err(AegisQError::InvalidParameter(_))));
     }

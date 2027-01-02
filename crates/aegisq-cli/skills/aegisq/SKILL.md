@@ -107,7 +107,9 @@ assert cipher.decrypt_verified(package, secret_key, sender.verifying_key) == b"h
 
 To sign without encrypting, use `sender.sign(data, context=b"my-app/purpose")` and
 `verifying_key.verify(data, signature, context=b"my-app/purpose")`, which raises an error if the
-signature is not valid and returns nothing if it is.
+signature is not valid and returns nothing if it is. Since 1.13, `sign_stream(chunks, context)` and
+`verify_stream(chunks, signature, context)` do the same with an iterable of `bytes`, for data that
+does not fit in memory. Do not use any chunk before `verify_stream` returns.
 
 In asyncio, use `encrypt_async` and `decrypt_async` for messages. For a stream, run the whole loop
 in a thread.
@@ -165,8 +167,8 @@ run them.
 
 `sign` writes `report.pdf.aegisq.sig`, and `verify` looks for it next to the file. Verify before you
 decrypt, and stop if it fails. The user creates the signing keys with `aegisq keygen --sign -o bob`.
-Sign the encrypted file, not the original. The whole file is read into memory. To check the same
-signature in Python, use `context=b"aegisq-file-v1"`.
+Sign the encrypted file, not the original. Version 0.4 reads the whole file into memory; since 0.5
+it can be of any size. To check the same signature in Python, use `context=b"aegisq-file-v1"`.
 
 For several people, repeat `-r`: each one gets a file, such as `alice-report.pdf.aegisq`.
 

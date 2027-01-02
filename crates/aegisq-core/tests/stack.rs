@@ -21,7 +21,7 @@ use aegisq::hazmat::mldsa::params::{ML_DSA_44, ML_DSA_65, ML_DSA_87, Q};
 use aegisq::hazmat::mldsa::{self, encode, poly::ntt_all};
 use aegisq::hazmat::mlkem::math::poly::Poly;
 use aegisq::hazmat::{hybrid, kem, key_wrap, pem, stream};
-use aegisq::{SecretKey, SecurityLevel, SignatureLevel, SigningKey};
+use aegisq::{SecretKey, SecurityLevel, SignatureLevel, SigningKey, StreamSigner};
 use aes_gcm::{Aes256Gcm, KeyInit};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use sha3::{Digest, Sha3_256, Sha3_512};
@@ -253,6 +253,11 @@ fn secrets_of_a_signing_key_do_not_stay_on_the_stack() {
             Box::new(SigningKey::from_encrypted_pem(&text, PASSWORD).unwrap())
         });
         needles.check(&at("sign"), || key.sign(b"message", b"").unwrap());
+        needles.check(&at("sign in pieces"), || {
+            let mut signer = StreamSigner::new(&key, b"").unwrap();
+            signer.update(b"message");
+            signer.sign().unwrap()
+        });
         let package = needles.check(&at("encrypt_signed"), || {
             public.encrypt_signed(b"message", &key).unwrap()
         });

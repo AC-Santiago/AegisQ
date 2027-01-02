@@ -68,7 +68,7 @@ aegisq verify -s bea.sign.pub video.mp4.aegisq       # needs the .sig next to it
 ```
 
 The signature does not include the date or the name of the file, so an old file is still valid.
-The whole file is read into memory. It is an ML-DSA signature with the context `aegisq-file-v1`,
+The file can be of any size. It is an ML-DSA signature with the context `aegisq-file-v1`,
 and the Python package and the Rust crate can check it too.
 
 ## Passwords
