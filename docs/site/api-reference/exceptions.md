@@ -53,7 +53,7 @@ Raised by [`EphemeralSession`](/api-reference/ephemeral-session/) when `encrypt(
 
 ### `SignatureError`
 
-Since 1.12. Raised by `VerifyingKey.verify()` and `AegisCipher.decrypt_verified()` when the signature does not match the data, the context or the key. Do not use the data. See [Signatures](/api-reference/signatures/).
+Since 1.12. Raised by `VerifyingKey.verify()`, `VerifyingKey.verify_stream()` and `AegisCipher.decrypt_verified()` when the signature does not match the data, the context or the key. Do not use the data. See [Signatures](/api-reference/signatures/).
 
 ### `MemoryError`
 

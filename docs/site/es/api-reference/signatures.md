@@ -60,6 +60,36 @@ La firma va aparte: no contiene el documento. `verify` no devuelve nada. Lanza u
 
 `context` dice para qué es la firma. Con uno distinto para cada uso, nadie puede tomar una firma de una parte de su aplicación y usarla en otra. Puede tener hasta 255 bytes y no es secreto. No deje que lo elijan otros. Los que empiezan por `aegisq-` los usa esta biblioteca.
 
+## Firmar archivos y datos grandes
+
+Desde la 1.13. `sign_stream` y `verify_stream` reciben los datos por trozos, así que no tienen que caber en memoria:
+
+```python
+from aegisq import SignatureError, SigningKey
+
+def chunks(path):
+    with open(path, "rb") as file:
+        while chunk := file.read(65536):
+            yield chunk
+
+key = SigningKey.generate()
+signature = key.sign_stream(chunks("video.mp4"), context=b"mi-app/video")
+
+try:
+    key.verifying_key.verify_stream(
+        chunks("video.mp4"), signature, context=b"mi-app/video"
+    )
+    print("válida")
+except SignatureError:
+    print("no válida")
+```
+
+Es la misma firma que da `sign`: puede comprobarla con `verify` o con `verify_stream`, y da igual por dónde se cortaron los datos. La aceptan las versiones desde la 1.12.
+
+:::caution[Espere a que termine]
+`verify_stream` lee todos los trozos antes de poder responder. No use ninguno hasta que termine. Si después vuelve a leer el archivo, asegúrese de que nadie pueda cambiarlo entre tanto.
+:::
+
 ## Guardar las claves
 
 ```python
@@ -101,6 +131,7 @@ El nivel de la firma no tiene que coincidir con el del cifrado. `SignatureLevel.
 |---------|-------------|
 | `SigningKey.generate(level=SignatureLevel.ML_DSA_65)` | Clave nueva |
 | `sign(message, context=b"")` | La firma, como `bytes`. Firmar dos veces da firmas distintas, las dos válidas |
+| `sign_stream(chunks, context=b"")` | Lo mismo para datos en trozos, un iterable de `bytes`. Desde la 1.13 |
 | `verifying_key` | La parte pública, una `VerifyingKey` |
 | `level` | Su `SignatureLevel` |
 | `to_encrypted_pem(password)`, `SigningKey.from_encrypted_pem(pem, password)` | La clave guardada como texto, para almacenarla en otro sitio |
@@ -110,6 +141,7 @@ El nivel de la firma no tiene que coincidir con el del cifrado. `SignatureLevel.
 | Miembro | Descripción |
 |---------|-------------|
 | `verify(message, signature, context=b"")` | Lanza `SignatureError` si la firma, el mensaje, el contexto o la clave no corresponden |
+| `verify_stream(chunks, signature, context=b"")` | Lo mismo para datos en trozos. Desde la 1.13 |
 | `to_pem()`, `VerifyingKey.from_pem(pem)` | La clave como texto |
 | `to_bytes()`, `VerifyingKey.from_bytes(data)` | La clave pública de FIPS 204 |
 | `fingerprint` | 16 dígitos hexadecimales que distinguen sus claves. No demuestra de quién es una clave |
@@ -126,9 +158,9 @@ El nivel de la firma no tiene que coincidir con el del cifrado. `SignatureLevel.
 
 - **No dice de quién es la clave.** Obtenga la clave pública de firma por un canal de confianza, como en persona. Si un atacante le da la suya, sus firmas serán válidas.
 - **No detecta mensajes repetidos.** Un paquete firmado antiguo sigue siendo válido. Ponga una fecha o un número en el mensaje, y compruébelo.
-- **No firma streams.** `encrypt_stream` no tiene una versión firmada. Los datos que se firman deben caber en memoria. Para firmar archivos desde la terminal, use el [comando](/es/getting-started/command-line/#firmar-un-archivo).
+- **No va dentro de los streams cifrados.** `encrypt_stream` no tiene una versión firmada. Cifre primero, firme el archivo cifrado con `sign_stream` y envíe los dos. El [comando](/es/getting-started/command-line/#firmar-un-archivo) hace lo mismo desde la terminal.
 
-AegisQ usa el ML-DSA de FIPS 204 con azar nuevo en cada firma. HashML-DSA, la variante que firma un hash, no está disponible.
+AegisQ usa el ML-DSA de FIPS 204 con azar nuevo en cada firma. HashML-DSA, la variante que firma un hash, no está disponible, y `sign_stream` no la usa.
 
 ## Formato de un paquete firmado
 
