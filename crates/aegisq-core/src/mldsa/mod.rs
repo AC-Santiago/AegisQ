@@ -10,6 +10,8 @@ pub mod round;
 pub mod sample;
 
 use alloc::vec::Vec;
+use shake::Shake256;
+use shake::digest::{ExtendableOutput, Update, XofReader};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -64,31 +66,45 @@ pub fn keygen(seed: &[u8; SEED_SIZE], p: &Params) -> (Vec<u8>, Zeroizing<Vec<u8>
     (public, secret)
 }
 
-/// Message representative of FIPS 204 Algorithm 7, line 6. `public_key_hash` is `tr`.
-pub fn hash_message(public_key_hash: &[u8], message: &[&[u8]]) -> Zeroizing<[u8; MU_SIZE]> {
-    let mut parts = alloc::vec![public_key_hash];
-    parts.extend_from_slice(message);
-    hash(&parts)
-}
+/// Message representative of FIPS 204 Algorithm 7, line 6, for a message that arrives in
+/// pieces. Where they are cut does not change it.
+pub struct MessageHash(Shake256);
 
-/// The same for ML-DSA.Sign and ML-DSA.Verify, Algorithms 2 and 3, which add a context.
-///
-/// # Errors
-/// `AegisQError::InvalidParameter` if `context` is too long.
-pub fn hash_message_with_context(
-    public_key_hash: &[u8],
-    context: &[u8],
-    message: &[&[u8]],
-) -> Result<Zeroizing<[u8; MU_SIZE]>, AegisQError> {
-    if context.len() > MAX_CONTEXT_SIZE {
-        return Err(AegisQError::InvalidParameter(
-            "signature context is longer than 255 bytes",
-        ));
+impl MessageHash {
+    /// `public_key_hash` is `tr`.
+    pub fn new(public_key_hash: &[u8]) -> Self {
+        let mut hasher = Shake256::default();
+        hasher.update(public_key_hash);
+        Self(hasher)
     }
-    let prefix = [0, context.len() as u8];
-    let mut parts = alloc::vec![&prefix[..], context];
-    parts.extend_from_slice(message);
-    Ok(hash_message(public_key_hash, &parts))
+
+    /// The same for ML-DSA.Sign and ML-DSA.Verify, Algorithms 2 and 3, which add a context.
+    ///
+    /// # Errors
+    /// `AegisQError::InvalidParameter` if `context` is too long.
+    pub fn with_context(public_key_hash: &[u8], context: &[u8]) -> Result<Self, AegisQError> {
+        if context.len() > MAX_CONTEXT_SIZE {
+            return Err(AegisQError::InvalidParameter(
+                "signature context is longer than 255 bytes",
+            ));
+        }
+        let mut hash = Self::new(public_key_hash);
+        hash.update(&[0, context.len() as u8]);
+        hash.update(context);
+        Ok(hash)
+    }
+
+    /// Adds the next piece of the message.
+    pub fn update(&mut self, piece: &[u8]) {
+        self.0.update(piece);
+    }
+
+    /// The representative of all the pieces together.
+    pub fn finalize(self) -> Zeroizing<[u8; MU_SIZE]> {
+        let mut mu = Zeroizing::new([0; MU_SIZE]);
+        self.0.finalize_xof().read(&mut *mu);
+        mu
+    }
 }
 
 /// The hash `tr` of a secret key from [`keygen`].

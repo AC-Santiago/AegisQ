@@ -32,7 +32,7 @@ pub use kem::SecurityLevel;
 pub use sdk::{
     PublicKey, SecretKey, StreamDecryptor, StreamEncryptor, StreamInfo, StreamInspector,
 };
-pub use signature::{SignatureLevel, SigningKey, VerifyingKey};
+pub use signature::{SignatureLevel, SigningKey, StreamSigner, StreamVerifier, VerifyingKey};
 
 /// Building blocks that are easy to misuse. No compatibility promise.
 #[cfg(feature = "hazmat")]

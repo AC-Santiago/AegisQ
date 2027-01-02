@@ -68,6 +68,33 @@ fn main() -> Result<(), AegisQError> {
 
 `SigningKey` and `VerifyingKey` are saved as PEM, like the other keys.
 
+Since 1.13, `StreamSigner` and `StreamVerifier` take the data in pieces, so it does not have
+to fit in memory. The signatures are the same.
+
+```rust
+use aegisq::{SignatureLevel, SigningKey, StreamSigner, StreamVerifier};
+use std::error::Error;
+use std::io::Read;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let key = SigningKey::generate(SignatureLevel::default())?;
+    let file = vec![7; 100_000];
+
+    let mut signer = StreamSigner::new(&key, b"my-app/video")?;
+    let (mut from, mut buffer) = (&file[..], [0; 8192]);
+    while let read @ 1.. = from.read(&mut buffer)? {
+        signer.update(&buffer[..read]);
+    }
+    let signature = signer.sign()?;
+
+    // Do not act on any piece until `verify` accepts all of them.
+    let mut verifier = StreamVerifier::new(key.verifying_key(), b"my-app/video")?;
+    file.chunks(1000).for_each(|piece| verifier.update(piece));
+    verifier.verify(&signature)?;
+    Ok(())
+}
+```
+
 ## Files and streams
 
 `StreamEncryptor` and `StreamDecryptor` take pieces of any size, so the data does not
@@ -158,8 +185,8 @@ Packages made with `PublicKey::encrypt` cannot be recognized: they look like ran
 
 - **The sender is only authenticated if you ask for it.** Anyone with the public key can
   produce valid encrypted data. Use `encrypt_signed` if you need to know who sent it, and get
-  the sender's verifying key through a channel that you trust. Streams cannot be signed.
-  Replays are not detected.
+  the sender's verifying key through a channel that you trust. Streams have
+  no signature inside: sign the encrypted data with `StreamSigner`. Replays are not detected.
 - **Passwords.** Saved keys are protected with Argon2id, which makes each guess slow, but a
   weak password is still weak. Use a long random one. Saving or reading a key takes 64 MiB
   of memory and a noticeable time: in a server, read it once at startup. Versions up to 1.8

@@ -1,8 +1,8 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyTuple};
 
-use aegisq::SignatureLevel as CoreLevel;
 use aegisq::hazmat::hybrid;
+use aegisq::{SignatureLevel as CoreLevel, StreamSigner, StreamVerifier};
 
 use crate::error::core_error_to_pyerr;
 use crate::types::SecurityLevel;
@@ -135,6 +135,36 @@ impl VerifyingKey {
             .map_err(core_error_to_pyerr)
     }
 
+    /// Como `verify`, para datos que no caben en memoria.
+    ///
+    /// No uses ningun trozo antes de que termine: solo entonces se sabe si son los firmados.
+    ///
+    /// Args:
+    ///     chunks: Iterable de `bytes`, en orden. Da igual por donde se corten los datos.
+    ///     signature: Firma de `sign` o de `sign_stream`.
+    ///     context: El que se uso al firmar.
+    ///
+    /// Raises:
+    ///     SignatureError: Si la firma, los datos, el contexto o la clave no corresponden.
+    ///     InvalidParameterError: Si `context` tiene mas de 255 bytes.
+    #[pyo3(signature = (chunks, signature, context=b"".as_slice()), text_signature = "($self, chunks, signature, context=b'')")]
+    fn verify_stream(
+        &self,
+        py: Python<'_>,
+        chunks: &Bound<'_, PyAny>,
+        signature: &[u8],
+        context: &[u8],
+    ) -> PyResult<()> {
+        let mut verifier = StreamVerifier::new(&self.0, context).map_err(core_error_to_pyerr)?;
+        for chunk in chunks.try_iter()? {
+            let chunk = chunk?;
+            let chunk: &[u8] = chunk.extract()?;
+            py.detach(|| verifier.update(chunk));
+        }
+        py.detach(|| verifier.verify(signature))
+            .map_err(core_error_to_pyerr)
+    }
+
     fn __repr__(&self) -> String {
         let (level, fingerprint) = (self.0.level().name(), self.0.fingerprint());
         format!("VerifyingKey(level={level}, fp={fingerprint})")
@@ -220,6 +250,33 @@ impl SigningKey {
         let signature = py
             .detach(|| self.0.sign(message, context))
             .map_err(core_error_to_pyerr)?;
+        Ok(PyBytes::new(py, &signature))
+    }
+
+    /// Como `sign`, para datos que no caben en memoria. `verify` y `verify_stream` aceptan
+    /// las firmas de los dos.
+    ///
+    /// Args:
+    ///     chunks: Iterable de `bytes`, en orden. Da igual por donde se corten los datos.
+    ///     context: El de `sign`.
+    ///
+    /// Raises:
+    ///     InvalidParameterError: Si `context` tiene mas de 255 bytes.
+    ///     RngError: Si el CSPRNG del OS no esta disponible.
+    #[pyo3(signature = (chunks, context=b"".as_slice()), text_signature = "($self, chunks, context=b'')")]
+    fn sign_stream<'py>(
+        &self,
+        py: Python<'py>,
+        chunks: &Bound<'py, PyAny>,
+        context: &[u8],
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let mut signer = StreamSigner::new(&self.0, context).map_err(core_error_to_pyerr)?;
+        for chunk in chunks.try_iter()? {
+            let chunk = chunk?;
+            let chunk: &[u8] = chunk.extract()?;
+            py.detach(|| signer.update(chunk));
+        }
+        let signature = py.detach(|| signer.sign()).map_err(core_error_to_pyerr)?;
         Ok(PyBytes::new(py, &signature))
     }
 
