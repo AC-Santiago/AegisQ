@@ -27,6 +27,7 @@ pip install aegisq-pqc
 **Requisitos:**
 - Python ≥ 3.11
 - No requiere Rust si existe un wheel para su plataforma; en caso contrario se compila desde el código fuente
+- En x86-64, cualquier procesador. Hasta la 1.10.0, el paquete de PyPI necesita AVX2: sin él, Python se cierra con «Illegal instruction» al importar `aegisq`
 
 AegisQ usa el **ABI estable abi3-py311** de PyO3. Los wheels siguen siendo específicos de SO/arquitectura; la compatibilidad ABI no demuestra que cada versión futura de Python o build free-threaded haya sido probada.
 
@@ -39,7 +40,7 @@ Para compilar desde el código fuente (por ejemplo, para desarrollo o auditoría
 <TabItem label="uv">
 ```bash
 # Clonar y compilar
-git clone --branch v1.10.0 https://github.com/AC-Santiago/AegisQ.git
+git clone --branch v1.10.1 https://github.com/AC-Santiago/AegisQ.git
 cd AegisQ
 
 uv sync --dev
@@ -50,7 +51,7 @@ uv run maturin develop --release
 <TabItem label="pip">
 ```bash
 # Clonar y compilar
-git clone --branch v1.10.0 https://github.com/AC-Santiago/AegisQ.git
+git clone --branch v1.10.1 https://github.com/AC-Santiago/AegisQ.git
 cd AegisQ
 
 python -m venv .venv
