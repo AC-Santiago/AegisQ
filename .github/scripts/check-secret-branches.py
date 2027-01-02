@@ -15,7 +15,9 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-OPERATIONS = ("encaps", "decaps", "reject", "decrypt", "unwrap")
+OPERATIONS = (
+    "encaps", "decaps", "reject", "decrypt", "unwrap", "signing key", "sign"
+)
 LEVELS = ("0", "1", "2")
 
 # (file, exact source line) -> why the branch is acceptable. Matching the text of the
@@ -33,6 +35,20 @@ ALLOWED = {
     ("kem.rs", "if !bool::from(hash_h(ek).ct_eq(&rest[..32])) {"): (
         "FIPS 203 7.3 check of a public key and its hash; the result is a public error"
     ),
+    # ML-DSA. docs/adr/0005-sender-signature.md explains them.
+    ("sample.rs", "if value < Q {"): "the matrix A comes from rho, in the public key",
+    ("sample.rs", "if half < limit {"): (
+        "tells which values were discarded, and nothing about the ones that are used"
+    ),
+    ("sample.rs", "while usize::from(position[0]) > i {"): (
+        "the challenge: public, or a hash that nobody can link to the key"
+    ),
+    ("sample.rs", "challenge.0[i] = challenge.0[j];"): "the challenge, as above",
+    ("mod.rs", "if rejected {"): (
+        "whether an attempt is discarded does not depend on the key, by design"
+    ),
+    ("mod.rs", "if too_large | (ones > p.omega as u32) {"): "as above",
+    ("encode.rs", "if *bit == 1 {"): "the hint is part of the signature",
 }
 
 

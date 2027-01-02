@@ -17,9 +17,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::thread::Builder;
 
-use aegisq::SecurityLevel;
+use aegisq::hazmat::mldsa::params::{ML_DSA_44, ML_DSA_65, ML_DSA_87, Q};
+use aegisq::hazmat::mldsa::{self, encode, poly::ntt_all};
 use aegisq::hazmat::mlkem::math::poly::Poly;
-use aegisq::hazmat::{hybrid, kem, key_wrap, stream};
+use aegisq::hazmat::{hybrid, kem, key_wrap, pem, stream};
+use aegisq::{SecretKey, SecurityLevel, SignatureLevel, SigningKey};
 use aes_gcm::{Aes256Gcm, KeyInit};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use sha3::{Digest, Sha3_256, Sha3_512};
@@ -208,6 +210,69 @@ fn secrets_do_not_stay_on_the_stack() {
     }
 }
 
+#[test]
+fn secrets_of_a_signing_key_do_not_stay_on_the_stack() {
+    let recipient = SecretKey::generate(SecurityLevel::MlKem512).unwrap();
+    let public = recipient.public_key();
+    let parameters = [&ML_DSA_44, &ML_DSA_65, &ML_DSA_87];
+    for (&level, p) in SignatureLevel::all().iter().zip(parameters) {
+        // Through a saved key, which is how the test knows the seed.
+        let seed: [u8; 32] = std::array::from_fn(|i| 101 + i as u8);
+        let blob = key_wrap::wrap_signing_seed(&seed, PASSWORD, level).unwrap();
+        let text = pem::encode(pem::ENCRYPTED_SIGNING_KEY, &blob);
+        let (_, secret) = mldsa::keygen(&seed, p);
+
+        let mut needles = Needles::default();
+        needles.add("seed", &seed);
+        needles.add("K", &secret[32..64]);
+        needles.add("password", PASSWORD);
+        let short = 32 * p.eta_bits as usize;
+        let (s, t0) = secret[128..].split_at(short * (p.k + p.l));
+        needles.add("s1 and s2, encoded", s);
+        needles.add("t0, encoded", t0);
+        let polys = s.chunks_exact(short);
+        let polys: Vec<_> = polys
+            .map(|bytes| encode::unpack_from(bytes, p.eta_bits, p.eta))
+            .collect();
+        // Four coefficients that are not in the challenge, whose values are 0, 1 and -1, or in
+        // clean memory.
+        for four in polys.iter().flat_map(|poly| poly.0.chunks_exact(4)) {
+            let small = |c: &u32| [0, 1, Q - 1].contains(c);
+            if !four.contains(&0) && !four.iter().all(small) {
+                let bytes: Vec<u8> = four.iter().flat_map(|c| c.to_ne_bytes()).collect();
+                needles.add("s", &bytes);
+            }
+        }
+        for poly in ntt_all(polys) {
+            let bytes: Vec<u8> = poly.0.iter().flat_map(|c| c.to_ne_bytes()).collect();
+            needles.add("NTT of s", &bytes);
+        }
+
+        let at = |name: &str| format!("{name}, {level:?}");
+        let key = needles.check(&at("load"), || {
+            Box::new(SigningKey::from_encrypted_pem(&text, PASSWORD).unwrap())
+        });
+        needles.check(&at("sign"), || key.sign(b"message", b"").unwrap());
+        let package = needles.check(&at("encrypt_signed"), || {
+            public.encrypt_signed(b"message", &key).unwrap()
+        });
+        needles.check(&at("save"), || key.to_encrypted_pem(PASSWORD).unwrap());
+
+        let mut needles = Needles::default();
+        let capsule = &package[..SecurityLevel::MlKem512.capsule_size()];
+        // The secret key only leaves the library encrypted.
+        let text = recipient.to_encrypted_pem(PASSWORD).unwrap();
+        let blob = pem::decode(pem::ENCRYPTED_SECRET_KEY, &text).unwrap();
+        let (secret, kem_level) = key_wrap::unwrap_secret_key(&blob, PASSWORD).unwrap();
+        let shared = kem::decapsulate(capsule, &secret, kem_level).unwrap();
+        needles.add_aes("shared secret", &shared);
+        needles.check(&at("decrypt_verified"), || {
+            let opened = recipient.decrypt_verified(&package, key.verifying_key());
+            opened.unwrap()
+        });
+    }
+}
+
 /// Clearing writes a return address below what it clears. Anything else there is left over
 /// from an operation that needed more stack.
 #[test]
@@ -218,7 +283,8 @@ fn every_operation_fits_in_the_stack_that_is_cleared() {
         let fits = |name: &str, stack: Vec<u8>| {
             let used = stack.len() - stack.iter().position(|byte| *byte != 0).unwrap();
             eprintln!("{level:?} {name}: {used} bytes");
-            assert!(used < STACK_SIZE + 256, "{name}, {level:?}: {used} bytes");
+            // The rest is for the functions above `on_clean_stack`.
+            assert!(used < STACK_SIZE + 512, "{name}, {level:?}: {used} bytes");
         };
         fits(
             "KeyGen",
@@ -244,5 +310,21 @@ fn every_operation_fits_in_the_stack_that_is_cleared() {
             "key wrap",
             stack_after(|| key_wrap::wrap_secret_key(sk, PASSWORD, level)).1,
         );
+        for &signature_level in SignatureLevel::all() {
+            let key = SigningKey::generate(signature_level).unwrap();
+            let verifying = key.verifying_key();
+            fits(
+                "signing key",
+                stack_after(|| drop(SigningKey::generate(signature_level))).1,
+            );
+            fits("sign", stack_after(|| key.sign(b"hello", b"")).1);
+            let (package, stack) =
+                stack_after(|| hybrid::encrypt_signed(pk, b"hello", level, &key).unwrap());
+            fits("encrypt_signed", stack);
+            fits(
+                "decrypt_verified",
+                stack_after(|| hybrid::decrypt_verified(&package, sk, level, verifying)).1,
+            );
+        }
     }
 }

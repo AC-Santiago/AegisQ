@@ -9,6 +9,21 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- **Firma del remitente con ML-DSA (FIPS 204)** — `AegisCipher.encrypt_signed` firma los datos y
+  cifra la firma con ellos. `decrypt_verified` los abre solo si los firmó quien se espera. La firma
+  solo la ve el destinatario y solo vale para él. En Rust, `PublicKey::encrypt_signed` y
+  `SecretKey::decrypt_verified`.
+- **Firmar sin cifrar** — `SigningKey` y `VerifyingKey`, con ML-DSA-44, 65 (por defecto) y 87. Un
+  contexto impide usar una firma en otro sitio. Una firma no válida es siempre un error:
+  `SignatureError`, o `InvalidSignature` en Rust.
+- **Claves de firma guardadas** — `save_signing_key` y `load_signing_key` las cifran con contraseña,
+  como las de ML-KEM, y `save_verifying_key` y `load_verifying_key` guardan la parte pública. Python
+  y Rust leen los mismos archivos.
+
+El diseño está en el [ADR 0005](docs/adr/0005-sender-signature.md). Las claves, los paquetes y los
+streams que ya existían no cambian. Las versiones hasta la 1.11 no abren paquetes firmados.
+
 ---
 
 ## [1.11.0] - 2027-01-02

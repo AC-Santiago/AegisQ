@@ -38,6 +38,12 @@ create_exception!(
     AegisQError,
     "Invalid key serialization format (PEM header, JSON, magic bytes, truncated blob)."
 );
+create_exception!(
+    aegisq,
+    SignatureError,
+    AegisQError,
+    "ML-DSA signature verification failed."
+);
 
 pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("AegisQError", m.py().get_type::<AegisQError>())?;
@@ -55,6 +61,7 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "KeySerializationError",
         m.py().get_type::<KeySerializationError>(),
     )?;
+    m.add("SignatureError", m.py().get_type::<SignatureError>())?;
     Ok(())
 }
 
@@ -77,6 +84,7 @@ pub fn core_error_to_pyerr(err: aegisq::AegisQError) -> PyErr {
         aegisq::AegisQError::KeySerializationError(msg) => {
             KeySerializationError::new_err(msg.to_string())
         }
+        aegisq::AegisQError::InvalidSignature => SignatureError::new_err(err.to_string()),
         aegisq::AegisQError::OutOfMemory => PyMemoryError::new_err(err.to_string()),
         // El enum es `non_exhaustive`: una variante nueva sigue siendo AegisQError.
         other => AegisQError::new_err(other.to_string()),

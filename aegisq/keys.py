@@ -1,4 +1,4 @@
-"""Utilidades de serializacion y persistencia de llaves ML-KEM.
+"""Utilidades de serializacion y persistencia de llaves ML-KEM y ML-DSA.
 
 Provee helpers de alto nivel para exportar/importar llaves desde/hacia
 disco, variables de entorno y bytes en memoria.
@@ -49,6 +49,8 @@ from typing import TYPE_CHECKING
 from aegisq._aegisq_core import (
     KeyPair,
     SecurityLevel,
+    SigningKey,
+    VerifyingKey,
     change_secret_key_password_pem,
     load_public_key_json,
     load_public_key_pem,
@@ -64,6 +66,10 @@ __all__ = [
     "save_secret_key",
     "load_secret_key",
     "change_secret_key_password",
+    "save_signing_key",
+    "load_signing_key",
+    "save_verifying_key",
+    "load_verifying_key",
     "public_key_to_pem",
     "public_key_to_json",
     "secret_key_to_pem",
@@ -256,8 +262,10 @@ def save_secret_key(
         MemoryError: Si no hay memoria para Argon2id (64 MiB).
         OSError: Si no se puede escribir el archivo o corregir sus permisos.
     """
-    content = keypair.export_secret_key_pem(password)
-    path = Path(path)
+    _write_secret(Path(path), keypair.export_secret_key_pem(password))
+
+
+def _write_secret(path: Path, content: str) -> None:
     # Sustituir no pide permiso de escritura sobre el archivo: uno de solo lectura
     # se rechaza abajo. Un dispositivo no se sustituye. Uno vacio no tiene llave que
     # perder, y quien ya lo abrio (NamedTemporaryFile) espera leer ahi la nueva.
@@ -343,6 +351,80 @@ def change_secret_key_password(
         target.read_text(encoding="utf-8"), password, new_password
     )
     _replace_file(target, content)
+
+
+def save_signing_key(
+    signing_key: SigningKey,
+    path: str | Path,
+    *,
+    password: bytes,
+) -> None:
+    """Cifra y guarda una llave de firma en disco.
+
+    Se cifra, se escribe y sustituye a la anterior como en ``save_secret_key``.
+
+    Args:
+        signing_key: La llave que se guarda.
+        path: Ruta del archivo destino.
+        password: Contrasena para derivar la clave de cifrado. No puede estar vacia.
+
+    Raises:
+        InvalidParameterError: Si ``password`` esta vacia.
+        RngError: Si el CSPRNG del OS no esta disponible.
+        MemoryError: Si no hay memoria para Argon2id (64 MiB).
+        OSError: Si no se puede escribir el archivo o corregir sus permisos.
+    """
+    _write_secret(Path(path), signing_key.to_encrypted_pem(password))
+
+
+def load_signing_key(path: str | Path, *, password: bytes) -> SigningKey:
+    """Descifra y carga una llave de firma desde disco.
+
+    Args:
+        path: Ruta del archivo.
+        password: Contrasena usada al guardar.
+
+    Returns:
+        SigningKey: La llave lista para firmar.
+
+    Raises:
+        DecryptionError: Si la contrasena es incorrecta o el archivo esta corrupto.
+        KeySerializationError: Si el archivo no es una llave de firma.
+        MemoryError: Si no hay memoria para Argon2id.
+        OSError: Si no se puede leer el archivo.
+    """
+    text = Path(path).read_text(encoding="utf-8")
+    return SigningKey.from_encrypted_pem(text, password)
+
+
+def save_verifying_key(verifying_key: VerifyingKey, path: str | Path) -> None:
+    """Guarda en disco la llave publica que comprueba firmas.
+
+    Args:
+        verifying_key: La llave que se guarda.
+        path: Ruta del archivo destino. Si ya existe, se sustituye.
+
+    Raises:
+        OSError: Si no se puede escribir el archivo.
+    """
+    Path(path).write_text(verifying_key.to_pem(), encoding="utf-8")
+
+
+def load_verifying_key(path: str | Path) -> VerifyingKey:
+    """Carga desde disco una llave publica que comprueba firmas.
+
+    Args:
+        path: Ruta del archivo.
+
+    Returns:
+        VerifyingKey: La llave, con el nivel que corresponde a su tamano.
+
+    Raises:
+        KeySerializationError: Si el archivo no es una llave publica ML-DSA.
+        InvalidParameterError: Si el tamano no es el de ningun nivel.
+        OSError: Si no se puede leer el archivo.
+    """
+    return VerifyingKey.from_pem(Path(path).read_text(encoding="utf-8"))
 
 
 def public_key_to_pem(keypair: KeyPair) -> str:

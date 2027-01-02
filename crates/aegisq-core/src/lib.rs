@@ -13,14 +13,17 @@
 
 extern crate alloc;
 
+mod ct;
 mod error;
 mod hybrid;
 mod kdf;
 mod kem;
 mod key_wrap;
+mod mldsa;
 mod mlkem;
 mod pem;
 mod sdk;
+mod signature;
 mod stack;
 mod stream;
 
@@ -29,6 +32,7 @@ pub use kem::SecurityLevel;
 pub use sdk::{
     PublicKey, SecretKey, StreamDecryptor, StreamEncryptor, StreamInfo, StreamInspector,
 };
+pub use signature::{SignatureLevel, SigningKey, VerifyingKey};
 
 /// Building blocks that are easy to misuse. No compatibility promise.
 #[cfg(feature = "hazmat")]
@@ -42,6 +46,9 @@ pub mod hazmat {
     }
     pub mod key_wrap {
         pub use crate::key_wrap::*;
+    }
+    pub mod mldsa {
+        pub use crate::mldsa::*;
     }
     pub mod mlkem {
         pub use crate::mlkem::{math, params};
