@@ -18,7 +18,7 @@ Una aplicación de Python pasa por tres capas: el paquete de Python, el puente y
 
 El núcleo tiene dos entradas:
 
-- **La API pública**, en la raíz del crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor`, `StreamInspector`, que describe un stream sin necesitar la clave, y, desde la 1.12, `SigningKey` y `VerifyingKey`. Es la que corresponde a las aplicaciones de Rust y está documentada en [docs.rs](https://docs.rs/aegisq).
+- **La API pública**, en la raíz del crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor`, `StreamInspector`, que describe un stream sin necesitar la clave, desde la 1.12, `SigningKey` y `VerifyingKey`, y, desde la 1.13, `StreamSigner` y `StreamVerifier`, que firman y comprueban datos por partes. Es la que corresponde a las aplicaciones de Rust y está documentada en [docs.rs](https://docs.rs/aegisq).
 - **La opción `hazmat`**, que da acceso a partes internas. Está desactivada por defecto, es fácil usarla mal y no promete compatibilidad. La usan el puente, los vectores de prueba, las mediciones de rendimiento y los ejemplos de la web. Las aplicaciones no deberían usarla.
 
 :::caution[Los ejemplos de la web son para aprender]

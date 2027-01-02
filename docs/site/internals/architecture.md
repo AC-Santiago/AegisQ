@@ -18,7 +18,7 @@ Python applications go through three layers: the Python package, the bridge and 
 
 The core has two entrances:
 
-- **The public API**, at the root of the crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor`, `StreamInspector`, which describes a stream without a key, and, since 1.12, `SigningKey` and `VerifyingKey`. This is the one for Rust applications, and it is documented on [docs.rs](https://docs.rs/aegisq).
+- **The public API**, at the root of the crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor`, `StreamInspector`, which describes a stream without a key, since 1.12, `SigningKey` and `VerifyingKey`, and, since 1.13, `StreamSigner` and `StreamVerifier`, which sign and check data in pieces. This is the one for Rust applications, and it is documented on [docs.rs](https://docs.rs/aegisq).
 - **The `hazmat` feature**, which exposes internal parts. It is off by default, is easy to misuse and has no compatibility promise. The bridge, the test vectors, the benchmarks and the website examples use it. Applications should not.
 
 :::caution[The website examples are for learning]
