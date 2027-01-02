@@ -10,6 +10,23 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [Unreleased]
 
 ### Added
+- **CLI 0.5.0: `sign` y `verify` ya no leen el archivo entero en memoria** — comprobar 1 GiB
+  necesita 3 MB, y no 1,1 GB. La 0.4 y la 0.5 aceptan las firmas de la otra.
+
+---
+
+## [1.13.0] - 2027-01-02
+
+**Ahora se pueden firmar y verificar archivos de cualquier tamaño.** No cambian los formatos ni la
+API que ya existía: las claves, los paquetes, los streams y las firmas de la 1.12 siguen valiendo, y
+la 1.12 acepta los de esta.
+
+### Added
+- **Firmar y verificar datos que no caben en memoria** — `SigningKey.sign_stream` y
+  `VerifyingKey.verify_stream` reciben los datos por trozos. En Rust, `StreamSigner` y
+  `StreamVerifier`. Las firmas son las de siempre: da igual con cuál de las dos formas se hagan o se
+  comprueben, y la 1.12 también las acepta. No uses ningún trozo antes de que termine la
+  comprobación.
 - **CLI 0.4.0: firmar, verificar y cifrar para varias personas** — `aegisq sign` firma un archivo y
   `aegisq verify` dice si la firma es válida. Python y Rust comprueban las mismas firmas, con el
   contexto `aegisq-file-v1`. `keygen --sign` crea las claves, e `inspect` y `passwd` las aceptan.

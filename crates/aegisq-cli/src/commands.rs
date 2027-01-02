@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use aegisq::{
     AegisQError, PublicKey, SecretKey, SecurityLevel, SignatureLevel, SigningKey, StreamDecryptor,
-    StreamEncryptor, StreamInfo, StreamInspector, VerifyingKey,
+    StreamEncryptor, StreamInfo, StreamInspector, StreamSigner, StreamVerifier, VerifyingKey,
 };
 
 use crate::files::{Output, check_free, read_key, read_pieces, read_small, suffixed};
@@ -356,7 +356,8 @@ pub fn sign(args: &Args) -> Res<String> {
         None => suffixed(file, SIGNATURE_SUFFIX)?,
     };
     check_free(&dest, args.force)?;
-    let data = read_whole(file)?;
+    // Before asking for the password.
+    fs::File::open(file).map_err(at(file))?;
     let key = open_key(
         key_path,
         args.password_file.as_deref(),
@@ -364,7 +365,12 @@ pub fn sign(args: &Args) -> Res<String> {
         SigningKey::from_encrypted_pem,
     )?;
 
-    let signature = key.sign(&data, SIGNATURE_CONTEXT).map_err(system)?;
+    let mut signer = StreamSigner::new(&key, SIGNATURE_CONTEXT).map_err(system)?;
+    read_pieces(file, |piece| {
+        signer.update(piece);
+        Ok(())
+    })?;
+    let signature = signer.sign().map_err(system)?;
     let mut output = Output::create(dest.clone(), false, args.force)?;
     output.write(&signature)?;
     output.publish()?;
@@ -392,10 +398,14 @@ pub fn verify(args: &Args) -> Res<String> {
         return fail(4, format!("{}: {text}", signer.display()));
     };
     let signature = read_small(&signature_path)?;
-    let data = read_whole(file)?;
+    let mut verifier = StreamVerifier::new(&key, SIGNATURE_CONTEXT).map_err(system)?;
+    read_pieces(file, |piece| {
+        verifier.update(piece);
+        Ok(())
+    })?;
 
     let fingerprint = key.fingerprint();
-    if key.verify(&data, &signature, SIGNATURE_CONTEXT).is_err() {
+    if verifier.verify(&signature).is_err() {
         let text = format!(
             "{}: NOT VALID: the file or {} was altered, or {fingerprint} did not sign it",
             file.display(),
@@ -408,12 +418,6 @@ pub fn verify(args: &Args) -> Res<String> {
     } else {
         format!("{}: valid signature by {fingerprint}", file.display())
     })
-}
-
-// shortcut: the whole file in memory, because the SDK signs a message at once. When it accepts
-// pieces, the signatures will be the same.
-fn read_whole(file: &Path) -> Res<Vec<u8>> {
-    fs::read(file).map_err(at(file))
 }
 
 pub fn passwd(args: &Args) -> Res<String> {

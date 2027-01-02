@@ -10,7 +10,7 @@ use crate::error::AegisQError;
 use crate::kem::public_key_fingerprint;
 use crate::key_wrap;
 use crate::mldsa::params::{ML_DSA_44, ML_DSA_65, ML_DSA_87, Params, SEED_SIZE};
-use crate::mldsa::{self, hash_message_with_context, hash_public_key, public_key_hash_of};
+use crate::mldsa::{self, MessageHash, hash_public_key, public_key_hash_of};
 use crate::pem;
 use crate::stack::on_clean_stack;
 
@@ -147,12 +147,9 @@ impl VerifyingKey {
         signature: &[u8],
         context: &[u8],
     ) -> Result<(), AegisQError> {
-        let mu = hash_message_with_context(&*hash_public_key(&self.bytes), context, message)?;
-        if mldsa::verify(&self.bytes, &mu, signature, self.level.params()) {
-            Ok(())
-        } else {
-            Err(AegisQError::InvalidSignature)
-        }
+        let mut verifier = StreamVerifier::new(self, context)?;
+        message.iter().for_each(|piece| verifier.update(piece));
+        verifier.verify(signature)
     }
 }
 
@@ -233,10 +230,16 @@ impl SigningKey {
         message: &[&[u8]],
         context: &[u8],
     ) -> Result<Vec<u8>, AegisQError> {
-        let mu = hash_message_with_context(public_key_hash_of(&self.secret), context, message)?;
+        let mut signer = StreamSigner::new(self, context)?;
+        message.iter().for_each(|piece| signer.update(piece));
+        self.sign_hash(signer.hash)
+    }
+
+    fn sign_hash(&self, hash: MessageHash) -> Result<Vec<u8>, AegisQError> {
         let mut randomness = Zeroizing::new([0; 32]);
         getrandom::fill(&mut *randomness).map_err(|_| AegisQError::RngError)?;
-        mldsa::sign(&self.secret, &mu, &randomness, self.level().params())
+        let params = self.level().params();
+        mldsa::sign(&self.secret, &hash.finalize(), &randomness, params)
     }
 
     /// Encrypts the key with `password` for storage, like
@@ -270,5 +273,78 @@ impl fmt::Debug for SigningKey {
         f.debug_struct("SigningKey")
             .field("verifying_key", &self.verifying_key)
             .finish_non_exhaustive()
+    }
+}
+
+/// Signs data that does not fit in memory, piece by piece.
+///
+/// The signature is like the ones of [`SigningKey::sign`]: [`VerifyingKey::verify`] and
+/// [`StreamVerifier`] accept both, however the data was cut.
+pub struct StreamSigner<'k> {
+    key: &'k SigningKey,
+    hash: MessageHash,
+}
+
+impl<'k> StreamSigner<'k> {
+    /// Starts a signature with `key`. `context` is that of [`SigningKey::sign`].
+    ///
+    /// # Errors
+    /// [`AegisQError::InvalidParameter`] if `context` is longer than 255 bytes.
+    pub fn new(key: &'k SigningKey, context: &[u8]) -> Result<Self, AegisQError> {
+        let hash = MessageHash::with_context(public_key_hash_of(&key.secret), context)?;
+        Ok(Self { key, hash })
+    }
+
+    /// Adds the next piece of the data, of any size.
+    pub fn update(&mut self, piece: &[u8]) {
+        self.hash.update(piece);
+    }
+
+    /// Signs all the pieces together.
+    ///
+    /// # Errors
+    /// [`AegisQError::RngError`] if the system has no secure randomness.
+    pub fn sign(self) -> Result<Vec<u8>, AegisQError> {
+        on_clean_stack(|| self.key.sign_hash(self.hash))
+    }
+}
+
+/// Checks a signature of data that does not fit in memory, piece by piece. It accepts the
+/// signatures of [`StreamSigner`] and of [`SigningKey::sign`].
+///
+/// Only [`verify`](Self::verify) says whether the data is the signed one. **Do not act on any
+/// piece before that.**
+pub struct StreamVerifier<'k> {
+    key: &'k VerifyingKey,
+    hash: MessageHash,
+}
+
+impl<'k> StreamVerifier<'k> {
+    /// Starts to check data signed by the owner of `key` with this `context`.
+    ///
+    /// # Errors
+    /// [`AegisQError::InvalidParameter`] if `context` is longer than 255 bytes.
+    pub fn new(key: &'k VerifyingKey, context: &[u8]) -> Result<Self, AegisQError> {
+        let hash = MessageHash::with_context(&*hash_public_key(&key.bytes), context)?;
+        Ok(Self { key, hash })
+    }
+
+    /// Adds the next piece of the data, of any size.
+    pub fn update(&mut self, piece: &[u8]) {
+        self.hash.update(piece);
+    }
+
+    /// Checks that `signature` is that of all the pieces together.
+    ///
+    /// # Errors
+    /// [`AegisQError::InvalidSignature`] if the signature, the data, the context or the key is
+    /// not the right one.
+    pub fn verify(self, signature: &[u8]) -> Result<(), AegisQError> {
+        let (key, mu) = (self.key, self.hash.finalize());
+        if mldsa::verify(&key.bytes, &mu, signature, key.level.params()) {
+            Ok(())
+        } else {
+            Err(AegisQError::InvalidSignature)
+        }
     }
 }

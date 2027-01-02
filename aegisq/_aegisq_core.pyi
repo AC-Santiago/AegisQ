@@ -1,5 +1,7 @@
 """Type stubs para el modulo nativo ``aegisq._aegisq_core``."""
 
+from collections.abc import Iterable
+
 class AegisQError(Exception):
     """Base exception for all AegisQ errors."""
 
@@ -157,6 +159,20 @@ class VerifyingKey:
         """
         ...
 
+    def verify_stream(
+        self, chunks: Iterable[bytes], signature: bytes, context: bytes = b""
+    ) -> None:
+        """Como ``verify``, para datos que no caben en memoria.
+
+        No uses ningun trozo antes de que termine.
+
+        Raises:
+            SignatureError: Si la firma, los datos, el contexto o la clave no
+                corresponden.
+            InvalidParameterError: Si ``context`` tiene mas de 255 bytes.
+        """
+        ...
+
     def __hash__(self) -> int: ...
 
 class SigningKey:
@@ -202,6 +218,17 @@ class SigningKey:
     @property
     def level(self) -> SignatureLevel:
         """Nivel de la clave."""
+        ...
+
+    def sign_stream(self, chunks: Iterable[bytes], context: bytes = b"") -> bytes:
+        """Como ``sign``, para datos que no caben en memoria.
+
+        ``verify`` y ``verify_stream`` aceptan las firmas de los dos.
+
+        Raises:
+            InvalidParameterError: Si ``context`` tiene mas de 255 bytes.
+            RngError: Si el CSPRNG del OS no esta disponible.
+        """
         ...
 
     def sign(self, message: bytes, context: bytes = b"") -> bytes:

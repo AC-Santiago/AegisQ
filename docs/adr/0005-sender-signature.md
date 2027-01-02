@@ -19,7 +19,7 @@ ML-DSA (FIPS 204) es la firma poscuántica del NIST. Sirve para dos cosas: firma
 | Azar al firmar | Siempre, 32 bytes nuevos del sistema | La variante determinista. Ayuda a quien provoca fallos en el procesador | Firmar dos veces lo mismo da firmas distintas |
 | Firma no válida | Error `InvalidSignature` (`SignatureError` en Python) | Devolver `false`. Es fácil no mirarlo | Un error nuevo |
 | Lo que se guarda | La semilla de 32 bytes | La clave completa, entre 2560 y 4896 bytes | Hay que generarla otra vez al abrirla: menos de 0,3 ms |
-| HashML-DSA | No está | Añadirlo. Su uso es firmar sin tener el mensaje | El mensaje se firma entero, en memoria |
+| HashML-DSA | No está | Añadirlo. Su uso es firmar sin tener el mensaje | El mensaje se lee entero. En la 1.12, además, tenía que caber en memoria |
 
 ## Clave guardada
 
@@ -63,9 +63,23 @@ La prueba encontró uno que no se permite: con ML-DSA-44, rustc 1.101 convertía
 - 600 firmas en cada sentido con OpenSSL 4.1.1, a mano.
 - Claves y semillas no quedan en la pila ni en la memoria liberada.
 
+## Por partes (1.13)
+
+Santiago lo aprobó el 2 ene 2027. Sirve para firmar y comprobar datos que no caben en memoria.
+
+ML-DSA firma un hash del mensaje, `μ = SHAKE256(tr | 0 | tamaño del contexto | contexto | mensaje)`, que se puede calcular mientras llegan los datos. Así **la firma es la misma que la de `sign`**: cualquiera de las dos formas comprueba lo que firma la otra, y también la 1.12. No hay un formato ni una variante nuevos.
+
+| Tema | Decisión | Alternativa | Coste de la decisión |
+|---|---|---|---|
+| Rust | `StreamSigner` y `StreamVerifier`, con `update` como los streams | Recibir un `Read`. El core es `no_std` | La aplicación escribe el bucle |
+| Python | `sign_stream` y `verify_stream`, que reciben un iterable como `encrypt_stream` | Un objeto con `update`. Es fácil olvidar el último paso y dar por buenos los datos | Quien recibe los datos de otra forma necesita un generador |
+| Datos usados antes de tiempo | No se evita, se avisa en la documentación | No hay: la firma cubre todos los datos | La aplicación debe esperar al final |
+
+`sign` y `verify` usan el mismo código con un solo trozo. Los vectores del NIST se comprueban con el mensaje entero y cortado cada 1, 135, 136 y 137 bytes, porque SHAKE256 los lee de 136 en 136.
+
 ## Queda fuera
 
-- Streams firmados. Una firma al final no evita que se use antes lo ya descifrado.
+- Streams con la firma dentro. Una firma al final no evita que se use antes lo ya descifrado. Se puede firmar el stream ya cifrado, aparte.
 - Detectar mensajes repetidos. La aplicación debe poner una fecha o un número.
 - Saber de quién es una clave. Debe llegar por un canal de confianza.
-- La CLI. Irá en su siguiente versión.
+- La CLI. Su diseño está en el [ADR 0006](0006-cli-signatures-and-recipients.md).
