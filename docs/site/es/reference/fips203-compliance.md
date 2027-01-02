@@ -5,10 +5,10 @@ description: Referencias normativas, límites de implementación, dependencias y
 
 ## Alcance de la implementación
 
-AegisQ implementa ML-KEM para encapsular claves y AES-256-GCM para cifrado autenticado. Las versiones publicadas están en [PyPI](https://pypi.org/project/aegisq-pqc/); los manifiestos declaran la versión del checkout. El historial se mantiene en [CHANGELOG.md](https://github.com/AC-Santiago/AegisQ/blob/main/CHANGELOG.md).
+AegisQ implementa ML-KEM para encapsular claves, AES-256-GCM para cifrado autenticado y, desde la 1.12, ML-DSA para [firmas](/es/api-reference/signatures/). Las versiones publicadas están en [PyPI](https://pypi.org/project/aegisq-pqc/); los manifiestos declaran la versión del checkout. El historial se mantiene en [CHANGELOG.md](https://github.com/AC-Santiago/AegisQ/blob/main/CHANGELOG.md).
 
 :::caution[Implementación no significa certificación]
-FIPS 203 especifica ML-KEM. Implementarlo y ejecutar tests de respuesta conocida no constituye una validación ACVP oficial, certificación FIPS 140 del módulo ni una auditoría independiente de AegisQ. El formato de frames de streaming y los sobres PEM-like de ML-KEM son formatos de AegisQ, no estándares definidos por las referencias siguientes.
+FIPS 203 especifica ML-KEM, y FIPS 204, ML-DSA. Implementarlos y ejecutar tests de respuesta conocida no constituye una validación ACVP oficial, certificación FIPS 140 del módulo ni una auditoría independiente de AegisQ. El formato de frames de streaming y los sobres PEM-like de ML-KEM son formatos de AegisQ, no estándares definidos por las referencias siguientes.
 
 **Argon2id no es un algoritmo aprobado por FIPS.** Desde 1.9, AegisQ lo usa para proteger con contraseña las claves secretas guardadas. Si tus normas solo permiten algoritmos aprobados, no uses `save_secret_key` ni los métodos `export_secret_key_*`: guarda la clave con un sistema que las cumpla.
 :::
@@ -23,6 +23,7 @@ FIPS 203 especifica ML-KEM. Implementarlo y ejecutar tests de respuesta conocida
 | Estándar | Descripción |
 |----------|-------------|
 | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) | ML-KEM — Module-Lattice-Based Key-Encapsulation Mechanism (NIST, 2024) |
+| [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) | ML-DSA — Module-Lattice-Based Digital Signature Standard (NIST, 2024). Variante con azar; HashML-DSA no está implementado |
 | [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) | AES-GCM — Especificación de Galois/Counter Mode |
 | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) | HMAC-based Extract-and-Expand Key Derivation Function (HKDF) |
 | [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106) | Argon2id, derivación de claves a partir de contraseñas, para las claves secretas guardadas. No aprobado por FIPS |
@@ -67,5 +68,11 @@ uv run pytest tests/python/
 ```
 
 El resto del código es el mismo en las dos compilaciones. Los vectores de desencapsulación y de claves solo necesitan la API pública, así que también sirven para comprobar el paquete publicado.
+
+**Para ML-DSA,** desde la 1.12, `crates/aegisq-core/tests/mldsa_vectors.rs` ejecuta los 480 vectores oficiales de generación de claves, firma y verificación, sin los de HashML-DSA. También ejecuta los 27 casos que publica el NIST de firmas que descartan intentos. No necesitan una compilación de pruebas del paquete de Python:
+
+```bash
+cargo test -p aegisq --features hazmat --test mldsa_vectors
+```
 
 Superar estos tests aporta evidencia de corrección para las entradas comprobadas, no una prueba de seguridad, cobertura exhaustiva ni certificación oficial. Cualquier afirmación de éxito debe referirse a una ejecución real con el código y la extensión nativa correspondientes.

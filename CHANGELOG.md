@@ -9,6 +9,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.12.0] - 2027-01-02
+
+**Ahora se puede saber quién envió un paquete.** Las claves, los paquetes y los streams que ya
+existían no cambian: los de versiones anteriores se siguen abriendo, y las anteriores abren los de
+esta. Las versiones hasta la 1.11 no abren paquetes firmados.
+
 ### Added
 - **Firma del remitente con ML-DSA (FIPS 204)** — `AegisCipher.encrypt_signed` firma los datos y
   cifra la firma con ellos. `decrypt_verified` los abre solo si los firmó quien se espera. La firma
@@ -21,8 +29,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   como las de ML-KEM, y `save_verifying_key` y `load_verifying_key` guardan la parte pública. Python
   y Rust leen los mismos archivos.
 
-El diseño está en el [ADR 0005](docs/adr/0005-sender-signature.md). Las claves, los paquetes y los
-streams que ya existían no cambian. Las versiones hasta la 1.11 no abren paquetes firmados.
+El diseño está en el [ADR 0005](docs/adr/0005-sender-signature.md).
 
 ---
 
