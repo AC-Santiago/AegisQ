@@ -9,7 +9,7 @@ license: MIT
 AegisQ encrypts for the owner of a public key. ML-KEM creates a new secret for each message and
 AES-256-GCM encrypts the data with it. Only the secret key opens the result.
 
-Written for AegisQ 1.10. Check the installed version before you rely on a detail.
+Written for AegisQ 1.12. Check the installed version before you rely on a detail.
 
 | The user has | Use |
 |---|---|
@@ -91,6 +91,24 @@ finally:
     partial.unlink(missing_ok=True)
 ```
 
+Since 1.12, prove who sent a message. The recipient must already trust the verifying key:
+
+```python
+from aegisq import SigningKey, load_signing_key, save_signing_key, save_verifying_key
+
+sender = SigningKey.generate()
+save_signing_key(sender, "bob-signing.key", password=password)
+save_verifying_key(sender.verifying_key, "bob-signing.pub")
+sender = load_signing_key("bob-signing.key", password=password)
+
+package = cipher.encrypt_signed(b"hello", public_key, sender)
+assert cipher.decrypt_verified(package, secret_key, sender.verifying_key) == b"hello"
+```
+
+To sign without encrypting, use `sender.sign(data, context=b"my-app/purpose")` and
+`verifying_key.verify(data, signature, context=b"my-app/purpose")`, which raises an error if the
+signature is not valid and returns nothing if it is.
+
 In asyncio, use `encrypt_async` and `decrypt_async` for messages. For a stream, run the whole loop
 in a thread.
 
@@ -99,6 +117,7 @@ in a thread.
 | `DecryptionError` | Another key, a wrong password, or altered or incomplete data. AegisQ cannot tell which |
 | `InvalidParameterError` | A key or package of the wrong size or level, a damaged key, or an empty password |
 | `KeySerializationError` | The file is not a key that this version can read |
+| `SignatureError` | Someone else signed it, or the data or the context is not what was signed |
 | `RngError` | The system has no secure randomness |
 
 They all inherit from `AegisQError`. `InvalidParameterError` is not a `ValueError`. Show the user
@@ -129,7 +148,7 @@ The password is in the code only to keep the example short: ask for it when the 
 
 For files, use `StreamEncryptor` and `StreamDecryptor`: call `update` for each piece and `finalize`
 at the end. Only `finalize` proves that the stream is complete. There is an example on
-[docs.rs](https://docs.rs/aegisq).
+[docs.rs](https://docs.rs/aegisq), and another one with `SigningKey` and `encrypt_signed`.
 
 ## Command line
 
@@ -157,8 +176,8 @@ In scripts, add `--json` and look at the exit code: 0 done, 1 file or system err
 
 - **Beta.** No independent security audit, and no FIPS or CMVP certification. It implements
   FIPS 203, which is not the same as being certified.
-- **It does not prove who sent the data,** and it does not detect replays. Anyone with the public key
-  can encrypt. If the sender matters, sign the data or use an authenticated channel.
+- **It proves who sent the data only with `encrypt_signed`.** Anyone with the public key can encrypt.
+  Streams and the command have no signature. Replays are never detected.
 - **Check whose public key it is** before you encrypt. The fingerprint tells your own keys apart, but
   it does not prove whose key it is.
 - **It does not hide** the size of the data or the name of the file.

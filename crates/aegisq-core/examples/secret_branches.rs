@@ -5,7 +5,8 @@
 use std::hint::black_box;
 
 use aegisq::SecurityLevel;
-use aegisq::hazmat::{hybrid, kem, key_wrap, pem};
+use aegisq::hazmat::mldsa::params::{ML_DSA_44, ML_DSA_65, ML_DSA_87};
+use aegisq::hazmat::{hybrid, kem, key_wrap, mldsa, pem};
 
 const MAKE_UNDEFINED: usize = 0x4d43_0001;
 const MAKE_DEFINED: usize = 0x4d43_0002;
@@ -41,7 +42,9 @@ fn main() {
         eprintln!("usage: secret_branches OPERATION LEVEL_INDEX");
         return;
     };
-    let level = SecurityLevel::all()[level.parse::<usize>().unwrap()];
+    let index = level.parse::<usize>().unwrap();
+    let level = SecurityLevel::all()[index];
+    let p = [&ML_DSA_44, &ML_DSA_65, &ML_DSA_87][index];
 
     let keys = kem::generate_keypair_deterministic(&[7; 32], &[9; 32], level);
     let (pk, sk) = (keys.public_key, keys.secret_key);
@@ -102,6 +105,28 @@ fn main() {
             let z = std::array::from_fn(|i| 32 + i as u8);
             let expected = kem::generate_keypair_deterministic(&d, &z, level);
             assert!(key.as_slice() == expected.secret_key.as_slice());
+        }
+        "signing key" => {
+            let seed = [7; 32];
+            let expected = mldsa::keygen(&seed, p);
+            secret(&seed);
+            let (public_key, secret_key) = mldsa::keygen(&seed, p);
+            public(&public_key);
+            public(&secret_key);
+            assert!((public_key, secret_key) == expected);
+        }
+        "sign" => {
+            let (public_key, secret_key) = mldsa::keygen(&[7; 32], p);
+            let (mu, randomness) = ([5; 64], [3; 32]);
+            let expected = mldsa::sign(&secret_key, &mu, &randomness, p).unwrap();
+            // sk = rho || K || tr || s1 || s2 || t0: rho and tr come from the public key.
+            secret(&secret_key[32..64]);
+            secret(&secret_key[128..]);
+            secret(&randomness);
+            let signature = mldsa::sign(&secret_key, &mu, &randomness, p).unwrap();
+            public(&signature);
+            assert!(signature == expected);
+            assert!(mldsa::verify(&public_key, &mu, &signature, p));
         }
         _ => panic!("unknown operation"),
     }

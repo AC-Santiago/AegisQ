@@ -7,8 +7,9 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use aegisq::SecurityLevel;
+use aegisq::hazmat::mldsa::{self, encode, params::ML_DSA_65, poly::ntt_all};
 use aegisq::hazmat::{hybrid, kem, key_wrap, mlkem::math::poly::Poly, pem};
+use aegisq::{SecurityLevel, SignatureLevel, SigningKey};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use sha3::{Digest, Sha3_256, Sha3_512};
 use shake::Shake256;
@@ -125,8 +126,21 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
         Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
             .hash_password_into_with_memory(password, &saved[12..28], &mut wrap_key, &mut memory)
             .unwrap();
+        let seed: [u8; 32] = std::array::from_fn(|i| 11 + i as u8);
+        let (_, signing) = mldsa::keygen(&seed, &ML_DSA_65);
+        let short = 32 * ML_DSA_65.eta_bits as usize;
+        let s1 = encode::unpack_from(&signing[128..][..short], ML_DSA_65.eta_bits, 4);
+        let four = |values: &[u32]| {
+            let bytes: Vec<u8> = values.iter().flat_map(|c| c.to_ne_bytes()).collect();
+            first_16(&bytes)
+        };
         let needles: Vec<Needle> = vec![
             ("control", *b"not a real value"),
+            ("seed of the signing key", first_16(&seed)),
+            ("K of the signing key", first_16(&signing[32..])),
+            ("s1, encoded", first_16(&signing[128..])),
+            ("s1, polynomial", four(&s1.0)),
+            ("s1, NTT", four(&ntt_all(vec![s1])[0].0)),
             ("d", first_16(&d)),
             ("z", first_16(&z)),
             ("m", first_16(&m)),
@@ -194,7 +208,31 @@ fn secrets_are_cleared_before_their_memory_is_freed() {
     assert!(key_wrap::unwrap_secret_key(&blob, password).is_err());
     assert_eq!(found(), [""; 0], "unwrap of a damaged key");
 
-    assert_eq!(LARGE_FREED.load(Ordering::Relaxed), 6);
+    let seed: [u8; 32] = std::array::from_fn(|i| 11 + i as u8);
+    let blob = key_wrap::wrap_signing_seed(&seed, password, SignatureLevel::MlDsa65).unwrap();
+    let text = pem::encode(pem::ENCRYPTED_SIGNING_KEY, &blob);
+    let key = SigningKey::from_encrypted_pem(&text, password).unwrap();
+    assert_eq!(found(), [""; 0], "load a signing key");
+    let signature = key.sign(b"message", b"").unwrap();
+    assert_eq!(found(), [""; 0], "sign");
+    key.verifying_key()
+        .verify(b"message", &signature, b"")
+        .unwrap();
+
+    // The plaintext is a known secret here: no copy of it may stay.
+    let package = hybrid::encrypt_signed(pk, password, level, &key).unwrap();
+    assert_eq!(found(), [""; 0], "encrypt_signed");
+    let mut opened = hybrid::decrypt_verified(&package, sk, level, key.verifying_key()).unwrap();
+    assert!(opened == password);
+    opened.fill(0);
+    let stranger = SigningKey::generate(SignatureLevel::MlDsa65).unwrap();
+    let result = hybrid::decrypt_verified(&package, sk, level, stranger.verifying_key());
+    assert!(result.is_err());
+    assert_eq!(found(), [""; 0], "decrypt_verified");
+    drop(key);
+    assert_eq!(found(), [""; 0], "SigningKey");
+
+    assert_eq!(LARGE_FREED.load(Ordering::Relaxed), 8);
     assert!(!LARGE_DIRTY.load(Ordering::Relaxed), "memory of Argon2");
 
     drop(keys);

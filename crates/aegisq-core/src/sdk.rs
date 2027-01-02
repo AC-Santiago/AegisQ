@@ -11,6 +11,7 @@ use crate::hybrid;
 use crate::kem::{self, SecurityLevel};
 use crate::key_wrap;
 use crate::pem;
+use crate::signature::{SigningKey, VerifyingKey};
 use crate::stream::{
     self as frames, MAX_CHUNK_SIZE, STREAM_OVERHEAD_PER_CHUNK, stream_header_size,
 };
@@ -94,6 +95,23 @@ impl PublicKey {
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, AegisQError> {
         hybrid::encrypt(&self.bytes, plaintext, self.level)
     }
+
+    /// Signs `plaintext` with the key of the sender and encrypts both for the owner of this
+    /// key, who opens it with [`SecretKey::decrypt_verified`].
+    ///
+    /// Only the recipient sees the signature, and it is valid only for that recipient. It
+    /// does not detect a package sent again: put a date or a number in the message.
+    /// [`SecretKey::decrypt`] and versions up to 1.11 cannot open it.
+    ///
+    /// # Errors
+    /// The errors of [`encrypt`](Self::encrypt).
+    pub fn encrypt_signed(
+        &self,
+        plaintext: &[u8],
+        sender: &SigningKey,
+    ) -> Result<Vec<u8>, AegisQError> {
+        hybrid::encrypt_signed(&self.bytes, plaintext, self.level, sender)
+    }
 }
 
 impl fmt::Debug for PublicKey {
@@ -151,6 +169,22 @@ impl SecretKey {
     /// - [`AegisQError::DecryptionFailed`] if it was altered or is for another key.
     pub fn decrypt(&self, package: &[u8]) -> Result<Vec<u8>, AegisQError> {
         hybrid::decrypt(package, &self.bytes, self.level)
+    }
+
+    /// Decrypts a package made by [`PublicKey::encrypt_signed`] and checks that the owner of
+    /// `sender` signed it for this key.
+    ///
+    /// # Errors
+    /// - The errors of [`decrypt`](Self::decrypt). A package without a signature gives
+    ///   [`AegisQError::DecryptionFailed`].
+    /// - [`AegisQError::InvalidSignature`] if someone else signed it. The plaintext is not
+    ///   returned.
+    pub fn decrypt_verified(
+        &self,
+        package: &[u8],
+        sender: &VerifyingKey,
+    ) -> Result<Vec<u8>, AegisQError> {
+        hybrid::decrypt_verified(package, &self.bytes, self.level, sender)
     }
 
     /// Encrypts the key with `password` for storage.
