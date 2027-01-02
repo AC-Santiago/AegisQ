@@ -27,13 +27,15 @@ assert plaintext == b"Hello, AegisQ"
 ```
 
 Obtenga las claves públicas mediante un canal confiable. AES-GCM autentica el
-payload, no la identidad del emisor. AegisQ es software beta; usar algoritmos
+payload, no la identidad del emisor. Para saber quién envió un paquete,
+[fírmelo](/es/api-reference/signatures/). AegisQ es software beta; usar algoritmos
 estandarizados no demuestra certificación del producto ni una auditoría
 independiente. Consulte el [modelo de seguridad](/es/internals/security-model/)
 antes de usarlo con datos sensibles.
 
-La clase también proporciona tres interfaces adicionales:
+La clase también proporciona cuatro interfaces adicionales:
 
+- **[Paquetes firmados](/es/api-reference/signatures/)** (`encrypt_signed` / `decrypt_verified`) — demuestran quién envió los datos (v1.12.0).
 - **[Context Manager](#context-manager)** (`__enter__` / `__exit__`) — marca el cipher como activo dentro de un bloque `with` (v1.4.0). No borra claves.
 - **[Cifrado en Streaming](#cifrado-en-streaming)** (`encrypt_stream` / `decrypt_stream`) — procesamiento de archivos grandes en bloques acotados (v1.5.0).
 - **[Métodos Asíncronos](#métodos-asíncronos)** (`encrypt_async` / `decrypt_async`) — wrappers de thread pool para asyncio.
@@ -47,6 +49,14 @@ class AegisCipher:
     def generate_keypair(self) -> KeyPair
     def encrypt(self, plaintext: bytes, recipient_public_key: bytes) -> bytes
     def decrypt(self, encrypted_package: bytes, secret_key: bytes) -> bytes
+
+    # Paquetes firmados (v1.12.0)
+    def encrypt_signed(
+        self, plaintext: bytes, recipient_public_key: bytes, signing_key: SigningKey
+    ) -> bytes
+    def decrypt_verified(
+        self, encrypted_package: bytes, secret_key: bytes, verifying_key: VerifyingKey
+    ) -> bytes
 
     # Streaming (v1.5.0)
     def encrypt_stream(

@@ -18,7 +18,7 @@ Una aplicación de Python pasa por tres capas: el paquete de Python, el puente y
 
 El núcleo tiene dos entradas:
 
-- **La API pública**, en la raíz del crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor` y `StreamInspector`, que describe un stream sin necesitar la clave. Es la que corresponde a las aplicaciones de Rust y está documentada en [docs.rs](https://docs.rs/aegisq).
+- **La API pública**, en la raíz del crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor`, `StreamInspector`, que describe un stream sin necesitar la clave, y, desde la 1.12, `SigningKey` y `VerifyingKey`. Es la que corresponde a las aplicaciones de Rust y está documentada en [docs.rs](https://docs.rs/aegisq).
 - **La opción `hazmat`**, que da acceso a partes internas. Está desactivada por defecto, es fácil usarla mal y no promete compatibilidad. La usan el puente, los vectores de prueba, las mediciones de rendimiento y los ejemplos de la web. Las aplicaciones no deberían usarla.
 
 :::caution[Los ejemplos de la web son para aprender]
@@ -65,7 +65,7 @@ El núcleo verifica todas las etiquetas. De separar las partes según llegan se 
 
 ### Capa 1: Núcleo en Rust (`crates/aegisq-core/`)
 
-**Se encarga** de toda la criptografía: ML-KEM, AES-256-GCM, el streaming y el cifrado de las claves secretas que se guardan. También comprueba las claves, y genera los nonces y las sales (*salts*) con la aleatoriedad segura del sistema.
+**Se encarga** de toda la criptografía: ML-KEM, ML-DSA, AES-256-GCM, el streaming y el cifrado de las claves secretas que se guardan. También comprueba las claves, y genera los nonces y las sales (*salts*) con la aleatoriedad segura del sistema.
 
 **No conoce** Python, no lee ni escribe archivos y no imprime nada. Es `no_std`: necesita memoria dinámica, pero no un sistema operativo si se le proporciona una fuente de aleatoriedad.
 
@@ -112,7 +112,7 @@ También tiene un coste: pasar datos entre Rust y Python crea copias. Y separar 
 
 ## Dónde Está Cada Cosa en el Repositorio
 
-- `crates/aegisq-core/src/`: el núcleo. `sdk.rs` es la API pública, `mlkem/` es el algoritmo de FIPS 203, y `hybrid.rs`, `stream.rs` y `key_wrap.rs` son los tres formatos cifrados.
+- `crates/aegisq-core/src/`: el núcleo. `sdk.rs` es la API pública, `mlkem/` es el algoritmo de FIPS 203, `mldsa/` es el de FIPS 204, y `hybrid.rs`, `stream.rs` y `key_wrap.rs` son los tres formatos cifrados.
 - `crates/aegisq-core/tests/` y `benches/`: pruebas que usan el crate desde fuera y mediciones de rendimiento. Las demás pruebas de Rust están junto al código que comprueban.
 - `crates/aegisq-pyo3/src/`: el puente.
 - `crates/aegisq-cli/`: `aegisq`, un comando para cifrar archivos desde la terminal. Es una aplicación de Rust que solo usa la API pública, con versión propia.
