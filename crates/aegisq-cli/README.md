@@ -1,7 +1,8 @@
 # aegisq-cli
 
-Encrypt files for the owner of a public key, from the terminal. It uses
-[AegisQ](https://crates.io/crates/aegisq): ML-KEM (FIPS 203) and AES-256-GCM.
+Encrypt files for the owner of a public key, and sign them, from the terminal. It uses
+[AegisQ](https://crates.io/crates/aegisq): ML-KEM (FIPS 203), AES-256-GCM and ML-DSA
+(FIPS 204).
 
 > **Beta.** Without an independent security audit and without FIPS or CMVP
 > certification. Read the [limits](#limits) before you use it.
@@ -42,11 +43,33 @@ Ana decrypts it, and gets `video.mp4`:
 aegisq decrypt -k ana.key video.mp4.aegisq # asks for the password
 ```
 
+For several people, repeat `-r`. Each one gets a file, such as `ana-video.mp4.aegisq`.
+
 `aegisq inspect FILE` says what a file is, without a key. `aegisq --help` lists the
 options and the exit codes. In scripts, use `--json` and `--password-file`.
 
 Existing files are never replaced without `--force`. Take care with `keygen --force`:
 without the old secret key, what was encrypted for it is lost.
+
+## Signatures
+
+Anyone with `ana.pub` can encrypt for Ana. To prove who did it, Bea creates another pair of
+keys, gives `bea.sign.pub` to Ana, and signs the encrypted file:
+
+```bash
+aegisq keygen --sign -o bea                          # bea.sign.key and bea.sign.pub
+aegisq sign -k bea.sign.key video.mp4.aegisq         # video.mp4.aegisq.sig
+```
+
+Ana checks it before she decrypts. If it is not valid, the exit code is 3:
+
+```bash
+aegisq verify -s bea.sign.pub video.mp4.aegisq       # needs the .sig next to it
+```
+
+The signature does not include the date or the name of the file, so an old file is still valid.
+The whole file is read into memory. It is an ML-DSA signature with the context `aegisq-file-v1`,
+and the Python package and the Rust crate can check it too.
 
 ## Passwords
 
@@ -81,7 +104,8 @@ command, so update the command and run `add --force` to get a newer one.
 
 ## Limits
 
-- **It does not prove who sent a file.** Anyone with your public key can encrypt for you.
+- **Without a signature, it does not prove who sent a file.** Anyone with your public key can
+  encrypt for you.
 - **Check that a public key belongs to its owner** before you use it. The fingerprint
   tells your own keys apart, but it has 64 bits and does not prove whose key it is.
 - **`inspect` verifies nothing.** Anyone could have changed what it shows. Only `decrypt`

@@ -18,7 +18,7 @@ Python applications go through three layers: the Python package, the bridge and 
 
 The core has two entrances:
 
-- **The public API**, at the root of the crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor` and `StreamInspector`, which describes a stream without a key. This is the one for Rust applications, and it is documented on [docs.rs](https://docs.rs/aegisq).
+- **The public API**, at the root of the crate: `PublicKey`, `SecretKey`, `StreamEncryptor`, `StreamDecryptor`, `StreamInspector`, which describes a stream without a key, and, since 1.12, `SigningKey` and `VerifyingKey`. This is the one for Rust applications, and it is documented on [docs.rs](https://docs.rs/aegisq).
 - **The `hazmat` feature**, which exposes internal parts. It is off by default, is easy to misuse and has no compatibility promise. The bridge, the test vectors, the benchmarks and the website examples use it. Applications should not.
 
 :::caution[The website examples are for learning]
@@ -65,7 +65,7 @@ The core verifies every tag. Separating the pieces as they arrive is done by `de
 
 ### Layer 1: Rust Core (`crates/aegisq-core/`)
 
-**It does** all the cryptography: ML-KEM, AES-256-GCM, streaming and the encryption of stored secret keys. It also checks keys, and generates nonces and salts from the system's secure randomness.
+**It does** all the cryptography: ML-KEM, ML-DSA, AES-256-GCM, streaming and the encryption of stored secret keys. It also checks keys, and generates nonces and salts from the system's secure randomness.
 
 **It does not** know about Python, read or write files, or print anything. It is `no_std`: it needs dynamic memory, but not an operating system if you provide a source of randomness.
 
@@ -112,7 +112,7 @@ It also has a cost: moving data between Rust and Python makes copies. And separa
 
 ## Where Things Are in the Repository
 
-- `crates/aegisq-core/src/`: the core. `sdk.rs` is the public API, `mlkem/` is the FIPS 203 algorithm, and `hybrid.rs`, `stream.rs` and `key_wrap.rs` are the three encrypted formats.
+- `crates/aegisq-core/src/`: the core. `sdk.rs` is the public API, `mlkem/` is the FIPS 203 algorithm, `mldsa/` is the FIPS 204 one, and `hybrid.rs`, `stream.rs` and `key_wrap.rs` are the three encrypted formats.
 - `crates/aegisq-core/tests/` and `benches/`: tests that use the crate from outside, and benchmarks. The rest of the Rust tests are next to the code they check.
 - `crates/aegisq-pyo3/src/`: the bridge.
 - `crates/aegisq-cli/`: `aegisq`, a command to encrypt files from the terminal. It is a Rust application that only uses the public API, with its own version.

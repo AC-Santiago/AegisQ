@@ -1,50 +1,133 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use aegisq::{
-    AegisQError, PublicKey, SecretKey, SecurityLevel, StreamDecryptor, StreamEncryptor, StreamInfo,
-    StreamInspector,
+    AegisQError, PublicKey, SecretKey, SecurityLevel, SignatureLevel, SigningKey, StreamDecryptor,
+    StreamEncryptor, StreamInfo, StreamInspector, VerifyingKey,
 };
 
-use crate::files::{Output, check_free, read_key, read_pieces, suffixed};
+use crate::files::{Output, check_free, read_key, read_pieces, read_small, suffixed};
 use crate::{Args, Failure, Res, at, fail, password};
 
 const SUFFIX: &str = "aegisq";
+const SIGNATURE_SUFFIX: &str = "sig";
 
-fn number(level: SecurityLevel) -> &'static str {
-    level.name().trim_start_matches("ML-KEM-")
+/// What the signature is for, so that one made for something else is not valid for a file.
+/// It is part of every signature: see `docs/adr/0006-cli-signatures-and-recipients.md`.
+const SIGNATURE_CONTEXT: &[u8] = b"aegisq-file-v1";
+
+/// The end of `ML-KEM-768` or of `ML-DSA-65`.
+fn number(name: &'static str) -> &'static str {
+    name.rsplit('-').next().unwrap_or(name)
+}
+
+/// The two kinds of secret key, for what is done in the same way with both.
+enum Secret {
+    Encryption(SecretKey),
+    Signing(SigningKey),
+}
+
+impl Secret {
+    fn level_name(&self) -> &'static str {
+        match self {
+            Self::Encryption(key) => key.level().name(),
+            Self::Signing(key) => key.level().name(),
+        }
+    }
+
+    fn public_pem(&self) -> String {
+        match self {
+            Self::Encryption(key) => key.public_key().to_pem(),
+            Self::Signing(key) => key.verifying_key().to_pem(),
+        }
+    }
+
+    fn fingerprint(&self) -> String {
+        match self {
+            Self::Encryption(key) => key.public_key().fingerprint(),
+            Self::Signing(key) => key.verifying_key().fingerprint(),
+        }
+    }
+
+    fn to_encrypted_pem(&self, password: &[u8]) -> Result<String, AegisQError> {
+        match self {
+            Self::Encryption(key) => key.to_encrypted_pem(password),
+            Self::Signing(key) => key.to_encrypted_pem(password),
+        }
+    }
+
+    fn from_encrypted_pem(text: &str, password: &[u8]) -> Result<Self, AegisQError> {
+        if is_signing_key(text) {
+            SigningKey::from_encrypted_pem(text, password).map(Self::Signing)
+        } else {
+            SecretKey::from_encrypted_pem(text, password).map(Self::Encryption)
+        }
+    }
+}
+
+fn is_secret_key(text: &str) -> bool {
+    SecretKey::encrypted_pem_level(text).is_ok()
+}
+
+fn is_signing_key(text: &str) -> bool {
+    text.contains("-----BEGIN ENCRYPTED ML-DSA PRIVATE KEY-----")
 }
 
 fn system(e: AegisQError) -> Failure {
     Failure(1, e.to_string())
 }
 
+/// The level that `--level` asks for.
+fn choose<L: Copy + Default>(
+    wanted: Option<&str>,
+    all: &[L],
+    name: fn(&L) -> &'static str,
+) -> Res<L> {
+    let Some(wanted) = wanted else {
+        return Ok(L::default());
+    };
+    let numbers: Vec<_> = all.iter().map(|level| number(name(level))).collect();
+    match numbers.iter().position(|number| *number == wanted) {
+        Some(i) => Ok(all[i]),
+        None => fail(2, format!("--level must be one of {}", numbers.join(", "))),
+    }
+}
+
 pub fn keygen(args: &Args) -> Res<String> {
-    args.allow(&["-o", "--level", "--password-file", "--force", "--json"])?;
+    args.allow(&[
+        "-o",
+        "--sign",
+        "--level",
+        "--password-file",
+        "--force",
+        "--json",
+    ])?;
     let Some(name) = &args.out else {
         return fail(2, "keygen needs -o NAME");
     };
-    let level = match &args.level {
-        None => SecurityLevel::default(),
-        Some(wanted) => match SecurityLevel::all().iter().find(|l| number(**l) == wanted) {
-            Some(level) => *level,
-            None => return fail(2, "--level must be 512, 768 or 1024"),
-        },
+    let wanted = args.level.as_deref();
+    // Another ending, so that --sign --force cannot replace the key that decrypts.
+    let (secret, secret_end, public_end) = if args.sign {
+        let level = choose(wanted, SignatureLevel::all(), SignatureLevel::name)?;
+        let key = SigningKey::generate(level).map_err(system)?;
+        (Secret::Signing(key), "sign.key", "sign.pub")
+    } else {
+        let level = choose(wanted, SecurityLevel::all(), SecurityLevel::name)?;
+        let key = SecretKey::generate(level).map_err(system)?;
+        (Secret::Encryption(key), "key", "pub")
     };
-    let (secret_path, public_path) = (suffixed(name, "key")?, suffixed(name, "pub")?);
+    let (secret_path, public_path) = (suffixed(name, secret_end)?, suffixed(name, public_end)?);
     check_free(&secret_path, args.force)?;
     check_free(&public_path, args.force)?;
 
     let (password, show) =
         password::new(args.password_file.as_deref(), "keygen", "--password-file")?;
 
-    let secret = SecretKey::generate(level).map_err(system)?;
-    let public = secret.public_key();
     let pem = secret.to_encrypted_pem(&password).map_err(system)?;
     let mut secret_file = Output::create(secret_path.clone(), true, args.force)?;
     let mut public_file = Output::create(public_path.clone(), false, args.force)?;
     secret_file.write(pem.as_bytes())?;
-    public_file.write(public.to_pem().as_bytes())?;
+    public_file.write(secret.public_pem().as_bytes())?;
     if let Some(password) = show {
         password::show(&password, &secret_path)?;
     }
@@ -52,12 +135,17 @@ pub fn keygen(args: &Args) -> Res<String> {
     secret_file.publish()?;
     public_file.publish()?;
 
-    let (level, fingerprint) = (number(level), public.fingerprint());
+    let (name, fingerprint) = (secret.level_name(), secret.fingerprint());
     Ok(if args.json {
-        format!(r#"{{"type":"key-pair","level":{level},"fingerprint":"{fingerprint}"}}"#)
+        let level = number(name);
+        let kind = match secret {
+            Secret::Encryption(_) => "key-pair",
+            Secret::Signing(_) => "signing-key-pair",
+        };
+        format!(r#"{{"type":"{kind}","level":{level},"fingerprint":"{fingerprint}"}}"#)
     } else {
         format!(
-            "{} and {}: ML-KEM-{level}, fingerprint {fingerprint}",
+            "{} and {}: {name}, fingerprint {fingerprint}",
             secret_path.display(),
             public_path.display()
         )
@@ -66,40 +154,95 @@ pub fn keygen(args: &Args) -> Res<String> {
 
 pub fn encrypt(args: &Args) -> Res<String> {
     args.allow(&["-r", "-o", "FILE", "--force", "--json"])?;
-    let (Some(file), Some(recipient)) = (&args.file, &args.recipient) else {
+    let Some(file) = args.file.as_ref().filter(|_| !args.recipients.is_empty()) else {
         return fail(2, "encrypt needs -r KEY.pub and FILE");
     };
-    let dest = match &args.out {
-        Some(out) => out.clone(),
-        None => suffixed(file, SUFFIX)?,
-    };
-    check_free(&dest, args.force)?;
-    let Some(key) = read_key(recipient)?.and_then(|text| PublicKey::from_pem(&text).ok()) else {
+    let several = args.recipients.len() > 1;
+    if several && args.out.is_some() {
         return fail(
-            4,
-            format!("{}: not a valid public key", recipient.display()),
+            2,
+            "with several -r, each file gets its own name: -o has no use",
         );
-    };
+    }
+    let mut recipients: Vec<Recipient> = Vec::new();
+    for path in &args.recipients {
+        let dest = match &args.out {
+            Some(out) => out.clone(),
+            None if several => named_for(path, file)?,
+            None => suffixed(file, SUFFIX)?,
+        };
+        // On macOS and Windows, Ana and ana are the same file.
+        let same = |one: &Recipient| one.dest.as_os_str().eq_ignore_ascii_case(&dest);
+        if recipients.iter().any(same) {
+            let text = "two keys with this name, and each file is named after its key";
+            return fail(2, format!("{}: {text}", path.display()));
+        }
+        check_free(&dest, args.force)?;
+        let key = read_key(path)?.and_then(|text| PublicKey::from_pem(&text).ok());
+        let Some(key) = key else {
+            let text = "not a valid public key to encrypt";
+            return fail(4, format!("{}: {text}", path.display()));
+        };
+        recipients.push(Recipient {
+            output: Output::create(dest.clone(), false, args.force)?,
+            stream: StreamEncryptor::new(&key).map_err(system)?,
+            fingerprint: key.fingerprint(),
+            dest,
+            bytes: 0,
+        });
+    }
 
-    let mut output = Output::create(dest.clone(), false, args.force)?;
-    let mut stream = StreamEncryptor::new(&key).map_err(system)?;
-    let mut bytes = 0;
     read_pieces(file, |piece| {
-        let data = stream.update(piece).map_err(system)?;
-        bytes += data.len() as u64;
-        output.write(&data)
+        recipients.iter_mut().try_for_each(|one| {
+            let data = one.stream.update(piece).map_err(system)?;
+            one.bytes += data.len() as u64;
+            one.output.write(&data)
+        })
     })?;
-    let end = stream.finalize().map_err(system)?;
-    bytes += end.len() as u64;
-    output.write(&end)?;
-    output.publish()?;
+    let (mut json, mut text) = (Vec::new(), Vec::new());
+    let mut finished = Vec::new();
+    for mut one in recipients {
+        let end = one.stream.finalize().map_err(system)?;
+        one.output.write(&end)?;
+        finished.push(one.output);
+        let (bytes, fingerprint) = (one.bytes + end.len() as u64, one.fingerprint);
+        json.push(format!(r#""bytes":{bytes},"recipient":"{fingerprint}""#));
+        text.push(format!(
+            "{}: encrypted for {fingerprint}",
+            one.dest.display()
+        ));
+    }
+    // Only when all of them are complete.
+    finished.into_iter().try_for_each(Output::publish)?;
 
-    let fingerprint = key.fingerprint();
-    Ok(if args.json {
-        format!(r#"{{"type":"encrypted-stream","bytes":{bytes},"recipient":"{fingerprint}"}}"#)
+    Ok(if !args.json {
+        text.join("\n")
+    } else if several {
+        let files = json.join("},{");
+        format!(r#"{{"type":"encrypted-streams","files":[{{{files}}}]}}"#)
     } else {
-        format!("{}: encrypted for {fingerprint}", dest.display())
+        format!(r#"{{"type":"encrypted-stream",{}}}"#, json.concat())
     })
+}
+
+/// What one person receives.
+struct Recipient {
+    output: Output,
+    stream: StreamEncryptor,
+    fingerprint: String,
+    dest: PathBuf,
+    bytes: u64,
+}
+
+/// `ana-FILE.aegisq` for `ana.pub`. Its owner decrypts it to `ana-FILE`, with its extension.
+fn named_for(recipient: &Path, file: &Path) -> Res<PathBuf> {
+    let (Some(key), Some(name)) = (recipient.file_stem(), file.file_name()) else {
+        return fail(2, format!("{:?} is not a file name", file.display()));
+    };
+    let mut full = key.to_owned();
+    full.push("-");
+    full.push(name);
+    suffixed(&file.with_file_name(full), SUFFIX)
 }
 
 pub fn decrypt(args: &Args) -> Res<String> {
@@ -118,7 +261,12 @@ pub fn decrypt(args: &Args) -> Res<String> {
         }
     };
     check_free(&dest, args.force)?;
-    let key = open_key(key_path, args.password_file.as_deref())?;
+    let key = open_key(
+        key_path,
+        args.password_file.as_deref(),
+        is_secret_key,
+        SecretKey::from_encrypted_pem,
+    )?;
 
     let mut output = Output::create(dest.clone(), true, args.force)?;
     let mut stream = StreamDecryptor::new(&key);
@@ -170,16 +318,22 @@ fn other_level(info: &StreamInfo, key: &SecretKey) -> String {
     )
 }
 
-fn open_key(path: &Path, password_file: Option<&Path>) -> Res<SecretKey> {
-    let text = read_key(path)?.filter(|text| SecretKey::encrypted_pem_level(text).is_ok());
-    let Some(text) = text else {
-        return fail(4, format!("{}: not a valid secret key", path.display()));
+/// `accepts` says if it is a key for this command, before asking for its password.
+fn open_key<K>(
+    path: &Path,
+    password_file: Option<&Path>,
+    accepts: fn(&str) -> bool,
+    open: fn(&str, &[u8]) -> Result<K, AegisQError>,
+) -> Res<K> {
+    let Some(text) = read_key(path)?.filter(|text| accepts(text)) else {
+        let text = "not a valid secret key for this command";
+        return fail(4, format!("{}: {text}", path.display()));
     };
     let password = match password_file {
         Some(file) => password::from_file(file)?,
         None => password::ask(path)?,
     };
-    SecretKey::from_encrypted_pem(&text, &password).map_err(|e| match e {
+    open(&text, &password).map_err(|e| match e {
         AegisQError::DecryptionFailed => Failure(
             3,
             format!(
@@ -192,6 +346,76 @@ fn open_key(path: &Path, password_file: Option<&Path>) -> Res<SecretKey> {
     })
 }
 
+pub fn sign(args: &Args) -> Res<String> {
+    args.allow(&["-k", "-o", "FILE", "--password-file", "--force", "--json"])?;
+    let (Some(file), Some(key_path)) = (&args.file, &args.key) else {
+        return fail(2, "sign needs -k KEY.sign.key and FILE");
+    };
+    let dest = match &args.out {
+        Some(out) => out.clone(),
+        None => suffixed(file, SIGNATURE_SUFFIX)?,
+    };
+    check_free(&dest, args.force)?;
+    let data = read_whole(file)?;
+    let key = open_key(
+        key_path,
+        args.password_file.as_deref(),
+        is_signing_key,
+        SigningKey::from_encrypted_pem,
+    )?;
+
+    let signature = key.sign(&data, SIGNATURE_CONTEXT).map_err(system)?;
+    let mut output = Output::create(dest.clone(), false, args.force)?;
+    output.write(&signature)?;
+    output.publish()?;
+
+    let (bytes, fingerprint) = (signature.len(), key.verifying_key().fingerprint());
+    Ok(if args.json {
+        format!(r#"{{"type":"signature","bytes":{bytes},"signer":"{fingerprint}"}}"#)
+    } else {
+        format!("{}: signed by {fingerprint}", dest.display())
+    })
+}
+
+pub fn verify(args: &Args) -> Res<String> {
+    args.allow(&["-s", "--signature", "FILE", "--json"])?;
+    let (Some(file), Some(signer)) = (&args.file, &args.signer) else {
+        return fail(2, "verify needs -s KEY.sign.pub and FILE");
+    };
+    let signature_path = match &args.signature {
+        Some(path) => path.clone(),
+        None => suffixed(file, SIGNATURE_SUFFIX)?,
+    };
+    let key = read_key(signer)?.and_then(|text| VerifyingKey::from_pem(&text).ok());
+    let Some(key) = key else {
+        let text = "not a valid public key to verify signatures";
+        return fail(4, format!("{}: {text}", signer.display()));
+    };
+    let signature = read_small(&signature_path)?;
+    let data = read_whole(file)?;
+
+    let fingerprint = key.fingerprint();
+    if key.verify(&data, &signature, SIGNATURE_CONTEXT).is_err() {
+        let text = format!(
+            "{}: NOT VALID: the file or {} was altered, or {fingerprint} did not sign it",
+            file.display(),
+            signature_path.display()
+        );
+        return fail(3, text);
+    }
+    Ok(if args.json {
+        format!(r#"{{"type":"verified-signature","signer":"{fingerprint}"}}"#)
+    } else {
+        format!("{}: valid signature by {fingerprint}", file.display())
+    })
+}
+
+// shortcut: the whole file in memory, because the SDK signs a message at once. When it accepts
+// pieces, the signatures will be the same.
+fn read_whole(file: &Path) -> Res<Vec<u8>> {
+    fs::read(file).map_err(at(file))
+}
+
 pub fn passwd(args: &Args) -> Res<String> {
     args.allow(&["-k", "--password-file", "--new-password-file", "--json"])?;
     let Some(path) = &args.key else {
@@ -200,7 +424,13 @@ pub fn passwd(args: &Args) -> Res<String> {
     // Through a link, the key itself changes, and not the link.
     let dest = fs::canonicalize(path).map_err(at(path))?;
     check_free(&dest, true)?;
-    let key = open_key(path, args.password_file.as_deref())?;
+    let key = open_key(
+        path,
+        args.password_file.as_deref(),
+        // With both in one file, one of them would be lost.
+        |text| is_secret_key(text) != is_signing_key(text),
+        Secret::from_encrypted_pem,
+    )?;
     let (password, show) = password::new(
         args.new_password_file.as_deref(),
         "passwd",
@@ -208,10 +438,10 @@ pub fn passwd(args: &Args) -> Res<String> {
     )?;
 
     let pem = key.to_encrypted_pem(&password).map_err(system)?;
-    let fingerprint = key.public_key().fingerprint();
+    let fingerprint = key.fingerprint();
     // This file can be the only copy of the key: the new one must open before it replaces it.
-    let again = SecretKey::from_encrypted_pem(&pem, &password).map_err(system)?;
-    if again.public_key().fingerprint() != fingerprint {
+    let again = Secret::from_encrypted_pem(&pem, &password).map_err(system)?;
+    if again.fingerprint() != fingerprint {
         return fail(1, "the new file does not open. Nothing was changed");
     }
     let mut output = Output::create(dest, true, true)?;
@@ -226,7 +456,7 @@ pub fn passwd(args: &Args) -> Res<String> {
             Failure(code, text)
         })?;
 
-    let level = number(key.level());
+    let level = number(key.level_name());
     Ok(if args.json {
         format!(r#"{{"type":"password-changed","level":{level},"fingerprint":"{fingerprint}"}}"#)
     } else {
@@ -259,14 +489,35 @@ fn inspect_key(file: &Path) -> Res<Option<(String, String)>> {
         return Ok(None);
     };
     if let Ok(key) = PublicKey::from_pem(&text) {
-        let (level, fingerprint) = (number(key.level()), key.fingerprint());
+        let (level, fingerprint) = (number(key.level().name()), key.fingerprint());
         return Ok(Some((
             format!(r#"{{"type":"public-key","level":{level},"fingerprint":"{fingerprint}"}}"#),
             format!("public key, ML-KEM-{level}, fingerprint {fingerprint}"),
         )));
     }
+    if let Ok(key) = VerifyingKey::from_pem(&text) {
+        let (name, fingerprint) = (key.level().name(), key.fingerprint());
+        let level = number(name);
+        return Ok(Some((
+            format!(r#"{{"type":"verifying-key","level":{level},"fingerprint":"{fingerprint}"}}"#),
+            format!("public key to verify signatures, {name}, fingerprint {fingerprint}"),
+        )));
+    }
+    if is_signing_key(&text) {
+        // Nothing else tells a damaged key apart without its password: an empty one is never
+        // right, and the error says which of the two it is. The level stays unknown.
+        return match SigningKey::from_encrypted_pem(&text, b"") {
+            Ok(_) | Err(AegisQError::DecryptionFailed) => Ok(Some((
+                r#"{"type":"encrypted-signing-key","verified":false}"#.into(),
+                "key to sign, protected by a password. Not verified: that needs the password"
+                    .into(),
+            ))),
+            Err(e @ AegisQError::OutOfMemory) => Err(system(e)),
+            _ => Ok(None),
+        };
+    }
     Ok(SecretKey::encrypted_pem_level(&text).ok().map(|level| {
-        let level = number(level);
+        let level = number(level.name());
         let format = if is_format_1(&text) { 1 } else { 2 };
         let old = match format {
             1 => ", saved by version 1.8 or older, which does not slow down guessing: update it with passwd",
@@ -306,7 +557,7 @@ fn inspect_stream(file: &Path) -> Res<(String, String)> {
     let mut inspector = StreamInspector::new();
     read_pieces(file, |piece| inspector.update(piece).map_err(unknown))?;
     let info = inspector.finalize().map_err(unknown)?;
-    let (level, bytes, complete) = (number(info.level), info.plaintext_len, info.complete);
+    let (level, bytes, complete) = (number(info.level.name()), info.plaintext_len, info.complete);
     let state = if complete { "complete" } else { "INCOMPLETE" };
     Ok((
         format!(
