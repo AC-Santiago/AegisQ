@@ -11,6 +11,24 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [1.11.0] - 2027-01-02
+
+**Los secretos ya no se quedan en la pila después de usarlos.** No cambian la API, los formatos ni
+los resultados: las claves, los paquetes y los streams de versiones anteriores se siguen abriendo,
+y las anteriores abren los de esta.
+
+### Security
+- **La pila se limpia después de cada operación con secretos.** Hasta la 1.10 podían quedar allí
+  claves de AES, partes de la clave secreta y el mensaje de ML-KEM. Una prueba nueva busca todos
+  esos valores después de cada operación, en x86-64 y ARM64, y no encuentra ninguno. Cada
+  operación usa ahora al menos 16 KiB de pila. El tiempo no cambia de forma apreciable: cerca de
+  0,2 µs por trozo en streaming. Los registros y el texto descifrado siguen sin limpiarse.
+- **WebAssembly: la aritmética de ML-KEM ya no elige entre dos valores según un secreto.** El
+  compilador convertía una máscara en la instrucción `select`, que un motor puede ejecutar como
+  un salto. Evitarlo cuesta entre un 15 y un 29 % en Node. Las demás plataformas no cambian.
+
+---
+
 ## [1.10.1] - 2027-01-01
 
 **El paquete de PyPI funciona en procesadores x86-64 sin AVX2.** No cambia ninguna función,

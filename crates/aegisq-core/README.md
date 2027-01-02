@@ -137,11 +137,12 @@ Packages made with `PublicKey::encrypt` cannot be recognized: they look like ran
   cannot read these keys. Keys saved by those versions can still be read, but they do not
   slow down guessing until you save them again.
 - **Side channels.** We found no branches or addresses that depend on secrets in the
-  x86-64 code we checked. That does not prove constant time. **On WebAssembly, the
-  compiled code still selects values according to secret data**, and we have not checked
-  what each engine does with it. Do not use it there with real keys.
-- **Memory.** Secrets are cleared when released, but this is not complete erasure:
-  copies can remain on the stack, and decrypted data is not cleared.
+  x86-64 code we checked. That does not prove constant time. **On WebAssembly**, the
+  compiled ML-KEM code no longer selects values according to secret data, but we have not
+  checked what each engine does with it. Do not use it there with real keys.
+- **Memory.** Secrets are cleared when released, and so are the 16 KiB of stack below each
+  operation. This is not complete erasure: processor registers and decrypted data are not
+  cleared. On a small stack, leave room for those 16 KiB.
 
 Report vulnerabilities privately, as described in the
 [security policy](https://github.com/AC-Santiago/AegisQ/blob/main/SECURITY.md).

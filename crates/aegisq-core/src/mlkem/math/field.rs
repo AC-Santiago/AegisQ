@@ -8,6 +8,17 @@ use crate::mlkem::params::Q;
 const BARRETT_SHIFT: u32 = 26;
 const BARRETT_MULTIPLIER: u64 = 20158; // floor(2^26 / 3329)
 
+/// Without this, LLVM sees that the mask has only two values and uses a `select` on WebAssembly.
+/// An engine may run it as a branch on a secret.
+#[inline]
+const fn opaque_mask(mask: u16) -> u16 {
+    if cfg!(target_family = "wasm") {
+        core::hint::black_box(mask)
+    } else {
+        mask
+    }
+}
+
 /// Reduces a value in [0, 2*Q) to [0, Q) without branching: the sign of x - Q is the mask.
 ///
 /// For x < Q the subtraction wraps, and adding Q back undoes it.
@@ -15,15 +26,7 @@ const BARRETT_MULTIPLIER: u64 = 20158; // floor(2^26 / 3329)
 const fn ct_reduce_once(x: u16) -> u16 {
     let diff = x.wrapping_sub(Q);
     let mask = ((diff as i16) >> 15) as u16;
-    diff.wrapping_add(Q & mask)
-}
-
-/// Without branching: 0xFFFF if x != 0, 0x0000 if x == 0.
-#[inline]
-const fn ct_nonzero_mask_u16(x: u16) -> u16 {
-    let x32 = x as u32;
-    let v = (x32 | x32.wrapping_neg()) >> 31;
-    0u16.wrapping_sub(v as u16)
+    diff.wrapping_add(Q & opaque_mask(mask))
 }
 
 /// `a mod Q` for `a` in [0, Q*Q). `a` may be secret: no division and no branch.
@@ -89,11 +92,10 @@ impl FieldElement {
         Self(barrett_reduce(product))
     }
 
-    /// Negation mod Q. The mask handles zero without branching.
+    /// Negation mod Q. The reduction turns Q, from zero, into 0.
     #[inline]
     pub const fn neg(self) -> Self {
-        let nonzero_mask = ct_nonzero_mask_u16(self.0);
-        Self((Q.wrapping_sub(self.0)) & nonzero_mask)
+        Self(ct_reduce_once(Q.wrapping_sub(self.0)))
     }
 }
 

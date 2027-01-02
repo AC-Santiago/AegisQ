@@ -9,6 +9,7 @@
 //! Chunk `i` uses nonce `i (4 B BE) || base_nonce[4..12]` and AAD `i (4 B BE)`, which binds the
 //! frame to its position. The EOF marker is required: without it the stream was truncated.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -16,7 +17,10 @@ use aes_gcm::{Aes256Gcm, Nonce};
 
 use crate::error::AegisQError;
 use crate::hybrid::{AES_GCM_NONCE_SIZE, AES_GCM_TAG_SIZE, PLAINTEXT_TOO_LARGE};
-use crate::kem::{self, SecurityLevel};
+use crate::kem::SecurityLevel;
+use crate::mlkem::decaps::ml_kem_decaps;
+use crate::mlkem::encaps::ml_kem_encaps;
+use crate::stack::on_clean_stack;
 
 const CHUNK_SIZE_BYTES: usize = 4;
 
@@ -67,8 +71,9 @@ fn encode_frame(ciphertext: &[u8], tag: &[u8; AES_GCM_TAG_SIZE]) -> Result<Vec<u
 
 /// Cifrador de un stream: un frame por llamada a `encrypt_chunk`, y `finalize` al terminar.
 pub struct StreamEncryptor {
-    /// Limpia sus claves de ronda al soltarse (feature `zeroize` de `aes-gcm`).
-    cipher: Aes256Gcm,
+    /// Limpia sus claves de ronda al soltarse (feature `zeroize` de `aes-gcm`). En el heap,
+    /// para que mover el cifrador no deje copias de ellas en la pila.
+    cipher: Box<Aes256Gcm>,
     base_nonce: [u8; AES_GCM_NONCE_SIZE],
     chunk_index: u32,
     chunk_size: u32,
@@ -88,16 +93,18 @@ impl StreamEncryptor {
         level: SecurityLevel,
         chunk_size: u32,
     ) -> Result<(Vec<u8>, Self), AegisQError> {
-        let encapsulated = kem::encapsulate(public_key, level)?;
-        let mut base_nonce = [0u8; AES_GCM_NONCE_SIZE];
-        getrandom::fill(&mut base_nonce).map_err(|_| AegisQError::RngError)?;
-        let encryptor = Self::new(as_key(&encapsulated.shared_secret)?, base_nonce, chunk_size)?;
+        on_clean_stack(|| {
+            let (shared_secret, capsule) = ml_kem_encaps(public_key, level)?;
+            let mut base_nonce = [0u8; AES_GCM_NONCE_SIZE];
+            getrandom::fill(&mut base_nonce).map_err(|_| AegisQError::RngError)?;
+            let encryptor = Self::new(as_key(&shared_secret)?, base_nonce, chunk_size)?;
 
-        let mut header = Vec::with_capacity(stream_header_size(level));
-        header.extend_from_slice(&encapsulated.capsule);
-        header.extend_from_slice(&base_nonce);
-        header.extend_from_slice(&chunk_size.to_be_bytes());
-        Ok((header, encryptor))
+            let mut header = Vec::with_capacity(stream_header_size(level));
+            header.extend_from_slice(&capsule);
+            header.extend_from_slice(&base_nonce);
+            header.extend_from_slice(&chunk_size.to_be_bytes());
+            Ok((header, encryptor))
+        })
     }
 
     /// Privado: repetir `shared_secret` y `base_nonce` en dos streams rompe AES-GCM.
@@ -119,7 +126,7 @@ impl StreamEncryptor {
         let cipher = Aes256Gcm::new_from_slice(shared_secret)
             .map_err(|_| AegisQError::InvalidParameter("AES-256-GCM key must be 32 bytes"))?;
         Ok(Self {
-            cipher,
+            cipher: Box::new(cipher),
             base_nonce,
             chunk_index: 0,
             chunk_size,
@@ -144,76 +151,80 @@ impl StreamEncryptor {
     ///         un EOF marker valido), si excede chunk_size o si se alcanzo el
     ///         limite de 2^32 - 1 chunks.
     pub fn encrypt_chunk(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, AegisQError> {
-        if plaintext.is_empty() {
-            return Err(AegisQError::InvalidParameter(
-                "plaintext chunk must not be empty",
-            ));
-        }
-        if plaintext.len() as u64 > self.chunk_size as u64 {
-            return Err(AegisQError::InvalidParameter(
-                "plaintext exceeds configured chunk_size",
-            ));
-        }
-        if self.chunk_index == LAST_INDEX {
-            return Err(AegisQError::InvalidParameter(
-                "stream exhausted: 2^32 - 1 chunks maximum",
-            ));
-        }
+        on_clean_stack(|| {
+            if plaintext.is_empty() {
+                return Err(AegisQError::InvalidParameter(
+                    "plaintext chunk must not be empty",
+                ));
+            }
+            if plaintext.len() as u64 > self.chunk_size as u64 {
+                return Err(AegisQError::InvalidParameter(
+                    "plaintext exceeds configured chunk_size",
+                ));
+            }
+            if self.chunk_index == LAST_INDEX {
+                return Err(AegisQError::InvalidParameter(
+                    "stream exhausted: 2^32 - 1 chunks maximum",
+                ));
+            }
 
-        let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
-        let aad = chunk_aad(self.chunk_index);
+            let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
+            let aad = chunk_aad(self.chunk_index);
 
-        let ct_with_tag = self
-            .cipher
-            .encrypt(
-                &Nonce::try_from(nonce_bytes.as_slice())
-                    .map_err(|_| AegisQError::InvalidParameter("nonce length invalid"))?,
-                aes_gcm::aead::Payload {
-                    msg: plaintext,
-                    aad: &aad,
-                },
-            )
-            .map_err(|_| PLAINTEXT_TOO_LARGE)?;
+            let ct_with_tag = self
+                .cipher
+                .encrypt(
+                    &Nonce::try_from(nonce_bytes.as_slice())
+                        .map_err(|_| AegisQError::InvalidParameter("nonce length invalid"))?,
+                    aes_gcm::aead::Payload {
+                        msg: plaintext,
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| PLAINTEXT_TOO_LARGE)?;
 
-        let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
-        let ciphertext = &ct_with_tag[..ct_len];
-        let tag_slice = &ct_with_tag[ct_len..];
-        let mut tag = [0u8; AES_GCM_TAG_SIZE];
-        tag.copy_from_slice(tag_slice);
+            let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
+            let ciphertext = &ct_with_tag[..ct_len];
+            let tag_slice = &ct_with_tag[ct_len..];
+            let mut tag = [0u8; AES_GCM_TAG_SIZE];
+            tag.copy_from_slice(tag_slice);
 
-        let frame = encode_frame(ciphertext, &tag)?;
-        self.chunk_index += 1;
-        Ok(frame)
+            let frame = encode_frame(ciphertext, &tag)?;
+            self.chunk_index += 1;
+            Ok(frame)
+        })
     }
 
     /// Emite el EOF marker: un frame de longitud 0, autenticado con el indice siguiente.
     pub fn finalize(self) -> Result<Vec<u8>, AegisQError> {
-        let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
-        let aad = chunk_aad(self.chunk_index);
+        on_clean_stack(|| {
+            let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
+            let aad = chunk_aad(self.chunk_index);
 
-        let ct_with_tag = self
-            .cipher
-            .encrypt(
-                &Nonce::try_from(nonce_bytes.as_slice())
-                    .map_err(|_| AegisQError::InvalidParameter("nonce length invalid"))?,
-                aes_gcm::aead::Payload {
-                    msg: &[],
-                    aad: &aad,
-                },
-            )
-            .map_err(|_| PLAINTEXT_TOO_LARGE)?;
+            let ct_with_tag = self
+                .cipher
+                .encrypt(
+                    &Nonce::try_from(nonce_bytes.as_slice())
+                        .map_err(|_| AegisQError::InvalidParameter("nonce length invalid"))?,
+                    aes_gcm::aead::Payload {
+                        msg: &[],
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| PLAINTEXT_TOO_LARGE)?;
 
-        let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
-        debug_assert_eq!(
-            ct_len, 0,
-            "AES-GCM ciphertext must be empty for empty plaintext"
-        );
-        let tag_slice = &ct_with_tag[ct_len..];
-        let mut tag = [0u8; AES_GCM_TAG_SIZE];
-        tag.copy_from_slice(tag_slice);
+            let ct_len = ct_with_tag.len() - AES_GCM_TAG_SIZE;
+            debug_assert_eq!(
+                ct_len, 0,
+                "AES-GCM ciphertext must be empty for empty plaintext"
+            );
+            let tag_slice = &ct_with_tag[ct_len..];
+            let mut tag = [0u8; AES_GCM_TAG_SIZE];
+            tag.copy_from_slice(tag_slice);
 
-        let frame = encode_frame(&[], &tag)?;
-        Ok(frame)
+            let frame = encode_frame(&[], &tag)?;
+            Ok(frame)
+        })
     }
 
     /// Nonce base del stream.
@@ -224,7 +235,7 @@ impl StreamEncryptor {
 
 /// Descifrador de un stream. Verifica AAD y tag de cada frame.
 pub struct StreamDecryptor {
-    cipher: Aes256Gcm,
+    cipher: Box<Aes256Gcm>,
     base_nonce: [u8; AES_GCM_NONCE_SIZE],
     chunk_index: u32,
     chunk_size: u32,
@@ -243,20 +254,23 @@ impl StreamDecryptor {
         secret_key: &[u8],
         level: SecurityLevel,
     ) -> Result<Self, AegisQError> {
-        const TOO_SHORT: AegisQError =
-            AegisQError::InvalidParameter("stream header too short for the given security level");
-        let (capsule, rest) = header
-            .split_at_checked(level.capsule_size())
-            .ok_or(TOO_SHORT)?;
-        let (base_nonce, rest) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
-        let (chunk_size, _) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
+        on_clean_stack(|| {
+            const TOO_SHORT: AegisQError = AegisQError::InvalidParameter(
+                "stream header too short for the given security level",
+            );
+            let (capsule, rest) = header
+                .split_at_checked(level.capsule_size())
+                .ok_or(TOO_SHORT)?;
+            let (base_nonce, rest) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
+            let (chunk_size, _) = rest.split_first_chunk().ok_or(TOO_SHORT)?;
 
-        let shared_secret = kem::decapsulate(capsule, secret_key, level)?;
-        Self::new(
-            as_key(&shared_secret)?,
-            *base_nonce,
-            u32::from_be_bytes(*chunk_size),
-        )
+            let shared_secret = ml_kem_decaps(capsule, secret_key, level)?;
+            Self::new(
+                as_key(&shared_secret)?,
+                *base_nonce,
+                u32::from_be_bytes(*chunk_size),
+            )
+        })
     }
 
     fn new(
@@ -272,7 +286,7 @@ impl StreamDecryptor {
         let cipher = Aes256Gcm::new_from_slice(shared_secret)
             .map_err(|_| AegisQError::InvalidParameter("AES-256-GCM key must be 32 bytes"))?;
         Ok(Self {
-            cipher,
+            cipher: Box::new(cipher),
             base_nonce,
             chunk_index: 0,
             chunk_size,
@@ -295,72 +309,76 @@ impl StreamDecryptor {
         ciphertext: &[u8],
         tag: &[u8; AES_GCM_TAG_SIZE],
     ) -> Result<Vec<u8>, AegisQError> {
-        if ciphertext.len() as u64 > self.chunk_size as u64 {
-            return Err(AegisQError::InvalidParameter(
-                "ciphertext exceeds configured chunk_size",
-            ));
-        }
-        if self.eof_seen || self.chunk_index == LAST_INDEX {
-            return Err(AegisQError::DecryptionFailed);
-        }
+        on_clean_stack(|| {
+            if ciphertext.len() as u64 > self.chunk_size as u64 {
+                return Err(AegisQError::InvalidParameter(
+                    "ciphertext exceeds configured chunk_size",
+                ));
+            }
+            if self.eof_seen || self.chunk_index == LAST_INDEX {
+                return Err(AegisQError::DecryptionFailed);
+            }
 
-        let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
-        let aad = chunk_aad(self.chunk_index);
+            let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
+            let aad = chunk_aad(self.chunk_index);
 
-        let mut ct_with_tag = Vec::with_capacity(ciphertext.len() + AES_GCM_TAG_SIZE);
-        ct_with_tag.extend_from_slice(ciphertext);
-        ct_with_tag.extend_from_slice(tag);
+            let mut ct_with_tag = Vec::with_capacity(ciphertext.len() + AES_GCM_TAG_SIZE);
+            ct_with_tag.extend_from_slice(ciphertext);
+            ct_with_tag.extend_from_slice(tag);
 
-        let plaintext = self
-            .cipher
-            .decrypt(
+            let plaintext = self
+                .cipher
+                .decrypt(
+                    &Nonce::try_from(nonce_bytes.as_slice())
+                        .map_err(|_| AegisQError::InvalidParameter("nonce length invalid"))?,
+                    aes_gcm::aead::Payload {
+                        msg: &ct_with_tag,
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| AegisQError::DecryptionFailed)?;
+
+            self.chunk_index += 1;
+            Ok(plaintext)
+        })
+    }
+
+    /// Procesa el EOF marker (frame de longitud 0). Verifica el tag.
+    pub fn process_eof(&mut self, tag: &[u8; AES_GCM_TAG_SIZE]) -> Result<(), AegisQError> {
+        on_clean_stack(|| {
+            if self.eof_seen {
+                return Err(AegisQError::DecryptionFailed);
+            }
+
+            let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
+            let aad = chunk_aad(self.chunk_index);
+
+            let mut ct_with_tag = Vec::with_capacity(AES_GCM_TAG_SIZE);
+            ct_with_tag.extend_from_slice(tag);
+
+            let result = self.cipher.decrypt(
                 &Nonce::try_from(nonce_bytes.as_slice())
                     .map_err(|_| AegisQError::InvalidParameter("nonce length invalid"))?,
                 aes_gcm::aead::Payload {
                     msg: &ct_with_tag,
                     aad: &aad,
                 },
-            )
-            .map_err(|_| AegisQError::DecryptionFailed)?;
+            );
 
-        self.chunk_index += 1;
-        Ok(plaintext)
-    }
-
-    /// Procesa el EOF marker (frame de longitud 0). Verifica el tag.
-    pub fn process_eof(&mut self, tag: &[u8; AES_GCM_TAG_SIZE]) -> Result<(), AegisQError> {
-        if self.eof_seen {
-            return Err(AegisQError::DecryptionFailed);
-        }
-
-        let nonce_bytes = chunk_nonce(&self.base_nonce, self.chunk_index);
-        let aad = chunk_aad(self.chunk_index);
-
-        let mut ct_with_tag = Vec::with_capacity(AES_GCM_TAG_SIZE);
-        ct_with_tag.extend_from_slice(tag);
-
-        let result = self.cipher.decrypt(
-            &Nonce::try_from(nonce_bytes.as_slice())
-                .map_err(|_| AegisQError::InvalidParameter("nonce length invalid"))?,
-            aes_gcm::aead::Payload {
-                msg: &ct_with_tag,
-                aad: &aad,
-            },
-        );
-
-        match result {
-            Ok(plaintext) => {
-                if plaintext.is_empty() {
-                    self.eof_seen = true;
-                    self.chunk_index = self.chunk_index.saturating_add(1);
-                    Ok(())
-                } else {
-                    // Imposible con un tag valido: seria un fallo de la libreria, no del caller.
-                    Err(AegisQError::DecryptionFailed)
+            match result {
+                Ok(plaintext) => {
+                    if plaintext.is_empty() {
+                        self.eof_seen = true;
+                        self.chunk_index = self.chunk_index.saturating_add(1);
+                        Ok(())
+                    } else {
+                        // Imposible con un tag valido: seria un fallo de la libreria, no del caller.
+                        Err(AegisQError::DecryptionFailed)
+                    }
                 }
+                Err(_) => Err(AegisQError::DecryptionFailed),
             }
-            Err(_) => Err(AegisQError::DecryptionFailed),
-        }
+        })
     }
 
     /// Verifica que el EOF marker fue visto. Llamar al final del stream.
