@@ -232,7 +232,7 @@ Primero se eligen los agentes, por su número. Después, `u` la instala para ust
 aegisq skills add --agent claude-code --agent codex --user
 ```
 
-La mayoría de los agentes lee la misma carpeta, `.agents/skills`, así que instalarla para uno vale para los demás. El comando dice para cuáles. Pi solo lee las skills de un proyecto si usted confía en ese proyecto.
+La mayoría de los agentes lee la misma carpeta, `.agents/skills`, así que instalarla para uno vale para los demás. El comando dice para cuáles. Pi y Gemini CLI solo leen las skills de un proyecto si usted confía en ese proyecto.
 
 `aegisq skills list` muestra dónde está la skill, y `aegisq skills remove` la quita. Después de actualizar el comando, ejecute `aegisq skills add --force` para cambiar el texto por el nuevo. Sin `--force`, una skill que no es la de su versión se queda como está, por si usted la cambió.
 

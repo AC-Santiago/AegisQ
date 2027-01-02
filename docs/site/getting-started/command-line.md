@@ -232,7 +232,7 @@ In a script, give the answers as options:
 aegisq skills add --agent claude-code --agent codex --user
 ```
 
-Most agents read the same folder, `.agents/skills`, so installing it for one of them is enough for the others. The command says for which ones. Pi only reads the skills of a project if you trust that project.
+Most agents read the same folder, `.agents/skills`, so installing it for one of them is enough for the others. The command says for which ones. Pi and Gemini CLI only read the skills of a project if you trust that project.
 
 `aegisq skills list` shows where the skill is, and `aegisq skills remove` deletes it. After you update the command, run `aegisq skills add --force` to replace the text with the new one. Without `--force`, a skill that is not the one in your version stays as it is, in case you changed it.
 
