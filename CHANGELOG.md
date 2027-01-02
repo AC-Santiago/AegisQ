@@ -9,6 +9,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- **CLI 0.4.0: firmar, verificar y cifrar para varias personas** — `aegisq sign` firma un archivo y
+  `aegisq verify` dice si la firma es válida. Python y Rust comprueban las mismas firmas, con el
+  contexto `aegisq-file-v1`. `keygen --sign` crea las claves, e `inspect` y `passwd` las aceptan.
+  `encrypt` admite varios `-r` y hace un archivo para cada persona. Los formatos no cambian. Diseño
+  en `docs/adr/0006-cli-signatures-and-recipients.md`.
+
 ---
 
 ## [1.12.0] - 2027-01-02

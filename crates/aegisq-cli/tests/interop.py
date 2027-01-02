@@ -12,7 +12,16 @@ from pathlib import Path
 
 import pytest
 
-from aegisq import AegisCipher, SecurityLevel
+from aegisq import (
+    AegisCipher,
+    SecurityLevel,
+    SignatureLevel,
+    SigningKey,
+    load_signing_key,
+    load_verifying_key,
+    save_signing_key,
+    save_verifying_key,
+)
 from aegisq.keys import (
     load_public_key,
     load_secret_key,
@@ -26,6 +35,7 @@ CLI = os.environ.get(
 SKILL = Path(__file__).parents[1] / "skills" / "aegisq" / "SKILL.md"
 PASSWORD = b"synthetic password"
 DATA = os.urandom(700_001)
+CONTEXT = b"aegisq-file-v1"
 
 levels = pytest.mark.parametrize(
     ("number", "level"),
@@ -92,6 +102,31 @@ def test_the_command_reads_what_python_writes(
     assert (folder / "data").read_bytes() == DATA
 
 
+@pytest.mark.parametrize("level", SignatureLevel.all())
+def test_signatures_are_the_same_on_both_sides(
+    folder: Path, level: SignatureLevel
+) -> None:
+    (folder / "data").write_bytes(DATA)
+    number = str(level).rsplit("_", 1)[-1]
+    keygen = ("keygen", "--sign", "-o", "k", "--level", number)
+    _run(folder, *keygen, "--password-file", "pw")
+    _run(folder, "sign", "-k", "k.sign.key", "--password-file", "pw", "data")
+    signature = (folder / "data.sig").read_bytes()
+    load_verifying_key(folder / "k.sign.pub").verify(DATA, signature, context=CONTEXT)
+    key = load_signing_key(folder / "k.sign.key", password=PASSWORD)
+    (folder / "data.sig").write_bytes(key.sign(DATA, context=CONTEXT))
+    _run(folder, "verify", "-s", "k.sign.pub", "data")
+
+    key = SigningKey.generate(level)
+    save_signing_key(key, folder / "p.key", password=PASSWORD)
+    save_verifying_key(key.verifying_key, folder / "p.pub")
+    sign = ("sign", "-k", "p.key", "--password-file", "pw", "--force", "data")
+    made = _run(folder, *sign)
+    assert made["signer"] == key.verifying_key.fingerprint
+    assert _run(folder, "verify", "-s", "p.pub", "data")["signer"] == made["signer"]
+    _run(folder, "verify", "-s", "k.sign.pub", "data", code=3)
+
+
 def test_packages_of_encrypt_are_not_recognized(folder: Path) -> None:
     cipher = AegisCipher()
     package = cipher.encrypt(DATA, cipher.generate_keypair().public_key)
@@ -121,6 +156,7 @@ def test_the_commands_of_the_skill_work(folder: Path) -> None:
     (folder / "pw").rename(folder / "password.txt")
     (folder / "report.pdf").write_bytes(DATA)
     _run(folder, "keygen", "-o", "alice", "--password-file", "password.txt")
+    _run(folder, "keygen", "--sign", "-o", "bob", "--password-file", "password.txt")
     (commands,) = _blocks("bash")
     for command in commands.splitlines():
         name, *args = shlex.split(command)

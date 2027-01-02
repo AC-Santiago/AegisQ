@@ -7,7 +7,7 @@ use tempfile::NamedTempFile;
 use crate::{Res, at, fail};
 
 const PIECE: u64 = 256 * 1024;
-const MAX_KEY_FILE: u64 = 64 * 1024;
+const MAX_SMALL_FILE: u64 = 64 * 1024;
 
 /// `path` with `.suffix` after its name.
 pub fn suffixed(path: &Path, suffix: &str) -> Res<PathBuf> {
@@ -124,12 +124,17 @@ pub fn read_pieces(path: &Path, mut step: impl FnMut(&[u8]) -> Res<()>) -> Res<(
     }
 }
 
+/// The start of a key or a signature file, which is all of it if it is one.
+pub fn read_small(path: &Path) -> Res<Vec<u8>> {
+    let mut data = Vec::new();
+    let file = File::open(path).map_err(at(path))?;
+    file.take(MAX_SMALL_FILE)
+        .read_to_end(&mut data)
+        .map_err(at(path))?;
+    Ok(data)
+}
+
 /// Text of a key file, or `None` if it cannot be one.
 pub fn read_key(path: &Path) -> Res<Option<String>> {
-    let mut text = Vec::new();
-    let file = File::open(path).map_err(at(path))?;
-    file.take(MAX_KEY_FILE)
-        .read_to_end(&mut text)
-        .map_err(at(path))?;
-    Ok(String::from_utf8(text).ok())
+    Ok(String::from_utf8(read_small(path)?).ok())
 }

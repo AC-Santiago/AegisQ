@@ -1,9 +1,9 @@
 ---
 title: Línea de Comandos
-description: Cómo cifrar y descifrar archivos desde la terminal con el comando aegisq, sin escribir código.
+description: Cómo cifrar, descifrar y firmar archivos desde la terminal con el comando aegisq, sin escribir código.
 ---
 
-`aegisq` es un comando para cifrar archivos desde la terminal, sin escribir código. Usa el mismo núcleo y los mismos formatos que el paquete de Python y el crate de Rust: ML-KEM y AES-256-GCM.
+`aegisq` es un comando para cifrar archivos desde la terminal, sin escribir código. Usa el mismo núcleo y los mismos formatos que el paquete de Python y el crate de Rust: ML-KEM y AES-256-GCM para cifrar, y ML-DSA para firmar.
 
 Funciona en Linux, macOS y Windows.
 
@@ -103,6 +103,60 @@ Al escribir la contraseña no se ve nada en la pantalla. Espere a que aparezca l
 
 `informe.pdf` solo aparece cuando se ha comprobado el archivo completo. Si está dañado, incompleto o modificado, el comando da un error y no lo crea.
 
+## Firmar un Archivo
+
+Cualquiera que tenga `ana.pub` puede cifrar para Ana. Una firma le dice quién lo hizo. Necesita la versión 0.4 del comando.
+
+### 1. Beto crea sus claves de firma
+
+```bash
+aegisq keygen --sign -o beto
+```
+
+Muestra una contraseña una sola vez, como al crear las de cifrar, y escribe dos archivos:
+
+| Archivo | Qué es | Qué hacer con él |
+|---|---|---|
+| `beto.sign.pub` | La clave pública de firma | Entregarla a quien vaya a comprobar sus firmas |
+| `beto.sign.key` | La clave de firma, protegida con la contraseña | No compartirla. Quien la use firma como si fuera Beto |
+
+Son distintas de las de cifrar: unas no sirven en lugar de las otras.
+
+### 2. Beto cifra el archivo y lo firma
+
+```bash
+aegisq encrypt -r ana.pub informe.pdf
+aegisq sign -k beto.sign.key informe.pdf.aegisq
+```
+
+```text
+Password for beto.sign.key:
+informe.pdf.aegisq.sig: signed by 6031c431ba875586
+```
+
+Envía los dos archivos. La firma, `informe.pdf.aegisq.sig`, va aparte y no cambia el otro.
+
+### 3. Ana comprueba la firma antes de abrirlo
+
+```bash
+aegisq verify -s beto.sign.pub informe.pdf.aegisq
+```
+
+```text
+informe.pdf.aegisq: valid signature by 6031c431ba875586
+```
+
+Busca la firma al lado del archivo. Si está en otro sitio, indíquelo con `--signature`. Si el archivo se modificó o lo firmó otra persona, dice `NOT VALID` y termina con el código `3`.
+
+:::caution[Compruebe de quién es la clave]
+Obtenga `beto.sign.pub` por un medio de confianza. Si alguien la cambia por la suya, sus firmas serán válidas.
+:::
+
+También puede firmar un archivo sin cifrarlo, por ejemplo una descarga pública. Si lo cifra, firme el `.aegisq` y no el original: una firma del original a la vista permite a otros comprobar si han adivinado su contenido.
+
+- **La firma no lleva la fecha ni el nombre del archivo.** Uno antiguo sigue siendo válido aunque se lo envíen otra vez o con otro nombre.
+- **El archivo se lee entero en memoria,** al firmar y al comprobar. `encrypt` y `decrypt` no tienen ese límite.
+
 ## Ver Qué Es un Archivo
 
 `inspect` describe una clave o un archivo cifrado con el comando, sin necesitar la clave ni la contraseña:
@@ -120,7 +174,7 @@ Es una descripción, no una comprobación: alguien pudo modificar el archivo. So
 
 ## Cambiar la Contraseña
 
-`passwd` protege la misma clave secreta con otra contraseña. La clave pública no cambia, y Ana puede seguir abriendo lo que se cifró para ella:
+`passwd` protege la misma clave secreta, de cifrar o de firmar, con otra contraseña. La clave pública no cambia, y Ana puede seguir abriendo lo que se cifró para ella:
 
 ```bash
 aegisq passwd -k ana.key
@@ -191,10 +245,13 @@ El agente se puede equivocar. Revise su código, y cree las claves usted, en su 
 | Opción | Qué hace |
 |---|---|
 | `-o` | Nombre del resultado. En `keygen` es obligatoria y va sin extensión. En `decrypt` también, si el archivo no termina en `.aegisq` |
-| `-r` | En `encrypt`, la clave pública de quien recibirá el archivo |
-| `-k` | En `decrypt` y `passwd`, la clave secreta |
-| `--level` | En `keygen`, `512`, `768` o `1024`. Sin ella, `768`. Vea los [niveles de seguridad](/es/api-reference/security-levels/) |
-| `--password-file` | En `keygen`, `decrypt` y `passwd`, lee la contraseña de un archivo |
+| `-r` | En `encrypt`, la clave pública de quien recibirá el archivo. Se puede repetir |
+| `-k` | En `decrypt`, `sign` y `passwd`, la clave secreta |
+| `-s` | En `verify`, la clave pública de quien firmó |
+| `--signature` | En `verify`, la firma. Sin ella, la que está al lado del archivo y termina en `.sig` |
+| `--sign` | En `keygen`, crea claves de firma |
+| `--level` | En `keygen`, `512`, `768` o `1024`. Sin ella, `768`. Vea los [niveles de seguridad](/es/api-reference/security-levels/). Con `--sign`, `44`, `65` u `87`, y sin ella, `65` |
+| `--password-file` | En `keygen`, `decrypt`, `sign` y `passwd`, lee la contraseña de un archivo |
 | `--new-password-file` | En `passwd`, lee la contraseña nueva de un archivo |
 | `--agent` | En `skills`, el agente. Se puede repetir |
 | `--user`, `--project` | En `skills`, para todos sus proyectos o solo para la carpeta actual |
@@ -209,14 +266,25 @@ Reemplaza la clave secreta anterior. Lo que se cifró para ella ya no se podrá 
 
 ### Carpetas y varias personas
 
-El comando cifra un archivo para una sola clave. Para una carpeta, haga antes un archivo con ella:
+El comando cifra archivos, no carpetas. Para una carpeta, haga antes un archivo con ella:
 
 ```bash
 tar -czf fotos.tar.gz fotos/
 aegisq encrypt -r ana.pub fotos.tar.gz
 ```
 
-Para enviarlo a varias personas, cífrelo una vez por cada clave, con un nombre distinto en `-o`.
+Para enviarlo a varias personas, repita `-r`:
+
+```bash
+aegisq encrypt -r ana.pub -r luis.pub informe.pdf
+```
+
+```text
+ana-informe.pdf.aegisq: encrypted for 190d2884ffa5668a
+luis-informe.pdf.aegisq: encrypted for 171ac1ffa2661c17
+```
+
+Hace un archivo para cada clave, con el nombre de la clave delante. Cada persona abre solo el suyo, y en él no se ve quién recibió los demás. Necesita la versión 0.4 del comando. Con las anteriores, cífrelo una vez por cada clave, con un nombre distinto en `-o`.
 
 ## Usarlo en Scripts
 
@@ -241,7 +309,7 @@ El código de salida indica qué pasó. Los errores se escriben en la salida de 
 | `0` | Terminó bien |
 | `1` | Error del sistema o de un archivo, también si el resultado ya existe |
 | `2` | El comando está mal escrito, o falta la contraseña |
-| `3` | La contraseña es incorrecta, o `decrypt` no pudo abrir el archivo: es para otra clave, está modificado o incompleto, o no es de AegisQ |
+| `3` | La contraseña es incorrecta, o `decrypt` no pudo abrir el archivo: es para otra clave, está modificado o incompleto, o no es de AegisQ. En `verify`, la firma no es válida |
 | `4` | La clave no es válida o está dañada, o `inspect` no reconoce el archivo |
 
 ## Junto con Python
@@ -266,6 +334,22 @@ with open("informe.pdf.aegisq", "rb") as src, open("informe.partial", "wb") as o
 
 Use `informe.partial` solo si el código termina sin errores: hasta entonces no se ha comprobado que esté completo. A diferencia del comando, este código no limita quién puede leer ese archivo y, si falla, lo deja ahí: bórrelo.
 
+Las [firmas](/es/api-reference/signatures/) también son las mismas, con el contexto `aegisq-file-v1`. Así se comprueba en Python una que hizo el comando:
+
+```python
+from pathlib import Path
+
+from aegisq import load_verifying_key
+
+load_verifying_key("beto.sign.pub").verify(
+    Path("informe.pdf.aegisq").read_bytes(),
+    Path("informe.pdf.aegisq.sig").read_bytes(),
+    context=b"aegisq-file-v1",
+)
+```
+
+Si no es válida, lanza `SignatureError`.
+
 Hay dos excepciones. El comando no lee las claves públicas guardadas en JSON, que solo abre Python. Tampoco los paquetes de `AegisCipher.encrypt`, que se abren desde Python o con el crate de Rust.
 
 ## Versiones
@@ -274,6 +358,7 @@ El comando tiene su propio número de versión, distinto del que llevan el paque
 
 | Versión | Fecha | AegisQ que lleva | Qué cambió |
 |---|---|---|---|
+| 0.4.0 | 2 de enero de 2027 | 1.12.0 | [`sign` y `verify`](#firmar-un-archivo), para saber quién envió un archivo, y [`encrypt` para varias personas](#carpetas-y-varias-personas) |
 | 0.3.0 | 1 de enero de 2027 | 1.10.0 | [`skills`](#enseñar-aegisq-a-su-agente), para enseñar AegisQ a un agente de programación |
 | 0.2.0 | 27 de diciembre de 2026 | 1.9.0 | `passwd`, claves secretas que frenan a quien prueba contraseñas y descargas que no necesitan Rust |
 | 0.1.0 | 27 de diciembre de 2026 | 1.8.0 | Primera versión: `keygen`, `encrypt`, `decrypt` e `inspect` |
@@ -284,7 +369,7 @@ Para instalar una versión concreta, indíquela: `cargo install aegisq-cli --ver
 
 ## Límites
 
-- **No prueba quién envió un archivo.** Cualquiera que tenga su clave pública puede cifrar para usted.
+- **Sin una [firma](#firmar-un-archivo), no prueba quién envió un archivo.** Cualquiera que tenga su clave pública puede cifrar para usted.
 - **No oculta el nombre ni el tamaño del archivo.** `inspect` muestra el tamaño exacto sin necesitar la clave.
 - **La huella (*fingerprint*) no prueba de quién es una clave.** Sirve para distinguir las suyas.
 - **Si interrumpe un descifrado,** por ejemplo con Ctrl-C, puede quedar un archivo `.aegisq-incomplete-…` con parte de los datos ya descifrados. Bórrelo. Con `passwd` también puede quedar uno, pero cifrado.
