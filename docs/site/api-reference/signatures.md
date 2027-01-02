@@ -126,7 +126,7 @@ The level of the signature does not have to match the one of the encryption. `Si
 
 - **It does not say whose key it is.** Get the verifying key through a channel that you trust, such as in person. If an attacker gives you theirs, their signatures will be valid.
 - **It does not detect repeated messages.** An old signed package is still valid. Put a date or a number in the message, and check it.
-- **It does not sign streams.** `encrypt_stream` has no signed version. The data to sign has to fit in memory.
+- **It does not sign streams.** `encrypt_stream` has no signed version. The data to sign has to fit in memory. To sign files from the terminal, use the [command](/getting-started/command-line/#sign-a-file).
 
 AegisQ uses the ML-DSA of FIPS 204 with fresh randomness. HashML-DSA, the variant that signs a hash, is not available.
 

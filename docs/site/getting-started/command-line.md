@@ -1,9 +1,9 @@
 ---
 title: Command Line
-description: How to encrypt and decrypt files from the terminal with the aegisq command, without writing code.
+description: How to encrypt, decrypt and sign files from the terminal with the aegisq command, without writing code.
 ---
 
-`aegisq` is a command that encrypts files from the terminal, without writing code. It uses the same core and the same formats as the Python package and the Rust crate: ML-KEM and AES-256-GCM.
+`aegisq` is a command that encrypts files from the terminal, without writing code. It uses the same core and the same formats as the Python package and the Rust crate: ML-KEM and AES-256-GCM to encrypt, and ML-DSA to sign.
 
 It works on Linux, macOS and Windows.
 
@@ -103,6 +103,60 @@ Nothing appears on the screen while you type the password. Wait for the question
 
 `report.pdf` only appears once the whole file has been verified. If the file is damaged, incomplete or altered, the command gives an error and does not create it.
 
+## Sign a File
+
+Anyone who has `alice.pub` can encrypt for Alice. A signature tells her who did it. It needs version 0.4 of the command.
+
+### 1. Bob creates his signing keys
+
+```bash
+aegisq keygen --sign -o bob
+```
+
+It shows a password once, like when you create the keys to encrypt, and writes two files:
+
+| File | What it is | What to do with it |
+|---|---|---|
+| `bob.sign.pub` | The public key to check signatures | Give it to whoever is going to check his signatures |
+| `bob.sign.key` | The signing key, protected by the password | Do not share it. Whoever uses it signs as if they were Bob |
+
+They are different from the keys to encrypt: one kind does not work in place of the other.
+
+### 2. Bob encrypts the file and signs it
+
+```bash
+aegisq encrypt -r alice.pub report.pdf
+aegisq sign -k bob.sign.key report.pdf.aegisq
+```
+
+```text
+Password for bob.sign.key:
+report.pdf.aegisq.sig: signed by 6031c431ba875586
+```
+
+He sends both files. The signature, `report.pdf.aegisq.sig`, is separate and does not change the other one.
+
+### 3. Alice checks the signature before she opens it
+
+```bash
+aegisq verify -s bob.sign.pub report.pdf.aegisq
+```
+
+```text
+report.pdf.aegisq: valid signature by 6031c431ba875586
+```
+
+It looks for the signature next to the file. If it is somewhere else, say where with `--signature`. If the file was altered, or someone else signed it, it says `NOT VALID` and ends with code `3`.
+
+:::caution[Check whose key it is]
+Get `bob.sign.pub` through a channel that you trust. If someone replaces it with their own, their signatures will be valid.
+:::
+
+You can also sign a file without encrypting it, such as a public download. If you encrypt it, sign the `.aegisq` and not the original: a signature of the original in plain sight lets others check if they have guessed its content.
+
+- **The signature does not include the date or the name of the file.** An old one is still valid if they send it to you again, or with another name.
+- **The whole file is read into memory,** to sign and to check. `encrypt` and `decrypt` do not have that limit.
+
 ## See What a File Is
 
 `inspect` describes a key, or a file encrypted with the command, without the key or the password:
@@ -120,7 +174,7 @@ This is a description, not a check: someone could have altered the file. Only `d
 
 ## Change the Password
 
-`passwd` protects the same secret key with another password. The public key does not change, and Alice can still open what was encrypted for her:
+`passwd` protects the same secret key, to encrypt or to sign, with another password. The public key does not change, and Alice can still open what was encrypted for her:
 
 ```bash
 aegisq passwd -k alice.key
@@ -178,7 +232,7 @@ In a script, give the answers as options:
 aegisq skills add --agent claude-code --agent codex --user
 ```
 
-Most agents read the same folder, `.agents/skills`, so installing it for one of them is enough for the others. The command says for which ones. Pi only reads the skills of a project if you trust that project.
+Most agents read the same folder, `.agents/skills`, so installing it for one of them is enough for the others. The command says for which ones. Pi and Gemini CLI only read the skills of a project if you trust that project.
 
 `aegisq skills list` shows where the skill is, and `aegisq skills remove` deletes it. After you update the command, run `aegisq skills add --force` to replace the text with the new one. Without `--force`, a skill that is not the one in your version stays as it is, in case you changed it.
 
@@ -191,10 +245,13 @@ The agent can still make mistakes. Review its code, and create your keys yoursel
 | Option | What it does |
 |---|---|
 | `-o` | Name of the result. `keygen` requires it, without an extension. So does `decrypt`, if the file does not end in `.aegisq` |
-| `-r` | In `encrypt`, the public key of whoever will receive the file |
-| `-k` | In `decrypt` and `passwd`, the secret key |
-| `--level` | In `keygen`, `512`, `768` or `1024`. `768` if you leave it out. See the [security levels](/api-reference/security-levels/) |
-| `--password-file` | In `keygen`, `decrypt` and `passwd`, reads the password from a file |
+| `-r` | In `encrypt`, the public key of whoever will receive the file. You can repeat it |
+| `-k` | In `decrypt`, `sign` and `passwd`, the secret key |
+| `-s` | In `verify`, the public key of whoever signed |
+| `--signature` | In `verify`, the signature. Without it, the one next to the file that ends in `.sig` |
+| `--sign` | In `keygen`, creates signing keys |
+| `--level` | In `keygen`, `512`, `768` or `1024`. `768` if you leave it out. See the [security levels](/api-reference/security-levels/). With `--sign`, `44`, `65` or `87`, and `65` if you leave it out |
+| `--password-file` | In `keygen`, `decrypt`, `sign` and `passwd`, reads the password from a file |
 | `--new-password-file` | In `passwd`, reads the new password from a file |
 | `--agent` | In `skills`, the agent. You can repeat it |
 | `--user`, `--project` | In `skills`, for all your projects, or only for the current folder |
@@ -209,14 +266,25 @@ It replaces the previous secret key. What was encrypted for that key can no long
 
 ### Folders and several people
 
-The command encrypts one file for one key. For a folder, make a single file from it first:
+The command encrypts files, not folders. For a folder, make a single file from it first:
 
 ```bash
 tar -czf photos.tar.gz photos/
 aegisq encrypt -r alice.pub photos.tar.gz
 ```
 
-To send it to several people, encrypt it once for each key, with a different name in `-o`.
+To send it to several people, repeat `-r`:
+
+```bash
+aegisq encrypt -r alice.pub -r carol.pub report.pdf
+```
+
+```text
+alice-report.pdf.aegisq: encrypted for 190d2884ffa5668a
+carol-report.pdf.aegisq: encrypted for 171ac1ffa2661c17
+```
+
+It makes one file for each key, with the name of the key in front. Each person opens only their own, and it does not show who received the others. It needs version 0.4 of the command. With earlier ones, encrypt it once for each key, with a different name in `-o`.
 
 ## Use It in Scripts
 
@@ -241,7 +309,7 @@ The exit code says what happened. Errors go to the error output, never mixed wit
 | `0` | It finished correctly |
 | `1` | A system or file error, also if the result already exists |
 | `2` | The command is written incorrectly, or the password is missing |
-| `3` | The password is wrong, or `decrypt` could not open the file: another key, altered or incomplete data, or not an AegisQ file |
+| `3` | The password is wrong, or `decrypt` could not open the file: another key, altered or incomplete data, or not an AegisQ file. For `verify`, the signature is not valid |
 | `4` | The key is not valid or is damaged, or `inspect` does not recognize the file |
 
 ## Together with Python
@@ -266,6 +334,22 @@ with open("report.pdf.aegisq", "rb") as src, open("report.partial", "wb") as out
 
 Use `report.partial` only if the code finishes without errors: until then, nothing has checked that it is complete. Unlike the command, this code does not limit who can read that file, and leaves it there if it fails: delete it.
 
+The [signatures](/api-reference/signatures/) are the same too, with the context `aegisq-file-v1`. This is how Python checks one that the command made:
+
+```python
+from pathlib import Path
+
+from aegisq import load_verifying_key
+
+load_verifying_key("bob.sign.pub").verify(
+    Path("report.pdf.aegisq").read_bytes(),
+    Path("report.pdf.aegisq.sig").read_bytes(),
+    context=b"aegisq-file-v1",
+)
+```
+
+If it is not valid, it raises `SignatureError`.
+
 There are two exceptions. The command does not read public keys saved as JSON, which only Python opens. Nor does it read the packages of `AegisCipher.encrypt`, which are opened from Python or with the Rust crate.
 
 ## Versions
@@ -274,6 +358,7 @@ The command has its own version number, different from the one of the Python pac
 
 | Version | Date | AegisQ inside | What changed |
 |---|---|---|---|
+| 0.4.0 | January 2, 2027 | 1.12.0 | [`sign` and `verify`](#sign-a-file), to know who sent a file, and [`encrypt` for several people](#folders-and-several-people) |
 | 0.3.0 | January 1, 2027 | 1.10.0 | [`skills`](#teach-your-coding-agent), to teach AegisQ to a coding agent |
 | 0.2.0 | December 27, 2026 | 1.9.0 | `passwd`, secret keys that slow down whoever guesses passwords, and downloads that do not need Rust |
 | 0.1.0 | December 27, 2026 | 1.8.0 | First version: `keygen`, `encrypt`, `decrypt` and `inspect` |
@@ -284,7 +369,7 @@ To install a specific version, add it: `cargo install aegisq-cli --version 0.2.0
 
 ## Limits
 
-- **It does not prove who sent a file.** Anyone with your public key can encrypt for you.
+- **Without a [signature](#sign-a-file), it does not prove who sent a file.** Anyone with your public key can encrypt for you.
 - **It does not hide the name or the size of the file.** `inspect` shows the exact size without the key.
 - **The fingerprint does not prove whose key it is.** It tells your own keys apart.
 - **If you interrupt a decryption,** for example with Ctrl-C, a file called `.aegisq-incomplete-…` can remain with part of the decrypted data. Delete it. With `passwd` one can remain too, but encrypted.

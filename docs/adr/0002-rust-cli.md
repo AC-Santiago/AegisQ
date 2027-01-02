@@ -16,6 +16,7 @@ aegisq decrypt -k ana.key video.mp4.aegisq
 aegisq inspect ARCHIVO                  tipo, nivel, tamaño y si está completo
 aegisq passwd  -k ana.key               desde 0.2, otra contraseña y el formato del ADR 0003
 aegisq skills   add|list|remove         desde 0.3, la skill para agentes del ADR 0004
+aegisq sign, verify                     desde 0.4, firmas. También varios -r en encrypt: ADR 0006
 ```
 
 Opciones comunes: `-o`, `--force`, `--json` y `--password-file`. `inspect` no pide clave, así que avisa de que lo que muestra no está verificado.

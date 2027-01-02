@@ -42,7 +42,9 @@ Según su documentación oficial, consultada el 1 ene 2027:
 | `codex`, `cursor`, `github-copilot`, `gemini-cli`, `opencode`, `pi` | `.agents/skills` | `~/.agents/skills` |
 | `antigravity` | `.agents/skills` | `~/.gemini/config/skills` |
 
-Comprobado en Linux, en un proyecto: Claude Code, Codex, OpenCode y Pi la encuentran. Pi solo si el proyecto es de confianza. Los otros cuatro no se han probado.
+Comprobado en Linux, en un proyecto: Claude Code, Codex, OpenCode y Pi la encuentran. Pi solo si el proyecto es de confianza.
+
+El 2 ene 2027, con la orden de cada uno que lista las skills: GitHub Copilot CLI 1.0.129 y Gemini CLI 0.74.1 la encuentran en un proyecto y en la carpeta personal. Gemini CLI, en un proyecto, solo si es de confianza. Cursor y Antigravity no se han probado.
 
 Varios agentes comparten carpeta. Instalarla o quitarla para uno vale para todos los que la leen, y la orden los nombra.
 
