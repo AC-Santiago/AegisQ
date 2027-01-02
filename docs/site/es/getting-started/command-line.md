@@ -155,7 +155,7 @@ Obtenga `beto.sign.pub` por un medio de confianza. Si alguien la cambia por la s
 También puede firmar un archivo sin cifrarlo, por ejemplo una descarga pública. Si lo cifra, firme el `.aegisq` y no el original: una firma del original a la vista permite a otros comprobar si han adivinado su contenido.
 
 - **La firma no lleva la fecha ni el nombre del archivo.** Uno antiguo sigue siendo válido aunque se lo envíen otra vez o con otro nombre.
-- **El archivo se lee entero en memoria,** al firmar y al comprobar. `encrypt` y `decrypt` no tienen ese límite.
+- **El archivo puede tener cualquier tamaño.** Desde la 0.5 se lee por partes. La 0.4 necesita tanta memoria como ocupa el archivo. Las firmas son las mismas.
 
 ## Ver Qué Es un Archivo
 
@@ -358,6 +358,7 @@ El comando tiene su propio número de versión, distinto del que llevan el paque
 
 | Versión | Fecha | AegisQ que lleva | Qué cambió |
 |---|---|---|---|
+| 0.5.0 | 2 de enero de 2027 | 1.13.0 | `sign` y `verify` admiten archivos que no caben en memoria |
 | 0.4.0 | 2 de enero de 2027 | 1.12.0 | [`sign` y `verify`](#firmar-un-archivo), para saber quién envió un archivo, y [`encrypt` para varias personas](#carpetas-y-varias-personas) |
 | 0.3.0 | 1 de enero de 2027 | 1.10.0 | [`skills`](#enseñar-aegisq-a-su-agente), para enseñar AegisQ a un agente de programación |
 | 0.2.0 | 27 de diciembre de 2026 | 1.9.0 | `passwd`, claves secretas que frenan a quien prueba contraseñas y descargas que no necesitan Rust |

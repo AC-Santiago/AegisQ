@@ -1,6 +1,6 @@
 [project]
 name = "aegisq-pqc"
-version = "1.13.0-rc1"
+version = "1.14.0-rc1"
 description = "Post-quantum cryptography engine — ML-KEM (FIPS 203) with AES-256-GCM, and ML-DSA signatures (FIPS 204)"
 readme = "README.md"
 license = { file = "LICENSE" }
