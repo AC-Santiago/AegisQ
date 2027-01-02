@@ -111,7 +111,7 @@ def test_the_python_of_the_skill_works(
     monkeypatch.setenv("KEY_PASSWORD", PASSWORD.decode())
     (folder / "video.mp4").write_bytes(DATA)
     blocks = _blocks("python")
-    assert len(blocks) == 3
+    assert len(blocks) == 4
     exec("\n".join(blocks), {})  # each one goes on from the one before
     assert (folder / "video-decrypted.mp4").read_bytes() == DATA
     assert not (folder / "video.partial").exists()
