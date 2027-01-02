@@ -12,7 +12,7 @@ AegisQ implementa ML-KEM y AES-256-GCM. Su seguridad depende de los supuestos cr
 | Encapsulación de claves | ML-KEM con implicit rejection | No se afirma una probabilidad universal de ataque |
 | Confidencialidad e integridad del payload | AES-256-GCM con tag de 128 bits | No autentica la identidad del emisor |
 | Defensas de timing | Comparación de capsules y selección de clave en tiempo constante; reducción Barrett | No constituye una auditoría integral de canales laterales |
-| Limpieza de memoria | Los buffers de Rust con secretos de ML-KEM, claves derivadas y claves de AES se limpian al liberarse | No es un borrado completo: quedan copias en la pila y en Python |
+| Limpieza de memoria | Los buffers de Rust con secretos de ML-KEM, claves derivadas y claves de AES se limpian al liberarse | No es un borrado completo: quedan copias en Python y no se limpian los datos descifrados |
 | Overflow de enteros | `overflow-checks = true` en release | Las operaciones wrapping intencionales son excepciones explícitas |
 | Claves protegidas con contraseña | Argon2id desde 1.9: 64 MiB, 3 pasadas, 1 carril | Frena los intentos; una contraseña débil sigue siendo débil |
 | Nonces one-shot | Nonce aleatorio fresco de 96 bits del SO por cifrado | El muestreo aleatorio no garantiza unicidad |
@@ -35,11 +35,12 @@ Desde 1.7, el core de Rust limpia la memoria que contiene estos secretos al libe
 - **Claves derivadas:** los intermedios de HKDF y HMAC, la clave que protege una clave secreta guardada y, desde 1.9, los 64 MiB que Argon2id usa para derivarla.
 - **Objetos de hash y cifrado:** el estado de SHA3 y SHAKE, y las claves expandidas de AES.
 - **`KeyPair`:** su copia nativa de la clave secreta, cuando Python destruye el objeto.
+- **La pila**, desde 1.11: los 16 KiB que quedan por debajo de cada operación, donde el compilador deja copias al mover un valor. Nuestras pruebas buscan allí claves, semillas y contraseñas después de cada operación, y no encuentran ninguna en Linux x86-64 ni ARM64. Hasta la 1.10 quedaban copias de las claves de AES.
 
 **No es un borrado completo.** Esto puede seguir en memoria hasta que otra cosa lo sobrescriba:
 
 - **`bytes` de Python:** son inmutables y no se pueden limpiar. Incluye lo que devuelven `KeyPair.secret_key`, `load_secret_key` y `MlKem`, y sus contraseñas.
-- **Pila y registros:** el compilador puede dejar copias al mover un valor. En nuestras pruebas en x86-64 quedaron en la pila, después de descifrar, copias de las claves de AES, la primera de las cuales es el shared secret.
+- **Registros del procesador:** no se limpian, y el sistema operativo puede guardarlos en memoria.
 - **Plaintext:** el core no limpia los buffers que lo contienen.
 - **Fuera del proceso:** swap, volcados de memoria e imágenes de hibernación.
 
