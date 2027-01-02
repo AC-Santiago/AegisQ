@@ -1,23 +1,13 @@
 //! Aritmetica en Z_q, q = 3329 (FIPS 203 §4.2). Los valores pueden ser secretos: ni saltos,
 //! ni divisiones, ni accesos a memoria que dependan de ellos.
 
+use crate::ct::opaque;
 use crate::mlkem::params::Q;
 
 // Barrett: for a in [0, Q^2), (a * MULTIPLIER) >> SHIFT is at most 1 below a / Q, so one
 // conditional subtraction gives a mod Q.
 const BARRETT_SHIFT: u32 = 26;
 const BARRETT_MULTIPLIER: u64 = 20158; // floor(2^26 / 3329)
-
-/// Without this, LLVM sees that the mask has only two values and uses a `select` on WebAssembly.
-/// An engine may run it as a branch on a secret.
-#[inline]
-const fn opaque_mask(mask: u16) -> u16 {
-    if cfg!(target_family = "wasm") {
-        core::hint::black_box(mask)
-    } else {
-        mask
-    }
-}
 
 /// Reduces a value in [0, 2*Q) to [0, Q) without branching: the sign of x - Q is the mask.
 ///
@@ -26,7 +16,7 @@ const fn opaque_mask(mask: u16) -> u16 {
 const fn ct_reduce_once(x: u16) -> u16 {
     let diff = x.wrapping_sub(Q);
     let mask = ((diff as i16) >> 15) as u16;
-    diff.wrapping_add(Q & opaque_mask(mask))
+    diff.wrapping_add(Q & opaque(mask))
 }
 
 /// `a mod Q` for `a` in [0, Q*Q). `a` may be secret: no division and no branch.

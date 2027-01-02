@@ -22,7 +22,7 @@ El núcleo tiene dos entradas:
 - **La opción `hazmat`**, que da acceso a partes internas. Está desactivada por defecto, es fácil usarla mal y no promete compatibilidad. La usan el puente, los vectores de prueba, las mediciones de rendimiento y los ejemplos de la web. Las aplicaciones no deberían usarla.
 
 :::caution[Los ejemplos de la web son para aprender]
-No use la versión de WebAssembly con claves reales. El código compilado todavía elige valores según datos secretos, y no hemos comprobado qué hace cada navegador con él.
+No use la versión de WebAssembly con claves reales. Desde la 1.11, el código compilado de ML-KEM ya no elige valores según datos secretos, pero no hemos comprobado qué hace cada navegador con él.
 :::
 
 ## El Recorrido de un Mensaje
@@ -124,7 +124,7 @@ También tiene un coste: pasar datos entre Rust y Python crea copias. Y separar 
 
 ## Cómo se Prueba y se Publica
 
-**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust en Linux y macOS, las de Python en Linux, macOS y Windows, y las del núcleo en la versión de Rust más antigua admitida. Las de Python se ejecutan también en un procesador x86-64 emulado sin AVX2. También buscan vulnerabilidades conocidas en las dependencias. Las del comando también se ejecutan en los tres sistemas. Antes de publicar una versión, cada paquete se instala en su sistema y pasa una prueba corta. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. Es limitada: no demuestra tiempo constante.
+**En cada pull request,** las comprobaciones automáticas ejecutan las pruebas de Rust en Linux y macOS, las de Python en Linux, macOS y Windows, y las del núcleo en la versión de Rust más antigua admitida. Las de Python se ejecutan también en un procesador x86-64 emulado sin AVX2. También buscan vulnerabilidades conocidas en las dependencias. Las del comando también se ejecutan en los tres sistemas. Antes de publicar una versión, cada paquete se instala en su sistema y pasa una prueba corta. Otra comprobación busca decisiones (*branches*) y direcciones de memoria que dependan de secretos en el núcleo compilado para x86-64. En WebAssembly, busca elecciones entre dos valores en la aritmética de ML-KEM. Es limitada: no demuestra tiempo constante. Otra más busca secretos que hayan quedado en la pila después de cada operación.
 
 Las pruebas incluyen vectores públicos del NIST para la generación de claves, la encapsulación, la desencapsulación y la comprobación de claves. Aportan evidencia, no una certificación: [Cumplimiento FIPS 203](/es/reference/fips203-compliance/) explica su alcance.
 

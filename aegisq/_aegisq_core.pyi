@@ -30,6 +30,11 @@ class RngError(AegisQError):
 
     ...
 
+class SignatureError(AegisQError):
+    """ML-DSA signature verification failed."""
+
+    ...
+
 class SecurityLevel:
     """Nivel de seguridad ML-KEM."""
 
@@ -89,6 +94,142 @@ class KeyPair:
     def export_secret_key_pem(self, password: bytes) -> str:
         """Como ``export_secret_key_raw``, en formato PEM-like ENCRYPTED."""
         ...
+
+class SignatureLevel:
+    """Nivel de una firma ML-DSA."""
+
+    ML_DSA_44: SignatureLevel
+    ML_DSA_65: SignatureLevel
+    ML_DSA_87: SignatureLevel
+
+    @staticmethod
+    def all() -> tuple[SignatureLevel, ...]:
+        """Return the supported parameter sets in ascending order."""
+        ...
+
+class VerifyingKey:
+    """Clave publica ML-DSA: comprueba firmas."""
+
+    @staticmethod
+    def from_bytes(data: bytes) -> VerifyingKey:
+        """Lee una clave publica de FIPS 204. Su tamano decide el nivel.
+
+        Raises:
+            InvalidParameterError: Si el tamano no es el de ningun nivel.
+        """
+        ...
+
+    @staticmethod
+    def from_pem(pem: str) -> VerifyingKey:
+        """Lee una clave de ``to_pem``.
+
+        Raises:
+            KeySerializationError: Si el texto no es una clave publica ML-DSA.
+            InvalidParameterError: Si el tamano no es el de ningun nivel.
+        """
+        ...
+
+    def to_bytes(self) -> bytes:
+        """Clave publica de FIPS 204 como bytes."""
+        ...
+
+    def to_pem(self) -> str:
+        """Clave como texto. Parecido a PEM, pero no es DER/ASN.1."""
+        ...
+
+    @property
+    def level(self) -> SignatureLevel:
+        """Nivel de la clave."""
+        ...
+
+    @property
+    def fingerprint(self) -> str:
+        """Identificador corto. No prueba de quien es la clave."""
+        ...
+
+    def verify(self, message: bytes, signature: bytes, context: bytes = b"") -> None:
+        """Comprueba que el dueno de esta clave firmo ``message`` con ``context``.
+
+        Raises:
+            SignatureError: Si la firma, el mensaje, el contexto o la clave no
+                corresponden.
+            InvalidParameterError: Si ``context`` tiene mas de 255 bytes.
+        """
+        ...
+
+    def __hash__(self) -> int: ...
+
+class SigningKey:
+    """Clave secreta ML-DSA: firma. No pasa a Python."""
+
+    @staticmethod
+    def generate(
+        level: SignatureLevel = SignatureLevel.ML_DSA_65,
+    ) -> SigningKey:
+        """Genera una clave nueva.
+
+        Raises:
+            RngError: Si el CSPRNG del OS no esta disponible.
+        """
+        ...
+
+    @staticmethod
+    def from_encrypted_pem(pem: str, password: bytes) -> SigningKey:
+        """Lee una clave de ``to_encrypted_pem``.
+
+        Raises:
+            DecryptionError: Si la contrasena es incorrecta o el texto fue alterado.
+            KeySerializationError: Si el texto no es una clave de firma cifrada.
+            MemoryError: Si no hay memoria para Argon2id.
+        """
+        ...
+
+    def to_encrypted_pem(self, password: bytes) -> str:
+        """Cifra la clave con ``password``, como las claves ML-KEM.
+
+        Raises:
+            InvalidParameterError: Si ``password`` esta vacia.
+            RngError: Si el CSPRNG del OS no esta disponible.
+            MemoryError: Si no hay memoria para Argon2id.
+        """
+        ...
+
+    @property
+    def verifying_key(self) -> VerifyingKey:
+        """Clave publica para quien comprueba las firmas."""
+        ...
+
+    @property
+    def level(self) -> SignatureLevel:
+        """Nivel de la clave."""
+        ...
+
+    def sign(self, message: bytes, context: bytes = b"") -> bytes:
+        """Firma ``message``. La firma va aparte: no contiene el mensaje.
+
+        Raises:
+            InvalidParameterError: Si ``context`` tiene mas de 255 bytes.
+            RngError: Si el CSPRNG del OS no esta disponible.
+        """
+        ...
+
+def encrypt_signed(
+    recipient_public_key: bytes,
+    plaintext: bytes,
+    level: SecurityLevel,
+    signing_key: SigningKey,
+) -> bytes:
+    """Firma y cifra. Ver ``AegisCipher.encrypt_signed``."""
+    ...
+
+def decrypt_verified(
+    encrypted_package: bytes,
+    secret_key: bytes,
+    level: SecurityLevel,
+    verifying_key: VerifyingKey,
+) -> bytes:
+    """Descifra y comprueba el remitente. Ver ``AegisCipher.decrypt_verified``."""
+    ...
 
 def generate_keypair(
     level: SecurityLevel = SecurityLevel.ML_KEM_768,

@@ -39,8 +39,8 @@ Como **context manager**::
         kp = cipher.generate_keypair()
         pkg = cipher.encrypt(b"hola", kp.public_key)
 
-Rust zeroiza sus buffers con secretos al liberarlos, pero pueden quedar copias en
-la pila. La API publica no retiene material criptografico en Python.
+Rust zeroiza sus buffers con secretos al liberarlos y limpia la pila despues de cada
+operacion. Las copias ``bytes`` que recibe Python no se pueden limpiar.
 """
 
 from __future__ import annotations
@@ -53,12 +53,16 @@ from typing import Self
 from aegisq._aegisq_core import (
     KeyPair,
     SecurityLevel,
+    SigningKey,
+    VerifyingKey,
     decrypt_hybrid,
     encrypt_hybrid,
     generate_keypair,
     stream_decryptor_from_header,
     stream_encryptor_new,
 )
+from aegisq._aegisq_core import decrypt_verified as _decrypt_verified
+from aegisq._aegisq_core import encrypt_signed as _encrypt_signed
 from aegisq.exceptions import DecryptionError, InvalidParameterError
 
 # Repite los tamanos del core para no exponer su implementacion. No es un dict porque
@@ -194,6 +198,61 @@ class AegisCipher:
                 clave secreta no es valida o esta danada.
         """
         return bytes(decrypt_hybrid(encrypted_package, secret_key, self._level))
+
+    def encrypt_signed(
+        self,
+        plaintext: bytes,
+        recipient_public_key: bytes,
+        signing_key: SigningKey,
+    ) -> bytes:
+        """Firma los datos y cifra la firma con ellos.
+
+        Solo el receptor ve la firma, y solo vale para el. Se abre con
+        ``decrypt_verified``; ``decrypt`` y las versiones hasta 1.11 no lo abren. No
+        detecta un paquete enviado otra vez: pon una fecha o un numero en el mensaje.
+
+        Args:
+            plaintext: Datos a cifrar. Pueden estar vacios.
+            recipient_public_key: Clave publica ML-KEM del receptor.
+            signing_key: Clave de firma del remitente.
+
+        Returns:
+            Transit Package como ``bytes``, con el tamano de una firma de mas.
+
+        Raises:
+            InvalidParameterError: Los mismos casos que ``encrypt``.
+            RngError: Si el CSPRNG del OS no esta disponible.
+        """
+        return _encrypt_signed(
+            recipient_public_key, plaintext, self._level, signing_key
+        )
+
+    def decrypt_verified(
+        self,
+        encrypted_package: bytes,
+        secret_key: bytes,
+        verifying_key: VerifyingKey,
+    ) -> bytes:
+        """Descifra un paquete de ``encrypt_signed`` y comprueba quien lo envio.
+
+        Args:
+            encrypted_package: Transit Package completo recibido.
+            secret_key: Clave secreta ML-KEM propia.
+            verifying_key: Clave publica del remitente esperado, recibida por un canal
+                de confianza.
+
+        Returns:
+            Plaintext original como ``bytes``.
+
+        Raises:
+            SignatureError: Si no lo firmo el dueno de ``verifying_key`` para esta clave.
+            DecryptionError: Si el paquete fue alterado, es para otra clave o no esta
+                firmado.
+            InvalidParameterError: Los mismos casos que ``decrypt``.
+        """
+        return _decrypt_verified(
+            encrypted_package, secret_key, self._level, verifying_key
+        )
 
     def encrypt_stream(
         self,

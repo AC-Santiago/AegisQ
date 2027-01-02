@@ -43,7 +43,7 @@ AES-256-GCM para cifrar el payload. ML-KEM no cifra datos de usuario directament
 
 | Capa | Ubicación | Responsabilidad |
 | --- | --- | --- |
-| Rust core | `crates/aegisq-core/` | ML-KEM, híbrido, KDF, key wrap y streaming; `no_std` + `alloc` |
+| Rust core | `crates/aegisq-core/` | ML-KEM, ML-DSA, híbrido, KDF, key wrap y streaming; `no_std` + `alloc` |
 | Bridge FFI | `crates/aegisq-pyo3/` | Conversión Rust/Python, errores, GIL; importa el core |
 | API Python | `aegisq/` | API pública, validación y ergonomía; usa el bridge |
 
@@ -58,7 +58,7 @@ contrato público.
 - El core nunca importa PyO3 ni conoce Python.
 - El bridge no implementa matemáticas de retículos ni lógica criptográfica.
 - El usuario final importa desde `aegisq`, no desde `aegisq._aegisq_core`.
-- No exponer tipos internos de `mlkem/math/` como API pública del crate.
+- No exponer tipos internos de `mlkem/math/` ni de `mldsa/` como API pública del crate.
 - `hybrid.rs` vive al mismo nivel que `kem.rs`, no dentro de `mlkem/`.
 
 Las guías de [arquitectura](docs/site/internals/architecture.md),
@@ -67,7 +67,9 @@ Las guías de [arquitectura](docs/site/internals/architecture.md),
 
 ## 4. Parámetros y formatos inmutables
 
-No cambiar parámetros FIPS 203 ni formatos canónicos para una optimización.
+No cambiar parámetros FIPS 203 o 204 ni formatos canónicos para una optimización.
+Los de ML-DSA están en `mldsa/params.rs`; los del paquete firmado y la clave de firma,
+en el [ADR 0005](docs/adr/0005-sender-signature.md).
 
 | Variante | Nivel NIST | pk | sk | Capsule | k | eta1 | eta2 | du | dv |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -168,7 +170,8 @@ cargo tree -p aegisq
 
 Tras generar Rust, ejecutar siempre Clippy y corregir advertencias antes de
 presentar el cambio. Los tests unitarios Rust viven en los módulos; los tests
-Python y corpus NIST están en `tests/python/`. La feature `test-vectors` añade las
+Python y corpus NIST de ML-KEM están en `tests/python/`; los vectores de ML-DSA, en
+`crates/aegisq-core/tests/mldsa_vectors.rs`. La feature `test-vectors` añade las
 dos funciones deterministas que necesitan los vectores del NIST: nunca se publica
 con ella. No retirar fixtures como si fueran documentación histórica. Una
 afirmación de tests pasando exige una ejecución real.

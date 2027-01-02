@@ -12,6 +12,10 @@ use crate::error::AegisQError;
 pub const PUBLIC_KEY: &str = "ML-KEM PUBLIC KEY";
 /// Label of a secret key encrypted by `key_wrap`.
 pub const ENCRYPTED_SECRET_KEY: &str = "ENCRYPTED ML-KEM PRIVATE KEY";
+/// Label of an ML-DSA public key.
+pub const VERIFYING_KEY: &str = "ML-DSA PUBLIC KEY";
+/// Label of the seed of an ML-DSA key encrypted by `key_wrap`.
+pub const ENCRYPTED_SIGNING_KEY: &str = "ENCRYPTED ML-DSA PRIVATE KEY";
 
 const LINE_WIDTH: usize = 64;
 

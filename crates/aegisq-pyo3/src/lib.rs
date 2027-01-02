@@ -10,6 +10,7 @@ mod error;
 mod hybrid_bindings;
 mod kem_bindings;
 mod key_io_bindings;
+mod signature_bindings;
 mod stream_bindings;
 mod types;
 
@@ -51,6 +52,12 @@ fn _aegisq_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         key_io_bindings::change_secret_key_password_pem,
         m
     )?)?;
+
+    m.add_class::<signature_bindings::SignatureLevel>()?;
+    m.add_class::<signature_bindings::SigningKey>()?;
+    m.add_class::<signature_bindings::VerifyingKey>()?;
+    m.add_function(wrap_pyfunction!(signature_bindings::encrypt_signed, m)?)?;
+    m.add_function(wrap_pyfunction!(signature_bindings::decrypt_verified, m)?)?;
 
     m.add_class::<stream_bindings::StreamEncryptorHandle>()?;
     m.add_class::<stream_bindings::StreamDecryptorHandle>()?;
