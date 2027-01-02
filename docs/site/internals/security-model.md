@@ -12,7 +12,7 @@ AegisQ implements ML-KEM and AES-256-GCM. Their security depends on cryptographi
 | Key encapsulation | ML-KEM with implicit rejection | No universal attack-probability bound is asserted |
 | Payload confidentiality and integrity | AES-256-GCM with a 128-bit tag | Does not authenticate the sender's identity |
 | Timing defenses | Constant-time capsule comparison and key selection; Barrett reduction | Not an end-to-end side-channel audit |
-| Memory cleanup | Rust buffers that hold ML-KEM secrets, derived keys and AES keys are cleared when released | Not complete erasure: copies on the stack and in Python remain |
+| Memory cleanup | Rust buffers that hold ML-KEM secrets, derived keys and AES keys are cleared when released | Not complete erasure: copies in Python remain, and decrypted data is not cleared |
 | Integer overflow | `overflow-checks = true` in release builds | Intentional wrapping operations remain explicit exceptions |
 | Password-protected keys | Argon2id since 1.9: 64 MiB, 3 passes, 1 lane | Slows guessing; a weak password is still weak |
 | One-shot nonces | Fresh random 96-bit nonce from the OS per encryption | Random sampling is not a guarantee of uniqueness |
@@ -35,11 +35,12 @@ Since 1.7, the Rust core clears the memory that holds these secrets when it rele
 - **Derived keys:** the HKDF and HMAC intermediates, the key that protects a stored secret key, and, since 1.9, the 64 MiB that Argon2id uses to derive it.
 - **Hash and cipher objects:** the state of SHA3 and SHAKE, and the expanded AES keys.
 - **`KeyPair`:** its native copy of the secret key, when Python destroys the object.
+- **The stack**, since 1.11: the 16 KiB below each operation, where the compiler leaves copies when it moves a value. Our tests look there for keys, seeds and passwords after each operation, and find none on x86-64 or ARM64 Linux. Up to 1.10, copies of the AES keys remained.
 
 **This is not complete erasure.** The following can remain in memory until something else overwrites it:
 
 - **Python `bytes`:** they are immutable and cannot be cleared. This includes every value returned by `KeyPair.secret_key`, `load_secret_key` and `MlKem`, and your passwords.
-- **Stack and registers:** the compiler can leave copies when it moves a value. In our tests on x86-64, copies of the AES keys, the first of which is the shared secret, remained on the stack after decrypting.
+- **Processor registers:** they are not cleared, and the operating system can save them to memory.
 - **Plaintext:** the core does not clear the buffers that hold it.
 - **Outside the process:** swap, core dumps and hibernation images.
 

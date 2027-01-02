@@ -9,6 +9,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+---
+
+## [1.11.0] - 2027-01-02
+
+**Los secretos ya no se quedan en la pila después de usarlos.** No cambian la API, los formatos ni
+los resultados: las claves, los paquetes y los streams de versiones anteriores se siguen abriendo,
+y las anteriores abren los de esta.
+
 ### Security
 - **La pila se limpia después de cada operación con secretos.** Hasta la 1.10 podían quedar allí
   claves de AES, partes de la clave secreta y el mensaje de ML-KEM. Una prueba nueva busca todos

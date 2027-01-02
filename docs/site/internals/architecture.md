@@ -22,7 +22,7 @@ The core has two entrances:
 - **The `hazmat` feature**, which exposes internal parts. It is off by default, is easy to misuse and has no compatibility promise. The bridge, the test vectors, the benchmarks and the website examples use it. Applications should not.
 
 :::caution[The website examples are for learning]
-Do not use the WebAssembly build with real keys. The compiled code still selects values according to secret data, and we have not checked what each browser does with it.
+Do not use the WebAssembly build with real keys. Since 1.11, the compiled ML-KEM code no longer selects values according to secret data, but we have not checked what each browser does with it.
 :::
 
 ## The Path of a Message
@@ -124,7 +124,7 @@ It also has a cost: moving data between Rust and Python makes copies. And separa
 
 ## How It Is Tested and Published
 
-**On every pull request,** the automatic checks run the Rust tests on Linux and macOS, the Python tests on Linux, macOS and Windows, and the core tests on the oldest supported Rust version. The Python tests also run on an emulated x86-64 processor without AVX2. They also look for known vulnerabilities in the dependencies. The tests of the command also run on the three systems. Before a version is published, each package is installed on its system and given a short test. Another check looks for branches and memory addresses that depend on secrets in the core compiled for x86-64. It is a limited check, not a proof of constant time.
+**On every pull request,** the automatic checks run the Rust tests on Linux and macOS, the Python tests on Linux, macOS and Windows, and the core tests on the oldest supported Rust version. The Python tests also run on an emulated x86-64 processor without AVX2. They also look for known vulnerabilities in the dependencies. The tests of the command also run on the three systems. Before a version is published, each package is installed on its system and given a short test. Another check looks for branches and memory addresses that depend on secrets in the core compiled for x86-64. On WebAssembly, it looks for selections between two values in the ML-KEM arithmetic. It is a limited check, not a proof of constant time. One more looks for secrets left on the stack after each operation.
 
 The tests include public NIST vectors for key generation, encapsulation, decapsulation and key checks. They provide evidence, not certification: [FIPS 203 compliance](/reference/fips203-compliance/) explains their scope.
 
