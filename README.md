@@ -26,7 +26,7 @@ plaintext = cipher.decrypt(package, keypair.secret_key)
 ## Features
 
 - **Quantum-safe key exchange** — ML-KEM (Module Lattice-based KEM), standardized as NIST FIPS 203
-- **Signatures** — ML-DSA (NIST FIPS 204) proves who sent a package, or signs data on its own. Since 1.12
+- **Signatures** — ML-DSA (NIST FIPS 204) proves who sent a package, or signs data and files on their own. Since 1.12
 - **Authenticated encryption** — AES-256-GCM provides confidentiality and integrity in a single operation
 - **Three security levels** — ML-KEM-512 (NIST Level 1), ML-KEM-768 (Level 3, default), ML-KEM-1024 (Level 5)
 - **Rust core, Python API** — Cryptographic operations run in optimized Rust; Python developers get an ergonomic 3-line API

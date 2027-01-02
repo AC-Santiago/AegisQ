@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use aegisq::hazmat::mldsa::params::{ML_DSA_44, ML_DSA_65, ML_DSA_87, Params};
-use aegisq::hazmat::mldsa::{self, hash_message, hash_message_with_context};
+use aegisq::hazmat::mldsa::{self, MessageHash};
 use sha3::{Digest, Sha3_256};
 
 fn hex(text: &str) -> Vec<u8> {
@@ -16,12 +16,26 @@ fn digest(bytes: &[u8]) -> Vec<u8> {
     Sha3_256::digest(bytes).to_vec()
 }
 
+/// Where the message is cut must not matter. SHAKE256 takes 136 bytes at a time.
+fn in_pieces(start: impl Fn() -> MessageHash, message: &[u8]) -> [u8; 64] {
+    let [whole, others @ ..] = [message.len().max(1), 1, 135, 136, 137].map(|size| {
+        let mut hash = start();
+        message.chunks(size).for_each(|piece| hash.update(piece));
+        *hash.finalize()
+    });
+    assert_eq!(others, [whole; 4]);
+    whole
+}
+
 fn representative(interface: &str, key_hash: &[u8], message: &str, context: &str) -> [u8; 64] {
     let message = hex(message);
     match interface {
         "mu" => message.try_into().unwrap(),
-        "internal" => *hash_message(key_hash, &[&message]),
-        "external" => *hash_message_with_context(key_hash, &hex(context), &[&message]).unwrap(),
+        "internal" => in_pieces(|| MessageHash::new(key_hash), &message),
+        "external" => in_pieces(
+            || MessageHash::with_context(key_hash, &hex(context)).unwrap(),
+            &message,
+        ),
         _ => panic!("unknown interface {interface}"),
     }
 }
@@ -69,7 +83,9 @@ fn check(checked_level: &str, p: &Params, rejections: usize) {
                     hex(key_hash),
                     "{at}"
                 );
-                let mu = hash_message(mldsa::public_key_hash_of(&secret), &[&hex(message)]);
+                let mut mu = MessageHash::new(mldsa::public_key_hash_of(&secret));
+                mu.update(&hex(message));
+                let mu = mu.finalize();
                 let signature = mldsa::sign(&secret, &mu, &[0; 32], p).unwrap();
                 assert_eq!(digest(&signature), hex(hash), "{at}");
                 assert!(mldsa::verify(&public, &mu, &signature, p), "{at}");

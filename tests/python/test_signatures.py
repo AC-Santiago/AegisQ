@@ -2,6 +2,7 @@
 
 import os
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -66,6 +67,47 @@ def test_signature_is_valid_only_for_its_message_context_and_key(
             checker.verify(message, candidate, context)
 
 
+@pytest.mark.parametrize("size", [1, 136, 4099, 100_000])
+def test_a_signature_does_not_depend_on_how_the_data_is_cut(
+    size: int, key: SigningKey
+) -> None:
+    data = bytes(range(256)) * 40
+    chunks = [data[at : at + size] for at in range(0, len(data), size)]
+    verifying, context = key.verifying_key, b"app/file"
+
+    signature = key.sign_stream(iter([*chunks, b""]), context=context)
+    verifying.verify(data, signature, context)
+    whole = key.sign(data, context)
+    assert verifying.verify_stream(iter(chunks), whole, context=context) is None
+
+    for other, candidate, other_context in [
+        ([*chunks, b"x"], whole, context),
+        (chunks[1:], whole, context),
+        (chunks, whole[:-1], context),
+        (chunks, whole, b""),
+    ]:
+        with pytest.raises(SignatureError):
+            verifying.verify_stream(other, candidate, other_context)
+
+
+def test_a_stream_that_fails_is_not_signed_or_verified(key: SigningKey) -> None:
+    def broken() -> Iterator[bytes]:
+        yield b"data"
+        raise OSError("disk")
+
+    verifying, signature = key.verifying_key, key.sign(b"data")
+    with pytest.raises(OSError, match="disk"):
+        key.sign_stream(broken())
+    with pytest.raises(OSError, match="disk"):
+        verifying.verify_stream(broken(), signature)
+    # Iterating over bytes gives numbers, and over a str, text.
+    for wrong in (b"data", "data", None):
+        with pytest.raises(TypeError):
+            key.sign_stream(wrong)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            verifying.verify_stream(wrong, signature)  # type: ignore[arg-type]
+
+
 def test_signature_error_is_an_aegisq_error() -> None:
     assert SignatureError.__bases__ == (AegisQError,)
 
@@ -77,6 +119,10 @@ def test_context_is_limited_to_255_bytes(key: SigningKey) -> None:
         key.sign(b"", b"x" * 256)
     with pytest.raises(InvalidParameterError):
         key.verifying_key.verify(b"", signature, b"x" * 256)
+    with pytest.raises(InvalidParameterError):
+        key.sign_stream([], b"x" * 256)
+    with pytest.raises(InvalidParameterError):
+        key.verifying_key.verify_stream([], signature, b"x" * 256)
 
 
 def test_keys_are_saved_and_loaded(key: SigningKey, tmp_path: Path) -> None:
@@ -125,6 +171,7 @@ def test_the_secret_key_does_not_reach_python(key: SigningKey) -> None:
         "generate",
         "level",
         "sign",
+        "sign_stream",
         "to_encrypted_pem",
         "verifying_key",
     }
